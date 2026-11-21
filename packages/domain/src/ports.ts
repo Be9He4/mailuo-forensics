@@ -1,0 +1,333 @@
+import type {
+  EvidenceOperationRecord,
+  EvidenceHashRecord,
+  EvidenceOperationPage,
+  AcquisitionRecord,
+  BundleRecord,
+  AttachmentRecord,
+  AttachmentPage,
+  CollectionRunRecord,
+  CollectionJob,
+  CaseRecord,
+  EvidenceRecord,
+  FilePage,
+  Preview,
+  SourceFingerprint,
+  FileOperationRecord,
+  FileOperationPage,
+  FileProgress,
+  NativeFileResult,
+  SearchRun,
+  SearchPage,
+  SearchLocation,
+  IosUnlockState,
+  BitlockerState,
+} from '@contracts';
+
+export interface CaseLookup {
+  getCase(id: string): CaseRecord | undefined;
+}
+export interface DeliveryRepository {
+  deliveryRows(caseId: string): import('@contracts').DeliveryRows;
+}
+export interface DeliveryOutputPort {
+  export(
+    snapshot: import('@contracts').DeliverySnapshot,
+    destination: string,
+    signal: AbortSignal,
+    progress: (done: string, total: string) => void,
+  ): Promise<string>;
+}
+export interface CaseRepository extends CaseLookup {
+  listCases(): CaseRecord[];
+  insertCase(record: CaseRecord): void;
+  renameCase(id: string, name: string): void;
+  setCaseArchivedAt(id: string, time: string | null): void;
+}
+export interface EvidenceRepository {
+  listEvidence(): EvidenceRecord[];
+  getEvidence(id: string): EvidenceRecord | undefined;
+  insertEvidence(record: EvidenceRecord): void;
+  initializeEvidenceFingerprint(id: string, fingerprint: SourceFingerprint): void;
+  setEvidenceDetachedAt(id: string, time: string | null): void;
+}
+export interface AcquisitionRepository {
+  saveBundle(record: BundleRecord): void;
+  getBundle(caseId: string, id: string): BundleRecord | undefined;
+  listBundles(caseId: string, reportId?: string): BundleRecord[];
+  saveAttachment(record: AttachmentRecord): void;
+  listAttachments(
+    caseId: string,
+    bundleId: string,
+    page: number,
+    pageSize: number,
+    status: string,
+  ): AttachmentPage;
+  saveCollectionRun(record: CollectionRunRecord): void;
+  getCollectionRun(caseId: string, id: string): CollectionRunRecord | undefined;
+
+  getAcquisitionRecord(caseId: string, id: string): AcquisitionRecord | undefined;
+  listAcquisitions(): AcquisitionRecord[];
+  insertAcquisition(record: AcquisitionRecord, raw: string): void;
+  getAcquisition(
+    caseId: string,
+    id: string,
+  ): { record: AcquisitionRecord; raw: string } | undefined;
+}
+export interface WorkspaceRepository
+  extends CaseRepository,
+    EvidenceRepository,
+    AcquisitionRepository {
+  listBookmarks(caseId: string): import('@contracts').CaseBookmark[];
+  getBookmark(caseId: string, id: string): import('@contracts').CaseBookmark | undefined;
+  insertBookmark(record: import('@contracts').CaseBookmark): import('@contracts').CaseBookmark;
+  updateBookmark(record: import('@contracts').CaseBookmark): void;
+  removeBookmark(caseId: string, id: string): void;
+  beginEvidenceHash(record: EvidenceHashRecord): void;
+  clearPendingEvidenceHash(id: string): void;
+  insertEvidenceOperation(record: EvidenceOperationRecord): void;
+  listEvidenceOperations(evidenceId: string, page: number, pageSize: number): EvidenceOperationPage;
+  insertFileOperation(record: FileOperationRecord): void;
+  listFileOperations(
+    caseId: string,
+    evidenceId: string | undefined,
+    page: number,
+    pageSize: number,
+  ): FileOperationPage;
+  close(): void;
+  saveSearch(record: SearchRun): void;
+  getSearch(id: string): SearchRun | undefined;
+  listSearches(evidenceId: string): SearchRun[];
+}
+export interface BatchOutputPort {
+  prepare(parent: string, batchId: string, sources: EvidenceRecord[]): Promise<string>;
+  destination(root: string, index: number, name: string): string;
+  manifest(root: string, value: unknown, sources: EvidenceRecord[]): Promise<string>;
+}
+export type RichPreviewAsset = {
+  status: number;
+  headers: Record<string, string>;
+  body: ReadableStream<Uint8Array> | Uint8Array | null;
+};
+export interface RichPreviewPort {
+  close(): Promise<void>;
+  open(
+    id: string,
+    evidence: EvidenceRecord,
+    nodeId: string,
+    signal: AbortSignal,
+    progress: FileProgress,
+  ): Promise<import('@contracts').RichPreviewInfo>;
+  release(id: string): Promise<void>;
+  asset(id: string, range: string | null, method: string): Promise<RichPreviewAsset>;
+}
+export interface DirectoryPort {
+  register(
+    path: string,
+  ): Promise<{ root: string; name: string; sourceFingerprint?: SourceFingerprint }>;
+  list(root: string, path: string, page: number, pageSize: number): Promise<FilePage>;
+  preview(root: string, path: string, offset: string, length: number): Promise<Preview>;
+  hash(
+    root: string,
+    path: string,
+    signal: AbortSignal,
+    progress: (bytes: string, total: string) => void,
+  ): Promise<string>;
+}
+export interface ReportPort {
+  read(path: string): Promise<{ raw: string; name: string; sha256: string; sourcePath?: string }>;
+}
+export interface NativeSearchPort {
+  search(
+    evidence: EvidenceRecord,
+    run: SearchRun,
+    signal: AbortSignal,
+    progress: FileProgress,
+    publish?: (run: SearchRun) => void,
+  ): Promise<SearchRun>;
+  searchPage(
+    evidence: EvidenceRecord,
+    run: SearchRun,
+    cursor: string | null,
+    pageSize: number,
+  ): Promise<SearchPage>;
+  locateSearch(evidence: EvidenceRecord, run: SearchRun, hit: string): Promise<SearchLocation>;
+}
+export interface NativeUnlockPort {
+  iosStatus(evidence: EvidenceRecord): Promise<IosUnlockState>;
+  iosView(evidence: EvidenceRecord, view: 'original' | 'ios-unlocked'): Promise<IosUnlockState>;
+  unlockIos(
+    evidence: EvidenceRecord,
+    password: string,
+    taskId: string,
+    signal: AbortSignal,
+    stage: (stage: string) => void,
+  ): Promise<IosUnlockState>;
+}
+export interface NativeBitlockerPort {
+  bitlockerStatus(evidence: EvidenceRecord): Promise<BitlockerState>;
+  bitlockerSelect(evidence: EvidenceRecord, partitionId: number): Promise<BitlockerState>;
+  unlockBitlocker(
+    evidence: EvidenceRecord,
+    partitionId: number,
+    recoveryPassword: string,
+    taskId: string,
+    signal: AbortSignal,
+    stage: (value: string) => void,
+  ): Promise<BitlockerState>;
+}
+export interface NativeEvidencePort
+  extends NativeSearchPort,
+    NativeUnlockPort,
+    NativeBitlockerPort {
+  bookmarkFile?(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    expected?: import('@contracts').BookmarkFileIdentity,
+  ): Promise<{
+    file: import('@contracts').BookmarkFileIdentity;
+    node: import('@contracts').FileRecord;
+    preview: Preview;
+  }>;
+  recovery?(
+    evidence: EvidenceRecord,
+    request: import('@contracts').RecoveryRequest,
+    signal?: AbortSignal,
+    progress?: (done: string, total: string) => void,
+  ): Promise<unknown>;
+  timeline?(
+    evidence: EvidenceRecord,
+    request: import('@contracts').TimelineRequest,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+  csv?(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    delimiter: string,
+  ): Promise<import('@contracts').CsvReadResult>;
+  realm?(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    options: import('@contracts').RealmReadOptions,
+  ): Promise<import('@contracts').RealmReadResult>;
+  sqlite?(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    options: import('@contracts').SqliteReadOptions,
+  ): Promise<import('@contracts').SqliteReadResult>;
+  context(
+    evidence: EvidenceRecord,
+    nodeId: string,
+  ): Promise<Pick<NativeFileResult, 'node' | 'source' | 'engine' | 'displayPath'>>;
+  register(
+    path: string,
+  ): Promise<{ root: string; name: string; sourceFingerprint: SourceFingerprint }>;
+  open(evidence: EvidenceRecord): Promise<void>;
+  bcp?(
+    evidence: EvidenceRecord,
+    request:
+      | { kind: 'catalog' }
+      | { kind: 'rows'; snapshotId: string; code: string; cursor?: string | null },
+  ): Promise<import('@contracts').BcpCatalogResult | import('@contracts').BcpPageResult>;
+  caseRuntime?(evidence: EvidenceRecord): Promise<import('@contracts').NativeCaseRuntime>;
+  openCase?(evidence: EvidenceRecord): Promise<import('@contracts').NativeCaseRuntime>;
+  lockCase?(
+    evidence: EvidenceRecord,
+    locked: boolean,
+  ): Promise<import('@contracts').NativeCaseRuntime>;
+  closeCase?(evidence: EvidenceRecord): Promise<void>;
+  list(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    page: number,
+    pageSize: number,
+    cursor?: string | null,
+  ): Promise<FilePage>;
+  preview(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    offset: string,
+    length: number,
+  ): Promise<Preview>;
+  hashLogical(
+    evidence: EvidenceRecord,
+    signal: AbortSignal,
+    progress: FileProgress,
+  ): Promise<{
+    sha256: string;
+    bytes: string;
+    total: string;
+    readFaults: unknown;
+    engine: unknown;
+  }>;
+  sessionToken(evidenceId: string): Promise<string>;
+  release(evidenceId: string): Promise<void>;
+  hash(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    signal: AbortSignal,
+    progress: FileProgress,
+  ): Promise<NativeFileResult>;
+  export(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    destination: string,
+    sources: EvidenceRecord[],
+    signal: AbortSignal,
+    progress: FileProgress,
+  ): Promise<NativeFileResult>;
+  close(): Promise<void>;
+}
+
+export interface DirectoryOutputPort extends BatchOutputPort {
+  child(root: string, name: string, used: Set<string>): string;
+  directory(path: string, sources: EvidenceRecord[]): Promise<void>;
+}
+
+export interface SourceHashPort {
+  hash(
+    source: EvidenceRecord,
+    signal: AbortSignal,
+    progress: FileProgress,
+  ): Promise<{ sha256: string; bytes: string; total: string }>;
+}
+
+export type BundleFile = { relativePath: string; nodeId: string; size: string; readable: boolean };
+export interface BundleSession {
+  issues: string[];
+  enumerate(signal: AbortSignal): Promise<BundleFile[]>;
+  copy(
+    file: BundleFile,
+    signal: AbortSignal,
+    progress: FileProgress,
+  ): Promise<{ destination: string; sha256: string; bytes: string }>;
+  text(path: string): Promise<string>;
+  close(): Promise<void>;
+  destination: string;
+}
+export interface BundlePort {
+  open(caseId: string, id: string, path: string): Promise<BundleSession>;
+}
+
+export interface CollectionRepository extends CaseLookup {
+  saveCollectionJob(record: CollectionJob): void;
+  getCollectionJob(caseId: string, id: string): CollectionJob | undefined;
+  listCollectionJobs(
+    caseId: string,
+    page: number,
+    pageSize: number,
+  ): { items: CollectionJob[]; total: number };
+}
+export interface CollectorPort {
+  execute(
+    job: CollectionJob,
+    signal: AbortSignal,
+    publish: (job: CollectionJob) => void,
+  ): Promise<{ reportPath: string; bundlePath?: string }>;
+  logs(
+    job: CollectionJob,
+    stream: 'stdout' | 'stderr',
+    offset: string,
+    length: number,
+  ): Promise<{ text: string; nextOffset: string; size: string }>;
+}

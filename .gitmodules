@@ -1,0 +1,6 @@
+[submodule "third-party/LovelyCarve"]
+	path = third-party/LovelyCarve
+	url = https://github.com/LovelyTeams/LovelyCarve.git
+[submodule "third-party/LovelyWinInspect"]
+	path = third-party/LovelyWinInspect
+	url = https://github.com/LovelyTeams/LovelyWinInspect.git

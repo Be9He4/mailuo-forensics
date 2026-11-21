@@ -1,0 +1,2997 @@
+{
+  "version": "0.9.1",
+  "date": "2026-10-28",
+  "inventoryMatchesCurrentPinnedSources": true,
+  "baselineSha256": "625439b44dd4b0535fc1c47205242f23c92424ace53bca848bf49602b07d95ba",
+  "counts": {
+    "lcRegistered": 153,
+    "wiPublicFunctions": 114,
+    "nativeCli": 27,
+    "localExtensions": 7
+  },
+  "acceptanceRule": "inventoried is not synthetic-verified or current-host-accepted; no all-capabilities completion claim",
+  "entries": [
+    {
+      "id": "LC-001",
+      "entry": [
+        "bcp tables list"
+      ],
+      "implementation": "commands::analysis::bcp::bcp_catalog",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-002",
+      "entry": [
+        "bcp rows list"
+      ],
+      "implementation": "commands::analysis::bcp::bcp_rows",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-003",
+      "entry": [
+        "images open"
+      ],
+      "implementation": "commands::evidence::image::image_load",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-004",
+      "entry": [
+        "images get"
+      ],
+      "implementation": "commands::evidence::image::image_info",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-005",
+      "entry": [
+        "images bad-regions list"
+      ],
+      "implementation": "commands::evidence::image::image_bad_regions",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-006",
+      "entry": [
+        "images close"
+      ],
+      "implementation": "commands::evidence::image::image_unload",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-007",
+      "entry": [
+        "images list"
+      ],
+      "implementation": "commands::evidence::image::image_list",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-008",
+      "entry": [
+        "images export"
+      ],
+      "implementation": "commands::evidence::image::image_export_raw",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-009",
+      "entry": [
+        "raid detect"
+      ],
+      "implementation": "commands::evidence::image::raid_auto_detect",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-010",
+      "entry": [
+        "raid assemble"
+      ],
+      "implementation": "commands::evidence::image::raid_manual_assemble",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-011",
+      "entry": [
+        "disks list"
+      ],
+      "implementation": "commands::evidence::image::physical_disks_list",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-012",
+      "entry": [
+        "carve formats list"
+      ],
+      "implementation": "commands::carving::carve::carve_formats",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-013",
+      "entry": [
+        "carve scans create"
+      ],
+      "implementation": "commands::carving::carve::carve_start",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-014",
+      "entry": [
+        "carve scans get"
+      ],
+      "implementation": "commands::carving::carve::carve_scan_status",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-015",
+      "entry": [
+        "carve scans pause"
+      ],
+      "implementation": "commands::carving::carve::carve_scan_pause",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-016",
+      "entry": [
+        "carve scans resume"
+      ],
+      "implementation": "commands::carving::carve::carve_scan_resume",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-017",
+      "entry": [
+        "carve scans list"
+      ],
+      "implementation": "commands::carving::carve::carve_latest_scan",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-018",
+      "entry": [
+        "carve scans list"
+      ],
+      "implementation": "commands::carving::carve_history::carve_scan_list",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-019",
+      "entry": [
+        "carve scans delete"
+      ],
+      "implementation": "commands::carving::carve_history::carve_scan_remove",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-020",
+      "entry": [
+        "carve artifacts list"
+      ],
+      "implementation": "commands::carving::carve::carve_results_page",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-021",
+      "entry": [
+        "carve artifacts get"
+      ],
+      "implementation": "commands::carving::carve::carve_preview",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-022",
+      "entry": [
+        "carve scans export"
+      ],
+      "implementation": "commands::carving::carve_recovery::carve_recover",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-023",
+      "entry": [
+        "carve files list"
+      ],
+      "implementation": "commands::carving::carve_filesystem::carve_filesystem_results",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-024",
+      "entry": [
+        "files list"
+      ],
+      "implementation": "commands::filesystem::filesystem::fs_children",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-025",
+      "entry": [
+        "files list"
+      ],
+      "implementation": "commands::filesystem::filesystem::fs_children_page",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-026",
+      "entry": [
+        "files children count"
+      ],
+      "implementation": "commands::filesystem::filesystem::fs_child_counts",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-027",
+      "entry": [
+        "indexes volumes list"
+      ],
+      "implementation": "commands::filesystem::filedb::filedb_volumes",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-028",
+      "entry": [
+        "indexes files list"
+      ],
+      "implementation": "commands::filesystem::filedb::filedb_query_files",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-029",
+      "entry": [
+        "indexes files lookup"
+      ],
+      "implementation": "commands::filesystem::filedb::filedb_resolve_meta_addr",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-030",
+      "entry": [
+        "files empty-dirs list"
+      ],
+      "implementation": "commands::filesystem::filesystem::fs_subtree_empty_dirs",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-031",
+      "entry": [
+        "files flat list"
+      ],
+      "implementation": "commands::filesystem::filesystem_flat::fs_flat_page",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-032",
+      "entry": [
+        "files extensions count"
+      ],
+      "implementation": "commands::filesystem::filesystem_flat::fs_flat_ext_counts",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-033",
+      "entry": [
+        "searches create"
+      ],
+      "implementation": "commands::search::global_search::global_search_start",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-034",
+      "entry": [
+        "searches hits list"
+      ],
+      "implementation": "commands::search::global_search::global_search_hits_page",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-035",
+      "entry": [
+        "searches list"
+      ],
+      "implementation": "commands::search::global_search::global_search_history_list",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-036",
+      "entry": [
+        "searches delete"
+      ],
+      "implementation": "commands::search::global_search::global_search_history_delete",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-037",
+      "entry": [
+        "searches export"
+      ],
+      "implementation": "commands::search::global_search::global_search_export",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-038",
+      "entry": [
+        "timeline get"
+      ],
+      "implementation": "commands::timeline::timeline::timeline_status",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-039",
+      "entry": [
+        "timeline build"
+      ],
+      "implementation": "commands::timeline::timeline::timeline_start",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-040",
+      "entry": [
+        "timeline types list"
+      ],
+      "implementation": "commands::timeline::timeline::timeline_types",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-041",
+      "entry": [
+        "timeline buckets list"
+      ],
+      "implementation": "commands::timeline::timeline::timeline_count",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-042",
+      "entry": [
+        "timeline events list"
+      ],
+      "implementation": "commands::timeline::timeline::timeline_datas",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-043",
+      "entry": [
+        "timeline range get"
+      ],
+      "implementation": "commands::timeline::timeline::timeline_range",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-044",
+      "entry": [
+        "timeline events export"
+      ],
+      "implementation": "commands::timeline::timeline::timeline_export",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-045",
+      "entry": [
+        "files ancestors list"
+      ],
+      "implementation": "commands::filesystem::filesystem::fs_node_locate",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-046",
+      "entry": [
+        "files lookup"
+      ],
+      "implementation": "commands::filesystem::filesystem_source::fs_source_locate",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-047",
+      "entry": [
+        "files docker get",
+        "files docker build"
+      ],
+      "implementation": "commands::filesystem::filesystem_docker::fs_docker_prepare",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-048",
+      "entry": [
+        "files read"
+      ],
+      "implementation": "commands::preview::filesystem_preview::fs_read",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-049",
+      "entry": [
+        "files read"
+      ],
+      "implementation": "commands::preview::filesystem_preview::fs_read_range",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-050",
+      "entry": [
+        "files read"
+      ],
+      "implementation": "commands::preview::filesystem_preview::fs_read_large",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-051",
+      "entry": [
+        "files media create"
+      ],
+      "implementation": "commands::preview::filesystem_preview::fs_media_temp",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-052",
+      "entry": [
+        "files media release"
+      ],
+      "implementation": "commands::preview::filesystem_preview::fs_media_release",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-053",
+      "entry": [
+        "files read"
+      ],
+      "implementation": "commands::preview::filesystem_preview::fs_preview",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-054",
+      "entry": [
+        "files text get"
+      ],
+      "implementation": "commands::preview::filesystem_preview::fs_preview_text",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-055",
+      "entry": [
+        "files content get"
+      ],
+      "implementation": "commands::preview::filesystem_preview::fs_stat",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-056",
+      "entry": [
+        "files export"
+      ],
+      "implementation": "commands::filesystem::filesystem_export::fs_export",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-057",
+      "entry": [
+        "files directories export"
+      ],
+      "implementation": "commands::filesystem::filesystem_export::fs_export_dir",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-058",
+      "entry": [
+        "files timeline export"
+      ],
+      "implementation": "commands::filesystem::filesystem_export::fs_timeline_export",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-059",
+      "entry": [
+        "files streams list"
+      ],
+      "implementation": "commands::filesystem::filesystem_streams::fs_streams",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-060",
+      "entry": [
+        "files streams get"
+      ],
+      "implementation": "commands::filesystem::filesystem_streams::fs_stream_preview",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-061",
+      "entry": [
+        "files streams export"
+      ],
+      "implementation": "commands::filesystem::filesystem_streams::fs_stream_export",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-062",
+      "entry": [
+        "files stats get"
+      ],
+      "implementation": "commands::filesystem::filesystem_streams::fs_dir_stats",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-063",
+      "entry": [
+        "files hash"
+      ],
+      "implementation": "commands::filesystem::filesystem_analysis::fs_digest",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-064",
+      "entry": [
+        "files identify"
+      ],
+      "implementation": "commands::filesystem::filesystem_analysis::fs_identify_type",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-065",
+      "entry": [
+        "images digests list"
+      ],
+      "implementation": "commands::filesystem::digests::fs_digest_load",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-066",
+      "entry": [
+        "images digests get"
+      ],
+      "implementation": "commands::filesystem::digests::fs_digest_load_nodes",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-067",
+      "entry": [
+        "images digests edit"
+      ],
+      "implementation": "commands::filesystem::digests::fs_digest_persist",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-068",
+      "entry": [
+        "images file-types list"
+      ],
+      "implementation": "commands::filesystem::ftypes::fs_ftype_load",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-069",
+      "entry": [
+        "images file-types get"
+      ],
+      "implementation": "commands::filesystem::ftypes::fs_ftype_load_nodes",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-070",
+      "entry": [
+        "images file-types edit"
+      ],
+      "implementation": "commands::filesystem::ftypes::fs_ftype_persist",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-071",
+      "entry": [
+        "images tags list"
+      ],
+      "implementation": "commands::casework::tags::fs_tags_load",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-072",
+      "entry": [
+        "images tags get"
+      ],
+      "implementation": "commands::casework::tags::fs_tags_load_nodes",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-073",
+      "entry": [
+        "images tags edit"
+      ],
+      "implementation": "commands::casework::tags::fs_tags_apply_changes",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-074",
+      "entry": [
+        "images tags update"
+      ],
+      "implementation": "commands::casework::tags::fs_tags_save",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-075",
+      "entry": [
+        "files usn-journal records list"
+      ],
+      "implementation": "commands::filesystem::filesystem_journal::fs_usn_journal",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-076",
+      "entry": [
+        "files usn-journal records list"
+      ],
+      "implementation": "commands::filesystem::filesystem_journal::fs_usn_journal_page",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-077",
+      "entry": [
+        "files ext4-journal get"
+      ],
+      "implementation": "commands::filesystem::filesystem_journal::fs_ext4_journal",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-078",
+      "entry": [
+        "files ext4-journal blocks list"
+      ],
+      "implementation": "commands::filesystem::filesystem_journal::fs_ext4_journal_blocks_page",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-079",
+      "entry": [
+        "files sqlite get"
+      ],
+      "implementation": "commands::preview::filesystem_native_preview::fs_sqlite_preview",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-080",
+      "entry": [
+        "files sqlite deleted-records list"
+      ],
+      "implementation": "commands::preview::filesystem_native_preview::fs_sqlite_deleted_records",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-081",
+      "entry": [
+        "files sqlite rows list"
+      ],
+      "implementation": "commands::preview::filesystem_native_preview::fs_sqlite_table_rows",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-082",
+      "entry": [
+        "files realm get"
+      ],
+      "implementation": "commands::preview::filesystem_native_preview::fs_realm_preview",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-083",
+      "entry": [
+        "files realm rows list"
+      ],
+      "implementation": "commands::preview::filesystem_native_preview::fs_realm_table_rows",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-084",
+      "entry": [
+        "files binary get"
+      ],
+      "implementation": "commands::preview::filesystem_native_preview::fs_binary_preview",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-085",
+      "entry": [
+        "files gguf get"
+      ],
+      "implementation": "commands::preview::filesystem_native_preview::fs_gguf_preview",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-086",
+      "entry": [
+        "files zip get"
+      ],
+      "implementation": "commands::preview::filesystem_native_preview::fs_zip_preview",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-087",
+      "entry": [
+        "files zip members get"
+      ],
+      "implementation": "commands::preview::filesystem_native_preview::fs_zip_member_read",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-088",
+      "entry": [
+        "files csv get"
+      ],
+      "implementation": "commands::preview::filesystem_native_preview::fs_csv_preview",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-089",
+      "entry": [
+        "files vim-swap get"
+      ],
+      "implementation": "commands::preview::filesystem_native_preview::fs_vim_swap_preview",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-090",
+      "entry": [
+        "mounts create"
+      ],
+      "implementation": "commands::system::mount::fs_mount_readonly",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-091",
+      "entry": [
+        "mounts delete"
+      ],
+      "implementation": "commands::system::mount::fs_unmount_readonly",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-092",
+      "entry": [
+        "mounts list"
+      ],
+      "implementation": "commands::system::mount::fs_mounts",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-093",
+      "entry": [
+        "mounts share"
+      ],
+      "implementation": "commands::system::mount::fs_share_mount",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-094",
+      "entry": [
+        "mounts unshare"
+      ],
+      "implementation": "commands::system::mount::fs_unshare_mount",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-095",
+      "entry": [
+        "mounts points get"
+      ],
+      "implementation": "commands::system::mount::fs_suggest_mount_point",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-096",
+      "entry": [
+        "mounts points list"
+      ],
+      "implementation": "commands::system::mount::fs_available_mount_points",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-097",
+      "entry": [
+        "mounts points create"
+      ],
+      "implementation": "commands::system::mount::fs_create_mount_dir",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-098",
+      "entry": [
+        "bitlocker get"
+      ],
+      "implementation": "commands::evidence::bitlocker::bitlocker_status",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-099",
+      "entry": [
+        "bitlocker metadata get"
+      ],
+      "implementation": "commands::evidence::bitlocker::bitlocker_metadata",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-100",
+      "entry": [
+        "bitlocker unlock"
+      ],
+      "implementation": "commands::evidence::bitlocker::bitlocker_unlock",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-101",
+      "entry": [
+        "encrypted-volumes unlock"
+      ],
+      "implementation": "commands::evidence::encrypted_volume::encrypted_volume_unlock",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-102",
+      "entry": [
+        "filevault get"
+      ],
+      "implementation": "commands::evidence::encrypted_volume::filevault_inspect",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-103",
+      "entry": [
+        "ios-backups unlock"
+      ],
+      "implementation": "commands::evidence::ios_backup::ios_backup_unlock",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-104",
+      "entry": [
+        "ios-backups audit"
+      ],
+      "implementation": "commands::evidence::ios_backup::ios_backup_audit",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-105",
+      "entry": [
+        "shadow-copies list"
+      ],
+      "implementation": "commands::evidence::shadow_copy::shadow_copy_list",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-106",
+      "entry": [
+        "shadow-copies open"
+      ],
+      "implementation": "commands::evidence::shadow_copy::shadow_copy_open",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-107",
+      "entry": [
+        "bitlocker vmks scan"
+      ],
+      "implementation": "commands::evidence::bitlocker::bitlocker_scan_memory",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-108",
+      "entry": [
+        "bitlocker vmks unlock"
+      ],
+      "implementation": "commands::evidence::bitlocker::bitlocker_unlock_with_vmk",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-109",
+      "entry": [
+        "bitlocker export"
+      ],
+      "implementation": "commands::evidence::bitlocker::bitlocker_export_decrypted_image",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-110",
+      "entry": [
+        "images hash"
+      ],
+      "implementation": "commands::evidence::hash::image_hash_compute",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-111",
+      "entry": [
+        "files qr-codes scan"
+      ],
+      "implementation": "commands::preview::qrcode::qr_scan",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-112",
+      "entry": [
+        "files ocr scan"
+      ],
+      "implementation": "commands::preview::ocr::ocr_scan",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-113",
+      "entry": [
+        "images os detect"
+      ],
+      "implementation": "commands::analysis::os_detect::os_detect",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-114",
+      "entry": [
+        "images platform detect"
+      ],
+      "implementation": "commands::analysis::autodetect::autodetect_evidence",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-115",
+      "entry": [
+        "plugins list"
+      ],
+      "implementation": "commands::extensions::plugin::plugin_list",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-116",
+      "entry": [
+        "plugins restart"
+      ],
+      "implementation": "commands::extensions::plugin::plugin_restart",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-117",
+      "entry": [
+        "plugins create"
+      ],
+      "implementation": "commands::extensions::plugin::plugin_install",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-118",
+      "entry": [
+        "plugins delete"
+      ],
+      "implementation": "commands::extensions::plugin::plugin_uninstall",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-119",
+      "entry": [
+        "analysis tree get"
+      ],
+      "implementation": "commands::analysis::analysis_results::analysis_result_tree",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-120",
+      "entry": [
+        "analysis records list"
+      ],
+      "implementation": "commands::analysis::analysis_results::analysis_records_page",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-121",
+      "entry": [
+        "analysis records get"
+      ],
+      "implementation": "commands::analysis::analysis_results::analysis_record_detail",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-122",
+      "entry": [
+        "analysis runs get"
+      ],
+      "implementation": "commands::analysis::analysis_results::analysis_run_get",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-123",
+      "entry": [
+        "plugins functions list"
+      ],
+      "implementation": "commands::extensions::task_scheduler::sched_task_functions",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-124",
+      "entry": [
+        "plugins systems list"
+      ],
+      "implementation": "commands::extensions::task_scheduler::sched_systems_list",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-125",
+      "entry": [
+        "plugins tasks create"
+      ],
+      "implementation": "commands::extensions::task_scheduler::sched_task_create",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-126",
+      "entry": [
+        "plugins tasks cancel"
+      ],
+      "implementation": "commands::extensions::task_scheduler::sched_task_cancel",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-127",
+      "entry": [
+        "plugins tasks start"
+      ],
+      "implementation": "commands::extensions::task_scheduler::sched_task_start",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-128",
+      "entry": [
+        "plugins tasks restart"
+      ],
+      "implementation": "commands::extensions::task_scheduler::sched_task_restart",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-129",
+      "entry": [
+        "plugins tasks delete"
+      ],
+      "implementation": "commands::extensions::task_scheduler::sched_task_remove",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-130",
+      "entry": [
+        "plugins post-actions update"
+      ],
+      "implementation": "commands::extensions::task_scheduler::sched_evidence_post_actions_set",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-131",
+      "entry": [
+        "images drive-letters list"
+      ],
+      "implementation": "commands::analysis::win_drive_letters::win_drive_letters",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-132",
+      "entry": [
+        "tasks cancel"
+      ],
+      "implementation": "commands::system::system::task_cancel",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-133",
+      "entry": [
+        "tasks get"
+      ],
+      "implementation": "commands::system::system::task_status",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-134",
+      "entry": [
+        "tasks list"
+      ],
+      "implementation": "commands::system::system::task_list",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-135",
+      "entry": [
+        "system modules list"
+      ],
+      "implementation": "commands::system::system::module_summary",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-136",
+      "entry": [
+        "system paths get"
+      ],
+      "implementation": "commands::system::system::system_path_info",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-137",
+      "entry": [
+        "system paths reveal"
+      ],
+      "implementation": "commands::system::system::reveal_path",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-138",
+      "entry": [
+        "cases create"
+      ],
+      "implementation": "commands::casework::case::case_create",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-139",
+      "entry": [
+        "cases open"
+      ],
+      "implementation": "commands::casework::case::case_open",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-140",
+      "entry": [
+        "cases close"
+      ],
+      "implementation": "commands::casework::case::case_close",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-141",
+      "entry": [
+        "cases get"
+      ],
+      "implementation": "commands::casework::case::case_active",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-142",
+      "entry": [
+        "cases list"
+      ],
+      "implementation": "commands::casework::case::case_list",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-143",
+      "entry": [
+        "cases delete"
+      ],
+      "implementation": "commands::casework::case::case_remove",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-144",
+      "entry": [
+        "cases lock"
+      ],
+      "implementation": "commands::casework::case::case_lock",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-145",
+      "entry": [
+        "cases unlock"
+      ],
+      "implementation": "commands::casework::case::case_unlock",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-146",
+      "entry": [
+        "cases edit"
+      ],
+      "implementation": "commands::casework::case::case_rename",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-147",
+      "entry": [
+        "cases options list"
+      ],
+      "implementation": "commands::casework::case::case_option_query",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-148",
+      "entry": [
+        "cases options edit"
+      ],
+      "implementation": "commands::casework::case::case_option_save",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-149",
+      "entry": [
+        "cases evidence list"
+      ],
+      "implementation": "commands::casework::case::case_evidence_list",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-150",
+      "entry": [
+        "cases evidence delete"
+      ],
+      "implementation": "commands::casework::case::case_evidence_remove",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-151",
+      "entry": [
+        "indexes create"
+      ],
+      "implementation": "commands::casework::case_snapshot::snapshot_build",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-152",
+      "entry": [
+        "indexes list"
+      ],
+      "implementation": "commands::casework::case_snapshot::snapshot_list",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-153",
+      "entry": [
+        "indexes delete"
+      ],
+      "implementation": "commands::casework::case_snapshot::snapshot_drop",
+      "source": "third-party/LovelyCarve/src-tauri/src/lib.rs",
+      "status": "inventoried",
+      "evidence": "docs/generated/capabilities.json; artifacts/patch-0.9.1-verification.json",
+      "gap": "No individual full-format/runtime acceptance implied by this inventory; see versioned implementation records and BITLOCKER-COMPATIBILITY.md for accepted subsets."
+    },
+    {
+      "id": "LC-NATIVE-001",
+      "entry": "schema",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-002",
+      "entry": "complete",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-003",
+      "entry": "tools",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-004",
+      "entry": "session",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-005",
+      "entry": "shell",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-006",
+      "entry": "cli search",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-007",
+      "entry": "docs search",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-008",
+      "entry": "docs list",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-009",
+      "entry": "docs get",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-010",
+      "entry": "sessions open",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-011",
+      "entry": "sessions attach",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-012",
+      "entry": "sessions get",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-013",
+      "entry": "sessions list",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-014",
+      "entry": "sessions close",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-015",
+      "entry": "sessions serve",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-016",
+      "entry": "context use",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-017",
+      "entry": "context get",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-018",
+      "entry": "context set",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-019",
+      "entry": "timezones get",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-020",
+      "entry": "timezones set",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-021",
+      "entry": "files tree list",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-022",
+      "entry": "files get",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-023",
+      "entry": "files read",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-024",
+      "entry": "files search",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-025",
+      "entry": "files strings list",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-026",
+      "entry": "system get",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-NATIVE-027",
+      "entry": "tasks wait",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-EXT-001",
+      "entry": "files jobs create",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-EXT-002",
+      "entry": "ios-backups jobs create",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-EXT-003",
+      "entry": "searches records list",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-EXT-004",
+      "entry": "searches sources open",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-EXT-005",
+      "entry": "searches jobs create",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-EXT-006",
+      "entry": "bitlocker jobs create",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "LC-EXT-007",
+      "entry": "images hash-jobs create",
+      "implementation": "third-party/LovelyCarve/src-tauri/src/cli/commands.toml",
+      "status": "inventoried",
+      "evidence": "docs/generated/lc-native-cli.json; docs/generated/local-cli-extensions.json",
+      "gap": "Catalog presence only; command-specific runtime acceptance remains scoped to versioned verification records."
+    },
+    {
+      "id": "WI-PUB-001",
+      "entry": "log_path",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 13,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-002",
+      "entry": "kill_process",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 53,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-003",
+      "entry": "clear_hidden",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 79,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-004",
+      "entry": "reveal_in_explorer",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 115,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-005",
+      "entry": "open_regedit",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 149,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-006",
+      "entry": "can_disable",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 177,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-007",
+      "entry": "disable_startup",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 184,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-008",
+      "entry": "stop_service",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 254,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-009",
+      "entry": "enable_service",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 264,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-010",
+      "entry": "enable_task",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 279,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-011",
+      "entry": "delete_task",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 290,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-012",
+      "entry": "blocked_ips",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 328,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-013",
+      "entry": "blockable_ip",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 342,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-014",
+      "entry": "block_ip",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 352,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-015",
+      "entry": "unblock_ip",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 368,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-016",
+      "entry": "quarantine_dir",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 397,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-017",
+      "entry": "quarantine_list",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 407,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-018",
+      "entry": "quarantine_file",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 461,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-019",
+      "entry": "restore_quarantine",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 502,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-020",
+      "entry": "sha256",
+      "implementation": "third-party/LovelyWinInspect/src/actions.rs",
+      "line": 574,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-021",
+      "entry": "cmdline_flags",
+      "implementation": "third-party/LovelyWinInspect/src/analysis.rs",
+      "line": 9,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-022",
+      "entry": "analyze",
+      "implementation": "third-party/LovelyWinInspect/src/analysis.rs",
+      "line": 156,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-023",
+      "entry": "tactic_summary",
+      "implementation": "third-party/LovelyWinInspect/src/analysis.rs",
+      "line": 700,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-024",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/accounts.rs",
+      "line": 26,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-025",
+      "entry": "password_policy",
+      "implementation": "third-party/LovelyWinInspect/src/collect/accounts.rs",
+      "line": 151,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-026",
+      "entry": "shares",
+      "implementation": "third-party/LovelyWinInspect/src/collect/accounts.rs",
+      "line": 186,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-027",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/artifacts_ext.rs",
+      "line": 10,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-028",
+      "entry": "shadow_copies",
+      "implementation": "third-party/LovelyWinInspect/src/collect/artifacts_ext.rs",
+      "line": 37,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-029",
+      "entry": "pass_if",
+      "implementation": "third-party/LovelyWinInspect/src/collect/baseline.rs",
+      "line": 44,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-030",
+      "entry": "run",
+      "implementation": "third-party/LovelyWinInspect/src/collect/baseline.rs",
+      "line": 95,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-031",
+      "entry": "is_admin_group",
+      "implementation": "third-party/LovelyWinInspect/src/collect/baseline.rs",
+      "line": 364,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-032",
+      "entry": "extend",
+      "implementation": "third-party/LovelyWinInspect/src/collect/baseline_ext.rs",
+      "line": 70,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-033",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/certs.rs",
+      "line": 28,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-034",
+      "entry": "query",
+      "implementation": "third-party/LovelyWinInspect/src/collect/eventlog.rs",
+      "line": 39,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-035",
+      "entry": "logon_type_label",
+      "implementation": "third-party/LovelyWinInspect/src/collect/eventlog.rs",
+      "line": 151,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-036",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/eventlog.rs",
+      "line": 243,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-037",
+      "entry": "export_evtx",
+      "implementation": "third-party/LovelyWinInspect/src/collect/eventlog.rs",
+      "line": 763,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-038",
+      "entry": "alt_streams",
+      "implementation": "third-party/LovelyWinInspect/src/collect/files.rs",
+      "line": 46,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-039",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/files.rs",
+      "line": 140,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-040",
+      "entry": "evidence_text_files",
+      "implementation": "third-party/LovelyWinInspect/src/collect/files.rs",
+      "line": 369,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-041",
+      "entry": "attr_text",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 99,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-042",
+      "entry": "attr_label",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 109,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-043",
+      "entry": "double_extension",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 126,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-044",
+      "entry": "list_dir",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 135,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-045",
+      "entry": "sub_dirs",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 151,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-046",
+      "entry": "drives",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 167,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-047",
+      "entry": "quick_locations",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 190,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-048",
+      "entry": "name_matches",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 251,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-049",
+      "entry": "search",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 291,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-050",
+      "entry": "load_preview",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 356,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-051",
+      "entry": "hex_line",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 398,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-052",
+      "entry": "process_modules",
+      "implementation": "third-party/LovelyWinInspect/src/collect/fsbrowse.rs",
+      "line": 425,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-053",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/host.rs",
+      "line": 15,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-054",
+      "entry": "parse",
+      "implementation": "third-party/LovelyWinInspect/src/collect/lnk.rs",
+      "line": 35,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-055",
+      "entry": "parse_file",
+      "implementation": "third-party/LovelyWinInspect/src/collect/lnk.rs",
+      "line": 104,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-056",
+      "entry": "run_stage",
+      "implementation": "third-party/LovelyWinInspect/src/collect/mod.rs",
+      "line": 26,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-057",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/network.rs",
+      "line": 65,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-058",
+      "entry": "adapters",
+      "implementation": "third-party/LovelyWinInspect/src/collect/network.rs",
+      "line": 144,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-059",
+      "entry": "dns_cache",
+      "implementation": "third-party/LovelyWinInspect/src/collect/network_ext.rs",
+      "line": 63,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-060",
+      "entry": "annotate_domains",
+      "implementation": "third-party/LovelyWinInspect/src/collect/network_ext.rs",
+      "line": 137,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-061",
+      "entry": "neighbors",
+      "implementation": "third-party/LovelyWinInspect/src/collect/network_ext.rs",
+      "line": 193,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-062",
+      "entry": "entropy",
+      "implementation": "third-party/LovelyWinInspect/src/collect/pe.rs",
+      "line": 115,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-063",
+      "entry": "parse",
+      "implementation": "third-party/LovelyWinInspect/src/collect/pe.rs",
+      "line": 158,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-064",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/persistence.rs",
+      "line": 14,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-065",
+      "entry": "item",
+      "implementation": "third-party/LovelyWinInspect/src/collect/persistence.rs",
+      "line": 34,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-066",
+      "entry": "assess_command",
+      "implementation": "third-party/LovelyWinInspect/src/collect/persistence.rs",
+      "line": 52,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-067",
+      "entry": "user_hives",
+      "implementation": "third-party/LovelyWinInspect/src/collect/persistence.rs",
+      "line": 106,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-068",
+      "entry": "walk",
+      "implementation": "third-party/LovelyWinInspect/src/collect/persistence.rs",
+      "line": 693,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-069",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/persistence_ext.rs",
+      "line": 13,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-070",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/process.rs",
+      "line": 29,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-071",
+      "entry": "is_elevated",
+      "implementation": "third-party/LovelyWinInspect/src/collect/process.rs",
+      "line": 230,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-072",
+      "entry": "enable_privilege",
+      "implementation": "third-party/LovelyWinInspect/src/collect/process.rs",
+      "line": 252,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-073",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/registry.rs",
+      "line": 12,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-074",
+      "entry": "collect",
+      "implementation": "third-party/LovelyWinInspect/src/collect/sessions.rs",
+      "line": 65,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-075",
+      "entry": "check",
+      "implementation": "third-party/LovelyWinInspect/src/collect/signature.rs",
+      "line": 24,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-076",
+      "entry": "wide",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 18,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-077",
+      "entry": "from_wide",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 22,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-078",
+      "entry": "filetime_to_local",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 36,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-079",
+      "entry": "filetime_ticks_to_local",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 41,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-080",
+      "entry": "unix_to_local",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 51,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-081",
+      "entry": "systime_to_local",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 60,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-082",
+      "entry": "parse_rfc3339_local",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 65,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-083",
+      "entry": "days_ago",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 71,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-084",
+      "entry": "run_hidden",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 76,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-085",
+      "entry": "run_powershell",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 86,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-086",
+      "entry": "read_text_any",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 97,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-087",
+      "entry": "decode_text",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 102,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-088",
+      "entry": "hive",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 126,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-089",
+      "entry": "reg_open",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 135,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-090",
+      "entry": "reg_value_to_string",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 143,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-091",
+      "entry": "key_str",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 181,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-092",
+      "entry": "key_dword",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 186,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-093",
+      "entry": "reg_str",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 200,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-094",
+      "entry": "reg_dword",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 204,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-095",
+      "entry": "reg_values",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 208,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-096",
+      "entry": "reg_subkeys",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 215,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-097",
+      "entry": "key_last_write",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 219,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-098",
+      "entry": "system_root",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 227,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-099",
+      "entry": "system_drive",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 231,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-100",
+      "entry": "expand_env",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 236,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-101",
+      "entry": "normalize_nt_path",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 263,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-102",
+      "entry": "exe_from_cmdline",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 277,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-103",
+      "entry": "resolve_exe",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 310,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-104",
+      "entry": "is_suspicious_dir",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 338,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-105",
+      "entry": "is_system_dir",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 367,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-106",
+      "entry": "file_times",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 380,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-107",
+      "entry": "user_profiles",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 393,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-108",
+      "entry": "sha256_file",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 427,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-109",
+      "entry": "is_private_ip",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 455,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-110",
+      "entry": "is_private_ip_str",
+      "implementation": "third-party/LovelyWinInspect/src/collect/util.rs",
+      "line": 480,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-111",
+      "entry": "default_root",
+      "implementation": "third-party/LovelyWinInspect/src/report.rs",
+      "line": 31,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-112",
+      "entry": "export",
+      "implementation": "third-party/LovelyWinInspect/src/report.rs",
+      "line": 48,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-113",
+      "entry": "html",
+      "implementation": "third-party/LovelyWinInspect/src/report.rs",
+      "line": 317,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    },
+    {
+      "id": "WI-PUB-114",
+      "entry": "noteworthy_persist",
+      "implementation": "third-party/LovelyWinInspect/src/report.rs",
+      "line": 445,
+      "status": "inventoried",
+      "evidence": "docs/generated/wi-public-functions.json; docs/IMPLEMENTATION-0.9.0.md",
+      "gap": "Two saved current-host collection runs verify the aggregate path only. Per-item permissions, native GUI actions, real EVTX and other Windows environments are not individually accepted."
+    }
+  ]
+}

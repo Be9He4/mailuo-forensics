@@ -1,0 +1,222 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { Code2, GitCommitHorizontal, RefreshCw, Search, ShieldCheck } from '@lucide/vue';
+import { useWorkspace } from '../stores/workspace';
+import UiCallout from '../ui/UiCallout.vue';
+import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
+import UiStatus from '../ui/UiStatus.vue';
+
+const matrixColumns: DataTableColumn[] = [
+  { key: 'id', label: '编号 / 模块', width: '132px' },
+  { key: 'summary', label: '能力与后端入口' },
+  { key: 'cli', label: 'CLI 映射' },
+  { key: 'status', label: '状态', width: '96px' },
+];
+
+const store = useWorkspace();
+const query = ref('');
+const domain = ref('');
+const page = ref(0);
+
+const counts = computed(
+  () => store.workspace?.baseline.counts as Record<string, number> | undefined,
+);
+const domains = computed(() => [
+  ...new Set(store.workspace?.capabilities.map((item) => item.domain) ?? []),
+]);
+const filtered = computed(
+  () =>
+    store.workspace?.capabilities.filter(
+      (item) =>
+        (!domain.value || item.domain === domain.value) &&
+        `${item.id} ${item.symbol} ${item.summary} ${item.commands.join(' ')}`
+          .toLowerCase()
+          .includes(query.value.toLowerCase()),
+    ) ?? [],
+);
+watch([query, domain], () => (page.value = 0));
+
+const domainCounts = computed(() => {
+  const groups: Record<string, number> = {};
+  for (const entry of store.workspace?.capabilities ?? [])
+    groups[entry.domain] = (groups[entry.domain] ?? 0) + 1;
+  return Object.entries(groups).sort((a, b) => b[1] - a[1]);
+});
+</script>
+
+<template>
+  <div class="page">
+    <div class="page-heading">
+      <div>
+        <h1>能力矩阵与引擎基线</h1>
+        <div class="page-heading-meta">
+          <span>固定上游源码注册表，源码盘点与功能验收分别记录</span>
+          <span v-if="counts" class="mono">
+            后端入口 {{ counts.lcRegistered ?? '—' }} · CLI 目录 {{ counts.lcCliEntries ?? '—' }}
+          </span>
+        </div>
+      </div>
+      <UiStatus tone="unverified">
+        <GitCommitHorizontal :size="13" />基线已锁定
+      </UiStatus>
+    </div>
+
+    <div class="baseline-grid">
+      <div class="panel baseline-card">
+        <Code2 :size="18" />
+        <div>
+          <strong>LovelyCarve</strong>
+          <code>cf727b2bb09002e2513762cf3989cd3bccf0d8f8</code>
+        </div>
+        <span class="badge">AGPL-3.0</span>
+      </div>
+      <div class="panel baseline-card">
+        <ShieldCheck :size="18" />
+        <div>
+          <strong>LovelyWinInspect</strong>
+          <code>525087c48a96967705936ed2de3c736385e69931</code>
+        </div>
+        <span class="badge">AGPL-3.0</span>
+      </div>
+    </div>
+
+    <section class="panel" style="margin-bottom: 16px">
+      <div class="section-heading">
+        <h2>引擎运行环境</h2>
+        <button
+          class="button small"
+          :disabled="store.loading"
+          @click="store.run({ operation: 'engines.probe' })"
+        >
+          <RefreshCw :size="13" />探测引擎
+        </button>
+      </div>
+      <div class="engine-grid">
+        <div v-for="engine in store.workspace?.engines" :key="engine.id" class="engine-item">
+          <div>
+            <strong>{{ engine.name }}</strong>
+            <small class="muted">{{
+              engine.id === 'logical-directory'
+                ? '目录浏览 / 范围预览 / 校验'
+                : engine.state === 'unsupported'
+                  ? '需要 Windows 环境验证'
+                  : engine.detail
+            }}</small>
+          </div>
+          <UiStatus
+            :tone="
+              engine.state === 'available'
+                ? 'ok'
+                : engine.state === 'unsupported'
+                  ? 'warn'
+                  : 'error'
+            "
+          >
+            {{
+              engine.state === 'available'
+                ? '可用'
+                : engine.state === 'unsupported'
+                  ? '平台受限'
+                  : '未连接'
+            }}
+          </UiStatus>
+        </div>
+      </div>
+      <p class="muted" style="margin-top: 8px">
+        状态来自实际环境探测，未连接能力不会生成模拟结果。
+      </p>
+    </section>
+
+    <UiCallout tone="info" style="margin-bottom: 16px">
+      下表来自固定源码的真实注册表，全部条目当前标注为“已盘点”；具体能力验证状态以验收记录为准。
+      <template #actions>
+        <span v-for="[name, count] in domainCounts.slice(0, 4)" :key="name" class="badge mono">
+          {{ name }} {{ count }}
+        </span>
+      </template>
+    </UiCallout>
+
+    <div class="panel">
+      <div class="matrix-toolbar">
+        <div class="table-search">
+          <Search :size="14" />
+          <input
+            v-model="query"
+            placeholder="搜索能力、入口或 CLI 命令"
+            aria-label="搜索能力"
+          />
+        </div>
+        <select class="input" v-model="domain" aria-label="能力模块">
+          <option value="">全部模块</option>
+          <option v-for="item in domains" :key="item" :value="item">{{ item }}</option>
+        </select>
+        <span class="muted mono">{{ filtered.length }} 项能力</span>
+      </div>
+      <UiDataTable
+        :columns="matrixColumns"
+        max-height="540px"
+        wrap-class="matrix-table-wrap"
+        table-class="matrix-table"
+      >
+        <template #body>
+          <tr v-for="item in filtered.slice(page * 30, (page + 1) * 30)" :key="item.id">
+            <td>
+              <strong class="mono">{{ item.id }}</strong>
+              <small>{{ item.domain }}</small>
+            </td>
+            <td>
+              <strong>{{ item.summary }}</strong>
+              <small class="mono">{{ item.symbol }}</small>
+            </td>
+            <td>
+              <code v-for="command in item.commands" :key="command">{{ command }}</code>
+            </td>
+            <td><span class="badge unverified">已盘点</span></td>
+          </tr>
+        </template>
+      </UiDataTable>
+      <div class="table-footer">
+        <span
+          >第 {{ page + 1 }} / {{ Math.max(1, Math.ceil(filtered.length / 30)) }} 页 ·
+          验收尚未开始</span
+        >
+        <div class="table-footer-actions">
+          <button class="button small" :disabled="!page" @click="page--">上一页</button>
+          <button
+            class="button small"
+            :disabled="(page + 1) * 30 >= filtered.length"
+            @click="page++"
+          >
+            下一页
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.engine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+.engine-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.engine-item strong {
+  display: block;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.engine-item small {
+  display: block;
+}
+</style>

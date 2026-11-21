@@ -1,0 +1,27 @@
+--- a/src-tauri/src/cli/bitlocker_jobs.rs
++++ b/src-tauri/src/cli/bitlocker_jobs.rs
+@@ -102,8 +102,8 @@
+     let source = loaded_image_app_error(&State::new(&exec.state), &image_id)
+         .await
+         .map_err(super::command_error)?;
+-    if source.info().source_format != ImageFormat::Raw {
+-        return Err(CliError::invalid("this job requires a RAW file image"));
++    if !matches!(source.info().source_format, ImageFormat::Raw | ImageFormat::Vhdx) {
++        return Err(CliError::invalid("this job requires a RAW or standalone VHDX file image"));
+     }
+     source
+         .bitlocker_status(partition)
+--- a/src-tauri/src/core/search/global_search/scan.rs
++++ b/src-tauri/src/core/search/global_search/scan.rs
+@@ -12,6 +12,11 @@
+ /// 封装镜像（libyal 式句柄非线程安全）的 worker 各自重开一份句柄；其余来源
+ /// 共享同一 `EvidenceSession`。
+ pub(super) fn worker_reopen_path(image: &EvidenceSession) -> Option<&Path> {
++    // Reopening a container loses its in-memory unlock state. Its reader is
++    // already synchronized, so decrypted scans must share the source session.
++    if image.partitions.iter().any(|p| image.bitlocker_unlocked(p.id).is_some()) {
++        return None;
++    }
+     matches!(
+         image.info().source_format,
+         ImageFormat::Ewf

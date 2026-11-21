@@ -1,0 +1,216 @@
+--- a/src-tauri/src/core/timeline/timeline_project.rs
++++ b/src-tauri/src/core/timeline/timeline_project.rs
+@@ -52,7 +52,7 @@
+ const INSERT_BATCH: usize = 2000;
+ 
+ /// 投影规则版本,写进文件源水位;规则变化后已建的时间线判为过期。
+-const PROJECTION_VERSION: &str = "v2";
++const PROJECTION_VERSION: &str = "v3";
+ 
+ /// 时间线重建结果摘要。
+ #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+@@ -135,12 +135,12 @@
+ fn visit_file_rows(
+     volumes: &[IndexedVolume],
+     cancel: &CancellationToken,
+-    mut visit: impl FnMut(&str, &str, &str, Option<&str>, bool) -> anyhow::Result<()>,
++    mut visit: impl FnMut(&str, &str, &str, Option<&str>, bool, Option<&str>) -> anyhow::Result<()>,
+ ) -> anyhow::Result<bool> {
+     for volume in volumes {
+         let conn = filedb_file::open_reader(&volume.index)?;
+         let mut statement =
+-            conn.prepare("SELECT nid, full_path, mtime, is_delete FROM filedb ORDER BY ordinal")?;
++            conn.prepare("SELECT nid, full_path, mtime, is_delete, json_extract(node_json, '$.timestamps.modified_source') FROM filedb ORDER BY ordinal")?;
+         let mut rows = statement.query([])?;
+         while let Some(row) = rows.next()? {
+             if cancel.is_cancelled() {
+@@ -151,12 +151,14 @@
+             let mtime = row.get::<_, Option<String>>(2)?;
+             // filedb is_delete:2=在世,1=已删除 → timeline delete 镜像。
+             let deleted = row.get::<_, i64>(3)? == 1;
++            let modified_source: Option<String> = row.get(4)?;
+             visit(
+                 &volume.volume_key,
+                 &nid,
+                 &full_path,
+                 mtime.as_deref(),
+                 deleted,
++                modified_source.as_deref(),
+             )?;
+         }
+     }
+@@ -371,7 +373,7 @@
+         let stopped = visit_file_rows(
+             volumes,
+             cancel_flag,
+-            |volume_key, nid, full_path, mtime, deleted| {
++            |volume_key, nid, full_path, mtime, deleted, modified_source| {
+                 done += 1;
+                 match rfc3339_to_epoch(mtime) {
+                     Some(tl_time) => {
+@@ -384,7 +386,10 @@
+                             data_type: DATA_TYPE_FILE,
+                             tl_flag: "修改".to_string(),
+                             content: full_path.to_string(),
+-                            extra: String::new(),
++                            extra: serde_json::json!({
++                                "timestamp": mtime,
++                                "modifiedSource": modified_source,
++                            }).to_string(),
+                         });
+                         summary.file_rows += 1;
+                     }
+--- a/src-tauri/src/commands/timeline/timeline.rs
++++ b/src-tauri/src/commands/timeline/timeline.rs
+@@ -324,7 +324,7 @@
+             .map_err(|err| AppError::from_io("导出时间线", err))?;
+         let mut writer = std::io::BufWriter::new(file);
+         writer
+-            .write_all("\u{FEFF}序号,时间,类型,内容,时间类型,来源应用,检材,已删除\r\n".as_bytes())
++            .write_all("\u{FEFF}序号,时间,类型,内容,时间类型,来源应用,检材,已删除,源记录标识,原始记录\r\n".as_bytes())
+             .map_err(|err| AppError::from_io("导出时间线", err))?;
+         let mut count = 0u64;
+         timeline_store::export_rows(&conn, &image_id, &query, |row: &TimelineRow| {
+@@ -337,6 +337,8 @@
+                 row.from_app.clone(),
+                 row.eid.clone(),
+                 if row.deleted { "是" } else { "否" }.to_string(),
++                row.oid.clone(),
++                row.extra.clone(),
+             ];
+             let line = fields
+                 .iter()
+--- a/src-tauri/src/core/filesystem/volumes/ntfs_journal.rs
++++ b/src-tauri/src/core/filesystem/volumes/ntfs_journal.rs
+@@ -55,14 +55,14 @@
+         mut visit: impl FnMut(UsnRecord) -> Result<()>,
+     ) -> Result<u64> {
+         self.visit_usn_journal_bytes(u64::MAX, cancel, &mut visit)
+-            .map(|(records, _)| records)
++            .map(|(records, _, _)| records)
+     }
+ 
+     /// Compatibility API for the journal panel. The byte budget starts after
+     /// the leading sparse runs, rather than being consumed by sparse zeros.
+-    pub fn read_usn_journal(&self, max_bytes: usize) -> Result<(Vec<UsnRecord>, bool)> {
++    pub fn read_usn_journal(&self, max_bytes: usize) -> Result<(Vec<UsnRecord>, bool, bool)> {
+         let mut records = Vec::new();
+-        let (_, truncated) = self.visit_usn_journal_bytes(
++        let (_, truncated, present) = self.visit_usn_journal_bytes(
+             max_bytes as u64,
+             &CancellationToken::new(),
+             &mut |record| {
+@@ -70,7 +70,7 @@
+                 Ok(())
+             },
+         )?;
+-        Ok((records, truncated))
++        Ok((records, truncated, present))
+     }
+ 
+     fn visit_usn_journal_bytes(
+@@ -78,9 +78,9 @@
+         max_bytes: u64,
+         cancel: &CancellationToken,
+         visit: &mut impl FnMut(UsnRecord) -> Result<()>,
+-    ) -> Result<(u64, bool)> {
++    ) -> Result<(u64, bool, bool)> {
+         let Some(record) = self.usn_journal_record()? else {
+-            return Ok((0, false));
++            return Ok((0, false, false));
+         };
+         let mut reader = self.reader();
+         let file = self.ntfs.file(&mut reader, record)?;
+@@ -140,6 +140,6 @@
+                 Ok(())
+             })?;
+         }
+-        Ok((records, position < value.len()))
++        Ok((records, position < value.len(), true))
+     }
+ }
+--- a/src-tauri/src/core/filesystem/tree/fs_tree_ntfs.rs
++++ b/src-tauri/src/core/filesystem/tree/fs_tree_ntfs.rs
+@@ -49,7 +49,7 @@
+     image: &Arc<EvidenceSession>,
+     parent_id: &str,
+     max_bytes: usize,
+-) -> anyhow::Result<(Vec<UsnRecord>, bool)> {
++) -> anyhow::Result<(Vec<UsnRecord>, bool, bool)> {
+     let source = if let Some((source, _record)) = parse_ntfs_id(parent_id) {
+         source
+     } else if let Some(rest) = parent_id.strip_prefix("lvm:") {
+--- a/src-tauri/src/commands/filesystem/filesystem_journal.rs
++++ b/src-tauri/src/commands/filesystem/filesystem_journal.rs
+@@ -26,6 +26,7 @@
+ #[derive(Debug, Serialize, Deserialize)]
+ #[serde(rename_all = "camelCase")]
+ pub struct UsnJournalPage {
++    pub journal_present: bool,
+     pub items: Vec<UsnRecord>,
+     pub next_cursor: Option<String>,
+     #[serde(skip_serializing_if = "Option::is_none")]
+@@ -126,7 +127,7 @@
+     tracing::info!("fs_usn_journal begin image={image_id} node={node_id}");
+     let result = tokio::task::spawn_blocking(move || -> Result<Vec<UsnRecord>, AppError> {
+         fs_tree::ntfs_usn_journal(&image, &node_id, JOURNAL_READ_CAP)
+-            .map(|(records, _)| records)
++            .map(|(records, _, _)| records)
+             .map_err(AppError::from_anyhow)
+     })
+     .await
+@@ -154,9 +155,9 @@
+     let started = Instant::now();
+     tracing::debug!("fs_usn_journal_page begin image={image_id} node={node_id}");
+     let result = tokio::task::spawn_blocking(move || {
+-        let (records, truncated) = fs_tree::ntfs_usn_journal(&image, &node_id, JOURNAL_READ_CAP)
++        let (records, truncated, present) = fs_tree::ntfs_usn_journal(&image, &node_id, JOURNAL_READ_CAP)
+             .map_err(AppError::from_anyhow)?;
+-        usn_journal_page(records, truncated, cursor.as_deref(), page_size)
++        usn_journal_page(records, truncated, present, cursor.as_deref(), page_size)
+     })
+     .await
+     .map_err(|err| AppError::task_panicked("fs_usn_journal_page", err))?;
+@@ -178,6 +179,7 @@
+ fn usn_journal_page(
+     mut records: Vec<UsnRecord>,
+     truncated: bool,
++    journal_present: bool,
+     cursor: Option<&str>,
+     page_size: Option<usize>,
+ ) -> Result<UsnJournalPage, AppError> {
+@@ -202,6 +204,7 @@
+         None
+     };
+     Ok(UsnJournalPage {
++        journal_present,
+         items,
+         next_cursor,
+         total: (!truncated).then_some(total),
+@@ -365,7 +368,7 @@
+             usn(20, 1, 0, "c.txt"),
+         ];
+ 
+-        let first = usn_journal_page(records.clone(), false, None, Some(2)).unwrap();
++        let first = usn_journal_page(records.clone(), false, true, None, Some(2)).unwrap();
+         assert_eq!(
+             first
+                 .items
+@@ -375,7 +378,7 @@
+             vec!["a.txt", "b.txt"]
+         );
+         let second =
+-            usn_journal_page(records, false, first.next_cursor.as_deref(), Some(2)).unwrap();
++            usn_journal_page(records, false, true, first.next_cursor.as_deref(), Some(2)).unwrap();
+         assert_eq!(
+             second
+                 .items
+@@ -389,7 +392,7 @@
+ 
+     #[test]
+     fn usn_journal_page_retains_unread_window_on_last_available_page() {
+-        let page = usn_journal_page(vec![usn(10, 1, 0, "a.txt")], true, None, Some(1)).unwrap();
++        let page = usn_journal_page(vec![usn(10, 1, 0, "a.txt")], true, true, None, Some(1)).unwrap();
+         assert_eq!(page.items.len(), 1);
+         assert!(page.truncated);
+         assert!(page.total.is_none());

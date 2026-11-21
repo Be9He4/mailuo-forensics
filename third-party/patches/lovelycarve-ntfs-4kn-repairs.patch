@@ -1,0 +1,147 @@
+--- a/src-tauri/src/core/filesystem/volumes/ntfs/directory.rs
++++ b/src-tauri/src/core/filesystem/volumes/ntfs/directory.rs
+@@ -36,7 +36,7 @@
+         self.children_with_deleted(ROOT_RECORD, None)
+     }
+ 
+-    /// Active directory listing only — never merges deleted MFT entries.
++    /// Directory-index listing; deletion state comes from the referenced MFT record.
+     /// Used internally by [`Self::children_with_deleted`] and by tests.
+     pub fn children(&self, record_number: u64) -> Result<Vec<FsNode>> {
+         let mut fs = self.reader();
+@@ -120,7 +120,7 @@
+                 parent_id: Some(self.parent_id(record_number)),
+                 kind,
+                 size,
+-                deleted: false,
++                deleted: !child_file.flags().contains(NtfsFileFlags::IN_USE),
+                 inode: Some(child_record),
+                 timestamps: file_name_timestamps(&key),
+                 link_target,
+@@ -184,3 +184,41 @@
+         Ok(out)
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::io::Write;
++
++    #[test]
++    fn stale_directory_index_preserves_mft_deleted_flag() {
++        let mut bytes = include_bytes!(concat!(
++            env!("CARGO_MANIFEST_DIR"),
++            "/vendor/ntfs/testdata/testfs1"
++        ))
++        .to_vec();
++        let offset = 81920;
++        assert_eq!(&bytes[offset..offset + 4], b"FILE");
++        let flags = u16::from_le_bytes(bytes[offset + 22..offset + 24].try_into().unwrap());
++        assert_eq!(flags & 1, 1);
++        bytes[offset + 22..offset + 24].copy_from_slice(&(flags & !1).to_le_bytes());
++        let mut source = tempfile::NamedTempFile::new().unwrap();
++        source.write_all(&bytes).unwrap();
++        source.flush().unwrap();
++        let image = DiskImage::open(source.path()).unwrap();
++        let volume = NtfsVolume::open(&image, &image.partitions[0]).unwrap();
++        let children = volume.children(ROOT_RECORD).unwrap();
++        let file = children.iter().find(|n| n.name == "empty-file").unwrap();
++        assert!(file.deleted);
++        assert_eq!(file.size, 0);
++        let ordinary = children
++            .iter()
++            .find(|n| n.name == "file-with-12345")
++            .unwrap();
++        assert!(!ordinary.deleted);
++        assert_eq!(
++            volume.read_file(ordinary.inode.unwrap(), 5).unwrap(),
++            b"12345"
++        );
++    }
++}
+--- a/src-tauri/src/core/catalog/filedb/filedb_file.rs
++++ b/src-tauri/src/core/catalog/filedb/filedb_file.rs
+@@ -199,6 +199,11 @@
+ 
+ /// 以只读、不可变方式打开一个已发布的索引文件。
+ pub fn open_reader(path: &Path) -> anyhow::Result<Connection> {
++    #[cfg(target_os = "windows")]
++    let canonical = std::fs::canonicalize(path)
++        .with_context(|| format!("resolve filesystem index {}", path.display()))?;
++    #[cfg(target_os = "windows")]
++    let path = canonical.as_path();
+     let uri = sqlite_file_uri(path, "mode=ro&immutable=1");
+     let conn = Connection::open_with_flags(
+         &uri,
+@@ -250,24 +255,21 @@
+ pub fn sqlite_file_uri(path: &Path, query: &str) -> String {
+     let raw = path.to_string_lossy();
+     #[cfg(target_os = "windows")]
+-    let normalized = {
+-        let without_verbatim = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+-            format!(r"\\{unc}")
+-        } else if let Some(local) = raw.strip_prefix(r"\\?\") {
+-            local.to_string()
+-        } else {
+-            raw.to_string()
+-        };
+-        let slashed = without_verbatim.replace('\\', "/");
+-        if slashed.starts_with("//") {
++    let (prefix, normalized) = if raw.starts_with(r"\\?\") {
++        // Keep Win32 extended paths intact; escaping '?' prevents URI parsing.
++        ("file:", raw.to_string())
++    } else {
++        let slashed = raw.replace('\\', "/");
++        let normalized = if slashed.starts_with("//") {
+             slashed
+         } else {
+             format!("/{slashed}")
+-        }
++        };
++        ("file://", normalized)
+     };
+     #[cfg(not(target_os = "windows"))]
+-    let normalized = raw.to_string();
+-    let mut uri = String::from("file://");
++    let (prefix, normalized) = ("file://", raw.to_string());
++    let mut uri = String::from(prefix);
+     for byte in normalized.bytes() {
+         match byte {
+             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' | b':' => {
+@@ -333,6 +335,26 @@
+         assert_eq!(indexes, FILEDB_INDEXES.len() as i64);
+     }
+ 
++    #[cfg(target_os = "windows")]
++    #[test]
++    fn windows_long_index_paths_open_read_only() {
++        let directory = tempfile::tempdir().expect("tempdir");
++        let mut nested = directory.path().to_path_buf();
++        while nested.as_os_str().len() < 280 {
++            nested = nested.join("long-index-component");
++        }
++        std::fs::create_dir_all(&nested).expect("nested");
++        let path = std::fs::canonicalize(&nested)
++            .expect("canonical")
++            .join("index.db");
++        build_minimal(&path);
++        let ordinary = path.to_string_lossy();
++        let ordinary = ordinary.strip_prefix(r"\\?\").expect("extended path");
++        let conn = open_reader(Path::new(ordinary)).expect("long read-only index");
++        assert_eq!(read_meta(&conn).expect("meta").volume_key, "part:0");
++        assert!(conn.execute("DELETE FROM filedb", []).is_err());
++    }
++
+     #[test]
+     fn other_files_are_refused() {
+         let directory = tempfile::tempdir().expect("tempdir");
+@@ -354,7 +376,7 @@
+         );
+         assert_eq!(
+             sqlite_file_uri(Path::new(r"\\?\D:\x\y.db"), ""),
+-            "file:///D:/x/y.db"
++            "file:%5C%5C%3F%5CD:%5Cx%5Cy.db"
+         );
+         assert_eq!(
+             sqlite_file_uri(Path::new(r"\\server\share\y.db"), ""),

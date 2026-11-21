@@ -1,0 +1,167 @@
+import { mkdir, writeFile, readFile, rename, unlink } from 'node:fs/promises';
+import { join, dirname, isAbsolute } from 'node:path';
+import { createHash } from 'node:crypto';
+import type { DeliverySnapshot, EvidenceRecord } from '@contracts';
+import type { DeliveryOutputPort } from '@domain/ports';
+import { checkedOutputPath } from './output-path';
+import { invariant } from '@domain/errors';
+
+const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+const escape = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+  );
+export function deliveryHtml(s: DeliverySnapshot) {
+  const labels: Record<string, string> = {
+    case: '案件信息',
+    evidence: '检材与元数据指纹',
+    physicalHashes: '物理源文件哈希',
+    logicalHashes: '原始逻辑磁盘哈希',
+    fileOperations: '单文件操作与哈希',
+    batches: '批次汇总',
+    directoryExports: '目录导出',
+    searches: '搜索任务摘要',
+    reports: '采集报告元数据',
+    collections: '采集运行',
+    bundles: '附件包',
+    attachments: '附件核验记录',
+    gaps: '案件异常与未完成项',
+  };
+  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>案件交付摘要</title><style>body{font:14px system-ui,sans-serif;max-width:1100px;margin:32px auto;padding:16px;color:#172c35}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f7;padding:12px}article{break-inside:avoid;border-bottom:1px solid #ccc}h2{margin-top:32px}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:7px 12px;border-bottom:1px solid #ddd}header{border-top:5px solid #087f82}header p{overflow-wrap:anywhere}@media print{body{margin:0;max-width:none}pre{background:white}thead{display:table-header-group}}</style><header><h1>案件交付摘要</h1><h2>${escape(String(s.sections.case[0]?.data.name ?? ''))}</h2><p>案件 ID ${escape(s.caseId)}</p><p>快照 ${escape(s.snapshotId)} · ${escape(s.generatedAt)}</p><p>生成工具 ${escape(String(s.tool.application ?? '脉络智证'))} ${escape(String(s.tool.version ?? ''))} · 数据库 v${escape(String(s.tool.databaseVersion ?? 'unknown'))}</p></header><table><thead><tr><th>分类</th><th>记录数量</th></tr></thead><tbody>${Object.entries(
+    s.counts,
+  )
+    .map(([k, n]) => `<tr><td>${escape(labels[k] ?? k)}</td><td>${escape(String(n))}</td></tr>`)
+    .join(
+      '',
+    )}</tbody></table><p>记录状态 ${escape(JSON.stringify(s.states))}</p><h2>范围说明</h2>${s.notes.map((n) => `<p>${escape(n)}</p>`).join('')}${Object.entries(
+    s.sections,
+  )
+    .map(
+      ([section, entries]) =>
+        `<section><h2>${escape(labels[section] ?? section)} (${entries.length})</h2>${entries.map((e) => `<article><pre>${escape(JSON.stringify(e, null, 2))}</pre></article>`).join('')}</section>`,
+    )
+    .join(
+      '',
+    )}<h2>项目能力待办（与案件缺口分列）</h2><pre>${escape(JSON.stringify(s.capabilityGaps, null, 2))}</pre><h2>生成工具、固定提交与补丁身份</h2><pre>${escape(JSON.stringify(s.tool, null, 2))}</pre></html>`;
+}
+export class DeliveryOutputAdapter implements DeliveryOutputPort {
+  constructor(private readonly evidence: () => EvidenceRecord[]) {}
+  async export(
+    snapshot: DeliverySnapshot,
+    destination: string,
+    signal: AbortSignal,
+    progress: (done: string, total: string) => void,
+  ) {
+    signal.throwIfAborted();
+    const sources = [...this.evidence()];
+    // Report/bundle/collection source directories and imported copies are protected too.
+    for (const section of ['reports', 'bundles', 'collections', 'attachments'] as const) {
+      for (const entry of snapshot.sections[section]) {
+        for (const key of ['sourcePath', 'directory', 'destination', 'stdoutPath', 'stderrPath']) {
+          const value = entry.data[key];
+          if (typeof value !== 'string' || !isAbsolute(value)) continue;
+          const root =
+            key === 'directory' ||
+            (section === 'bundles' && ['sourcePath', 'destination'].includes(key))
+              ? value
+              : dirname(value);
+          sources.push({
+            id: entry.reference.id,
+            caseId: snapshot.caseId,
+            name: '摘要引用来源',
+            sourcePath: root,
+            kind: 'directory',
+            createdAt: snapshot.generatedAt,
+          });
+        }
+      }
+    }
+    const root = await checkedOutputPath(
+      join(destination, `mailuo-delivery-${snapshot.snapshotId}`),
+      sources,
+    );
+    await mkdir(root); // exclusive directory, never overwrite/reuse
+    const manifestPath = join(root, 'manifest.json');
+    try {
+      const files: { name: string; bytes: string; sha256: string }[] = [];
+      for (const [name, content] of [
+        ['summary.json', JSON.stringify(snapshot, null, 2)],
+        ['summary.html', deliveryHtml(snapshot)],
+      ]) {
+        signal.throwIfAborted();
+        const path = await checkedOutputPath(join(root, name), sources);
+        await writeFile(path, content, { encoding: 'utf8', flag: 'wx' });
+        const bytes = await readFile(path);
+        invariant(
+          sha(bytes) === sha(content) && bytes.length === Buffer.byteLength(content),
+          'DELIVERY_VERIFY',
+          '交付文件回读核验失败',
+        );
+        files.push({ name, bytes: String(bytes.length), sha256: sha(bytes) });
+        progress(String(files.length), '3');
+      }
+      signal.throwIfAborted();
+      for (const file of files) {
+        const bytes = await readFile(join(root, file.name));
+        invariant(
+          String(bytes.length) === file.bytes && sha(bytes) === file.sha256,
+          'DELIVERY_VERIFY',
+          '提交清单前交付文件已变化',
+        );
+      }
+      const manifest = JSON.stringify(
+        {
+          formatVersion: '1.0.0',
+          state: 'complete',
+          snapshotId: snapshot.snapshotId,
+          caseId: snapshot.caseId,
+          generatedAt: snapshot.generatedAt,
+          files,
+          references: Object.values(snapshot.sections)
+            .flat()
+            .filter((e) => e.state !== 'gap')
+            .map((e) => e.reference),
+        },
+        null,
+        2,
+      );
+      const pending = await checkedOutputPath(join(root, 'manifest.pending'), sources);
+      await writeFile(pending, manifest, { encoding: 'utf8', flag: 'wx' });
+      invariant(
+        sha(await readFile(pending)) === sha(manifest),
+        'DELIVERY_VERIFY',
+        '交付清单回读核验失败',
+      );
+      signal.throwIfAborted();
+      await rename(pending, manifestPath);
+      invariant(
+        sha(await readFile(manifestPath)) === sha(manifest),
+        'DELIVERY_VERIFY',
+        '最终清单回读核验失败',
+      );
+      signal.throwIfAborted();
+      progress('3', '3');
+      signal.throwIfAborted();
+      return JSON.stringify({
+        state: 'complete',
+        snapshotId: snapshot.snapshotId,
+        directory: root,
+        manifest: { bytes: String(Buffer.byteLength(manifest)), sha256: sha(manifest) },
+      });
+    } catch (e) {
+      await unlink(manifestPath).catch(() => {});
+      await unlink(join(root, 'manifest.pending')).catch(() => {});
+      await writeFile(
+        join(root, 'incomplete.json'),
+        JSON.stringify({
+          state: signal.aborted ? 'cancelled' : 'failed',
+          snapshotId: snapshot.snapshotId,
+          error: e instanceof Error ? e.message : String(e),
+        }),
+        { flag: 'wx' },
+      ).catch(() => {});
+      throw e;
+    }
+  }
+}

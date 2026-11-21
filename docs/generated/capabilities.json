@@ -1,0 +1,1686 @@
+[
+  {
+    "id": "LC-001",
+    "domain": "analysis",
+    "symbol": "commands::analysis::bcp::bcp_catalog",
+    "commands": [
+      "bcp tables list"
+    ],
+    "summary": "列出检材中的 BCP 数据表",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-002",
+    "domain": "analysis",
+    "symbol": "commands::analysis::bcp::bcp_rows",
+    "commands": [
+      "bcp rows list"
+    ],
+    "summary": "分页列出 BCP 数据表记录",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-003",
+    "domain": "evidence",
+    "symbol": "commands::evidence::image::image_load",
+    "commands": [
+      "images open"
+    ],
+    "summary": "打开检材",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-004",
+    "domain": "evidence",
+    "symbol": "commands::evidence::image::image_info",
+    "commands": [
+      "images get"
+    ],
+    "summary": "查看检材信息",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-005",
+    "domain": "evidence",
+    "symbol": "commands::evidence::image::image_bad_regions",
+    "commands": [
+      "images bad-regions list"
+    ],
+    "summary": "列出补零的坏区域",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-006",
+    "domain": "evidence",
+    "symbol": "commands::evidence::image::image_unload",
+    "commands": [
+      "images close"
+    ],
+    "summary": "卸载检材",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-007",
+    "domain": "evidence",
+    "symbol": "commands::evidence::image::image_list",
+    "commands": [
+      "images list"
+    ],
+    "summary": "列出已加载的检材",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-008",
+    "domain": "evidence",
+    "symbol": "commands::evidence::image::image_export_raw",
+    "commands": [
+      "images export"
+    ],
+    "summary": "导出检材为 RAW",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-009",
+    "domain": "evidence",
+    "symbol": "commands::evidence::image::raid_auto_detect",
+    "commands": [
+      "raid detect"
+    ],
+    "summary": "自动识别并组装 RAID",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-010",
+    "domain": "evidence",
+    "symbol": "commands::evidence::image::raid_manual_assemble",
+    "commands": [
+      "raid assemble"
+    ],
+    "summary": "按指定几何手动组装 RAID",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-011",
+    "domain": "evidence",
+    "symbol": "commands::evidence::image::physical_disks_list",
+    "commands": [
+      "disks list"
+    ],
+    "summary": "列出主机物理磁盘",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-012",
+    "domain": "carving",
+    "symbol": "commands::carving::carve::carve_formats",
+    "commands": [
+      "carve formats list"
+    ],
+    "summary": "列出可雕刻的文件格式",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-013",
+    "domain": "carving",
+    "symbol": "commands::carving::carve::carve_start",
+    "commands": [
+      "carve scans create"
+    ],
+    "summary": "开始文件恢复扫描",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-014",
+    "domain": "carving",
+    "symbol": "commands::carving::carve::carve_scan_status",
+    "commands": [
+      "carve scans get"
+    ],
+    "summary": "查看恢复扫描状态",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-015",
+    "domain": "carving",
+    "symbol": "commands::carving::carve::carve_scan_pause",
+    "commands": [
+      "carve scans pause"
+    ],
+    "summary": "暂停恢复扫描",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-016",
+    "domain": "carving",
+    "symbol": "commands::carving::carve::carve_scan_resume",
+    "commands": [
+      "carve scans resume"
+    ],
+    "summary": "继续恢复扫描",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-017",
+    "domain": "carving",
+    "symbol": "commands::carving::carve::carve_latest_scan",
+    "commands": [
+      "carve scans list"
+    ],
+    "summary": "CLI 已合并入口，待验证等价性",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-018",
+    "domain": "carving",
+    "symbol": "commands::carving::carve_history::carve_scan_list",
+    "commands": [
+      "carve scans list"
+    ],
+    "summary": "列出检材的恢复扫描",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-019",
+    "domain": "carving",
+    "symbol": "commands::carving::carve_history::carve_scan_remove",
+    "commands": [
+      "carve scans delete"
+    ],
+    "summary": "删除已结束的恢复扫描",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-020",
+    "domain": "carving",
+    "symbol": "commands::carving::carve::carve_results_page",
+    "commands": [
+      "carve artifacts list"
+    ],
+    "summary": "分页列出雕刻结果",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-021",
+    "domain": "carving",
+    "symbol": "commands::carving::carve::carve_preview",
+    "commands": [
+      "carve artifacts get"
+    ],
+    "summary": "读取一个雕刻结果的内容",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-022",
+    "domain": "carving",
+    "symbol": "commands::carving::carve_recovery::carve_recover",
+    "commands": [
+      "carve scans export"
+    ],
+    "summary": "导出恢复出的文件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-023",
+    "domain": "carving",
+    "symbol": "commands::carving::carve_filesystem::carve_filesystem_results",
+    "commands": [
+      "carve files list"
+    ],
+    "summary": "列出文件系统恢复结果",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-024",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem::fs_children",
+    "commands": [
+      "files list"
+    ],
+    "summary": "CLI 已合并入口，待验证等价性",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-025",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem::fs_children_page",
+    "commands": [
+      "files list"
+    ],
+    "summary": "分页列出目录的子节点",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-026",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem::fs_child_counts",
+    "commands": [
+      "files children count"
+    ],
+    "summary": "统计目录的子节点数",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-027",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filedb::filedb_volumes",
+    "commands": [
+      "indexes volumes list"
+    ],
+    "summary": "列出已建索引的卷",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-028",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filedb::filedb_query_files",
+    "commands": [
+      "indexes files list"
+    ],
+    "summary": "按条件查询索引中的文件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-029",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filedb::filedb_resolve_meta_addr",
+    "commands": [
+      "indexes files lookup"
+    ],
+    "summary": "按元数据地址查找文件节点",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-030",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem::fs_subtree_empty_dirs",
+    "commands": [
+      "files empty-dirs list"
+    ],
+    "summary": "判断哪些目录的子树中没有文件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-031",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_flat::fs_flat_page",
+    "commands": [
+      "files flat list"
+    ],
+    "summary": "分页平铺列出子树中的文件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-032",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_flat::fs_flat_ext_counts",
+    "commands": [
+      "files extensions count"
+    ],
+    "summary": "统计子树中的扩展名",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-033",
+    "domain": "search",
+    "symbol": "commands::search::global_search::global_search_start",
+    "commands": [
+      "searches create"
+    ],
+    "summary": "运行全局搜索",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-034",
+    "domain": "search",
+    "symbol": "commands::search::global_search::global_search_hits_page",
+    "commands": [
+      "searches hits list"
+    ],
+    "summary": "分页列出搜索命中",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-035",
+    "domain": "search",
+    "symbol": "commands::search::global_search::global_search_history_list",
+    "commands": [
+      "searches list"
+    ],
+    "summary": "列出搜索历史",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-036",
+    "domain": "search",
+    "symbol": "commands::search::global_search::global_search_history_delete",
+    "commands": [
+      "searches delete"
+    ],
+    "summary": "删除一次搜索及其命中",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-037",
+    "domain": "search",
+    "symbol": "commands::search::global_search::global_search_export",
+    "commands": [
+      "searches export"
+    ],
+    "summary": "导出搜索命中为 CSV",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-038",
+    "domain": "timeline",
+    "symbol": "commands::timeline::timeline::timeline_status",
+    "commands": [
+      "timeline get"
+    ],
+    "summary": "查看时间线状态",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-039",
+    "domain": "timeline",
+    "symbol": "commands::timeline::timeline::timeline_start",
+    "commands": [
+      "timeline build"
+    ],
+    "summary": "构建时间线",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-040",
+    "domain": "timeline",
+    "symbol": "commands::timeline::timeline::timeline_types",
+    "commands": [
+      "timeline types list"
+    ],
+    "summary": "列出时间线事件类型",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-041",
+    "domain": "timeline",
+    "symbol": "commands::timeline::timeline::timeline_count",
+    "commands": [
+      "timeline buckets list"
+    ],
+    "summary": "按时间桶统计事件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-042",
+    "domain": "timeline",
+    "symbol": "commands::timeline::timeline::timeline_datas",
+    "commands": [
+      "timeline events list"
+    ],
+    "summary": "分页列出时间线事件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-043",
+    "domain": "timeline",
+    "symbol": "commands::timeline::timeline::timeline_range",
+    "commands": [
+      "timeline range get"
+    ],
+    "summary": "查看时间线的时间范围",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-044",
+    "domain": "timeline",
+    "symbol": "commands::timeline::timeline::timeline_export",
+    "commands": [
+      "timeline events export"
+    ],
+    "summary": "导出时间线事件为 CSV",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-045",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem::fs_node_locate",
+    "commands": [
+      "files ancestors list"
+    ],
+    "summary": "列出节点的祖先目录链",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-046",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_source::fs_source_locate",
+    "commands": [
+      "files lookup"
+    ],
+    "summary": "按根目录相对路径查找节点",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-047",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_docker::fs_docker_prepare",
+    "commands": [
+      "files docker get",
+      "files docker build"
+    ],
+    "summary": "查看 Docker 容器视图状态",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-048",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_preview::fs_read",
+    "commands": [
+      "files read"
+    ],
+    "summary": "CLI 已合并入口，待验证等价性",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-049",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_preview::fs_read_range",
+    "commands": [
+      "files read"
+    ],
+    "summary": "CLI 已合并入口，待验证等价性",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-050",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_preview::fs_read_large",
+    "commands": [
+      "files read"
+    ],
+    "summary": "CLI 已合并入口，待验证等价性",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-051",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_preview::fs_media_temp",
+    "commands": [
+      "files media create"
+    ],
+    "summary": "把媒体文件物化为临时文件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-052",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_preview::fs_media_release",
+    "commands": [
+      "files media release"
+    ],
+    "summary": "释放媒体临时文件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-053",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_preview::fs_preview",
+    "commands": [
+      "files read"
+    ],
+    "summary": "CLI 已合并入口，待验证等价性",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-054",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_preview::fs_preview_text",
+    "commands": [
+      "files text get"
+    ],
+    "summary": "读取文件文本（自动识别编码）",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-055",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_preview::fs_stat",
+    "commands": [
+      "files content get"
+    ],
+    "summary": "查看文件内容属性",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-056",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_export::fs_export",
+    "commands": [
+      "files export"
+    ],
+    "summary": "导出单个文件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-057",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_export::fs_export_dir",
+    "commands": [
+      "files directories export"
+    ],
+    "summary": "导出目录（目录树或 ZIP）",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-058",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_export::fs_timeline_export",
+    "commands": [
+      "files timeline export"
+    ],
+    "summary": "导出文件系统时间线（mactime 格式）",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-059",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_streams::fs_streams",
+    "commands": [
+      "files streams list"
+    ],
+    "summary": "列出 NTFS 命名数据流",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-060",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_streams::fs_stream_preview",
+    "commands": [
+      "files streams get"
+    ],
+    "summary": "读取命名数据流内容",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-061",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_streams::fs_stream_export",
+    "commands": [
+      "files streams export"
+    ],
+    "summary": "导出命名数据流",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-062",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_streams::fs_dir_stats",
+    "commands": [
+      "files stats get"
+    ],
+    "summary": "查看目录统计",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-063",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_analysis::fs_digest",
+    "commands": [
+      "files hash"
+    ],
+    "summary": "计算文件哈希",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-064",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_analysis::fs_identify_type",
+    "commands": [
+      "files identify"
+    ],
+    "summary": "识别文件内容类型",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-065",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::digests::fs_digest_load",
+    "commands": [
+      "images digests list"
+    ],
+    "summary": "列出案件中保存的文件哈希",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-066",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::digests::fs_digest_load_nodes",
+    "commands": [
+      "images digests get"
+    ],
+    "summary": "按节点读取保存的文件哈希",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-067",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::digests::fs_digest_persist",
+    "commands": [
+      "images digests edit"
+    ],
+    "summary": "保存文件哈希到案件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-068",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::ftypes::fs_ftype_load",
+    "commands": [
+      "images file-types list"
+    ],
+    "summary": "列出案件中保存的类型识别结果",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-069",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::ftypes::fs_ftype_load_nodes",
+    "commands": [
+      "images file-types get"
+    ],
+    "summary": "按节点读取保存的类型识别结果",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-070",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::ftypes::fs_ftype_persist",
+    "commands": [
+      "images file-types edit"
+    ],
+    "summary": "保存类型识别结果到案件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-071",
+    "domain": "casework",
+    "symbol": "commands::casework::tags::fs_tags_load",
+    "commands": [
+      "images tags list"
+    ],
+    "summary": "列出案件中的文件标签",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-072",
+    "domain": "casework",
+    "symbol": "commands::casework::tags::fs_tags_load_nodes",
+    "commands": [
+      "images tags get"
+    ],
+    "summary": "按节点读取文件标签",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-073",
+    "domain": "casework",
+    "symbol": "commands::casework::tags::fs_tags_apply_changes",
+    "commands": [
+      "images tags edit"
+    ],
+    "summary": "增改或删除部分文件标签",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-074",
+    "domain": "casework",
+    "symbol": "commands::casework::tags::fs_tags_save",
+    "commands": [
+      "images tags update"
+    ],
+    "summary": "替换检材的全部文件标签",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-075",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_journal::fs_usn_journal",
+    "commands": [
+      "files usn-journal records list"
+    ],
+    "summary": "CLI 已合并入口，待验证等价性",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-076",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_journal::fs_usn_journal_page",
+    "commands": [
+      "files usn-journal records list"
+    ],
+    "summary": "分页列出 NTFS USN 日志记录",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-077",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_journal::fs_ext4_journal",
+    "commands": [
+      "files ext4-journal get"
+    ],
+    "summary": "读取 ext4 jbd2 日志",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-078",
+    "domain": "filesystem",
+    "symbol": "commands::filesystem::filesystem_journal::fs_ext4_journal_blocks_page",
+    "commands": [
+      "files ext4-journal blocks list"
+    ],
+    "summary": "分页列出 ext4 日志块",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-079",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_native_preview::fs_sqlite_preview",
+    "commands": [
+      "files sqlite get"
+    ],
+    "summary": "查看 SQLite 数据库结构",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-080",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_native_preview::fs_sqlite_deleted_records",
+    "commands": [
+      "files sqlite deleted-records list"
+    ],
+    "summary": "恢复 SQLite 删除记录",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-081",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_native_preview::fs_sqlite_table_rows",
+    "commands": [
+      "files sqlite rows list"
+    ],
+    "summary": "分页列出 SQLite 表记录",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-082",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_native_preview::fs_realm_preview",
+    "commands": [
+      "files realm get"
+    ],
+    "summary": "查看 Realm 数据库结构",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-083",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_native_preview::fs_realm_table_rows",
+    "commands": [
+      "files realm rows list"
+    ],
+    "summary": "分页列出 Realm 表记录",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-084",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_native_preview::fs_binary_preview",
+    "commands": [
+      "files binary get"
+    ],
+    "summary": "解析可执行文件结构",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-085",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_native_preview::fs_gguf_preview",
+    "commands": [
+      "files gguf get"
+    ],
+    "summary": "解析 GGUF 模型文件结构",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-086",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_native_preview::fs_zip_preview",
+    "commands": [
+      "files zip get"
+    ],
+    "summary": "查看 ZIP 归档结构",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-087",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_native_preview::fs_zip_member_read",
+    "commands": [
+      "files zip members get"
+    ],
+    "summary": "读取 ZIP 成员内容",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-088",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_native_preview::fs_csv_preview",
+    "commands": [
+      "files csv get"
+    ],
+    "summary": "解析 CSV 或 TSV 表格",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-089",
+    "domain": "preview",
+    "symbol": "commands::preview::filesystem_native_preview::fs_vim_swap_preview",
+    "commands": [
+      "files vim-swap get"
+    ],
+    "summary": "解析 Vim 交换文件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-090",
+    "domain": "system",
+    "symbol": "commands::system::mount::fs_mount_readonly",
+    "commands": [
+      "mounts create"
+    ],
+    "summary": "只读挂载卷或目录",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-091",
+    "domain": "system",
+    "symbol": "commands::system::mount::fs_unmount_readonly",
+    "commands": [
+      "mounts delete"
+    ],
+    "summary": "卸载挂载",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-092",
+    "domain": "system",
+    "symbol": "commands::system::mount::fs_mounts",
+    "commands": [
+      "mounts list"
+    ],
+    "summary": "列出挂载",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-093",
+    "domain": "system",
+    "symbol": "commands::system::mount::fs_share_mount",
+    "commands": [
+      "mounts share"
+    ],
+    "summary": "以 SMB 共享挂载",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-094",
+    "domain": "system",
+    "symbol": "commands::system::mount::fs_unshare_mount",
+    "commands": [
+      "mounts unshare"
+    ],
+    "summary": "取消挂载的 SMB 共享",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-095",
+    "domain": "system",
+    "symbol": "commands::system::mount::fs_suggest_mount_point",
+    "commands": [
+      "mounts points get"
+    ],
+    "summary": "推荐一个可用挂载点",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-096",
+    "domain": "system",
+    "symbol": "commands::system::mount::fs_available_mount_points",
+    "commands": [
+      "mounts points list"
+    ],
+    "summary": "列出可用挂载点",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-097",
+    "domain": "system",
+    "symbol": "commands::system::mount::fs_create_mount_dir",
+    "commands": [
+      "mounts points create"
+    ],
+    "summary": "创建文件夹挂载点",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-098",
+    "domain": "evidence",
+    "symbol": "commands::evidence::bitlocker::bitlocker_status",
+    "commands": [
+      "bitlocker get"
+    ],
+    "summary": "查看 BitLocker 卷的锁定状态",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-099",
+    "domain": "evidence",
+    "symbol": "commands::evidence::bitlocker::bitlocker_metadata",
+    "commands": [
+      "bitlocker metadata get"
+    ],
+    "summary": "查看 BitLocker 元数据",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-100",
+    "domain": "evidence",
+    "symbol": "commands::evidence::bitlocker::bitlocker_unlock",
+    "commands": [
+      "bitlocker unlock"
+    ],
+    "summary": "解锁 BitLocker 卷",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-101",
+    "domain": "evidence",
+    "symbol": "commands::evidence::encrypted_volume::encrypted_volume_unlock",
+    "commands": [
+      "encrypted-volumes unlock"
+    ],
+    "summary": "解锁 LUKS、VeraCrypt 或 FileVault 容器",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-102",
+    "domain": "evidence",
+    "symbol": "commands::evidence::encrypted_volume::filevault_inspect",
+    "commands": [
+      "filevault get"
+    ],
+    "summary": "查看 FileVault 逻辑卷与取证观察",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-103",
+    "domain": "evidence",
+    "symbol": "commands::evidence::ios_backup::ios_backup_unlock",
+    "commands": [
+      "ios-backups unlock"
+    ],
+    "summary": "解锁加密的 iOS 本地备份",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-104",
+    "domain": "evidence",
+    "symbol": "commands::evidence::ios_backup::ios_backup_audit",
+    "commands": [
+      "ios-backups audit"
+    ],
+    "summary": "审计 iOS 本地备份",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-105",
+    "domain": "evidence",
+    "symbol": "commands::evidence::shadow_copy::shadow_copy_list",
+    "commands": [
+      "shadow-copies list"
+    ],
+    "summary": "列出 NTFS 卷影副本",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-106",
+    "domain": "evidence",
+    "symbol": "commands::evidence::shadow_copy::shadow_copy_open",
+    "commands": [
+      "shadow-copies open"
+    ],
+    "summary": "打开卷影副本为只读检材",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-107",
+    "domain": "evidence",
+    "symbol": "commands::evidence::bitlocker::bitlocker_scan_memory",
+    "commands": [
+      "bitlocker vmks scan"
+    ],
+    "summary": "在内存镜像中搜索 VMK",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-108",
+    "domain": "evidence",
+    "symbol": "commands::evidence::bitlocker::bitlocker_unlock_with_vmk",
+    "commands": [
+      "bitlocker vmks unlock"
+    ],
+    "summary": "用 VMK 解锁 BitLocker 卷",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-109",
+    "domain": "evidence",
+    "symbol": "commands::evidence::bitlocker::bitlocker_export_decrypted_image",
+    "commands": [
+      "bitlocker export"
+    ],
+    "summary": "导出解密后的 BitLocker 卷",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-110",
+    "domain": "evidence",
+    "symbol": "commands::evidence::hash::image_hash_compute",
+    "commands": [
+      "images hash"
+    ],
+    "summary": "计算检材哈希",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-111",
+    "domain": "preview",
+    "symbol": "commands::preview::qrcode::qr_scan",
+    "commands": [
+      "files qr-codes scan"
+    ],
+    "summary": "识别图片中的二维码",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-112",
+    "domain": "preview",
+    "symbol": "commands::preview::ocr::ocr_scan",
+    "commands": [
+      "files ocr scan"
+    ],
+    "summary": "识别图片中的文字",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-113",
+    "domain": "analysis",
+    "symbol": "commands::analysis::os_detect::os_detect",
+    "commands": [
+      "images os detect"
+    ],
+    "summary": "识别检材中的操作系统",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-114",
+    "domain": "analysis",
+    "symbol": "commands::analysis::autodetect::autodetect_evidence",
+    "commands": [
+      "images platform detect"
+    ],
+    "summary": "识别检材平台与类型",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-115",
+    "domain": "extensions",
+    "symbol": "commands::extensions::plugin::plugin_list",
+    "commands": [
+      "plugins list"
+    ],
+    "summary": "列出插件包",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-116",
+    "domain": "extensions",
+    "symbol": "commands::extensions::plugin::plugin_restart",
+    "commands": [
+      "plugins restart"
+    ],
+    "summary": "重启插件的共享实例",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-117",
+    "domain": "extensions",
+    "symbol": "commands::extensions::plugin::plugin_install",
+    "commands": [
+      "plugins create"
+    ],
+    "summary": "安装插件包",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-118",
+    "domain": "extensions",
+    "symbol": "commands::extensions::plugin::plugin_uninstall",
+    "commands": [
+      "plugins delete"
+    ],
+    "summary": "卸载插件包",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-119",
+    "domain": "analysis",
+    "symbol": "commands::analysis::analysis_results::analysis_result_tree",
+    "commands": [
+      "analysis tree get"
+    ],
+    "summary": "查看分析结果树",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-120",
+    "domain": "analysis",
+    "symbol": "commands::analysis::analysis_results::analysis_records_page",
+    "commands": [
+      "analysis records list"
+    ],
+    "summary": "分页列出分析记录",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-121",
+    "domain": "analysis",
+    "symbol": "commands::analysis::analysis_results::analysis_record_detail",
+    "commands": [
+      "analysis records get"
+    ],
+    "summary": "查看一条分析记录",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-122",
+    "domain": "analysis",
+    "symbol": "commands::analysis::analysis_results::analysis_run_get",
+    "commands": [
+      "analysis runs get"
+    ],
+    "summary": "查看一次分析运行的审计信息",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-123",
+    "domain": "extensions",
+    "symbol": "commands::extensions::task_scheduler::sched_task_functions",
+    "commands": [
+      "plugins functions list"
+    ],
+    "summary": "列出插件提供的分析器",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-124",
+    "domain": "extensions",
+    "symbol": "commands::extensions::task_scheduler::sched_systems_list",
+    "commands": [
+      "plugins systems list"
+    ],
+    "summary": "列出检材上识别出的操作系统",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-125",
+    "domain": "extensions",
+    "symbol": "commands::extensions::task_scheduler::sched_task_create",
+    "commands": [
+      "plugins tasks create"
+    ],
+    "summary": "创建插件任务",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-126",
+    "domain": "extensions",
+    "symbol": "commands::extensions::task_scheduler::sched_task_cancel",
+    "commands": [
+      "plugins tasks cancel"
+    ],
+    "summary": "取消插件任务",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-127",
+    "domain": "extensions",
+    "symbol": "commands::extensions::task_scheduler::sched_task_start",
+    "commands": [
+      "plugins tasks start"
+    ],
+    "summary": "启动插件任务",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-128",
+    "domain": "extensions",
+    "symbol": "commands::extensions::task_scheduler::sched_task_restart",
+    "commands": [
+      "plugins tasks restart"
+    ],
+    "summary": "重新运行插件任务",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-129",
+    "domain": "extensions",
+    "symbol": "commands::extensions::task_scheduler::sched_task_remove",
+    "commands": [
+      "plugins tasks delete"
+    ],
+    "summary": "删除插件任务",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-130",
+    "domain": "extensions",
+    "symbol": "commands::extensions::task_scheduler::sched_evidence_post_actions_set",
+    "commands": [
+      "plugins post-actions update"
+    ],
+    "summary": "设置检材登记后的自动任务",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-131",
+    "domain": "analysis",
+    "symbol": "commands::analysis::win_drive_letters::win_drive_letters",
+    "commands": [
+      "images drive-letters list"
+    ],
+    "summary": "列出 Windows 原盘符映射",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-132",
+    "domain": "system",
+    "symbol": "commands::system::system::task_cancel",
+    "commands": [
+      "tasks cancel"
+    ],
+    "summary": "取消任务",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-133",
+    "domain": "system",
+    "symbol": "commands::system::system::task_status",
+    "commands": [
+      "tasks get"
+    ],
+    "summary": "查看任务",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-134",
+    "domain": "system",
+    "symbol": "commands::system::system::task_list",
+    "commands": [
+      "tasks list"
+    ],
+    "summary": "列出任务中心的任务",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-135",
+    "domain": "system",
+    "symbol": "commands::system::system::module_summary",
+    "commands": [
+      "system modules list"
+    ],
+    "summary": "列出功能模块",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-136",
+    "domain": "system",
+    "symbol": "commands::system::system::system_path_info",
+    "commands": [
+      "system paths get"
+    ],
+    "summary": "查看主机路径信息",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-137",
+    "domain": "system",
+    "symbol": "commands::system::system::reveal_path",
+    "commands": [
+      "system paths reveal"
+    ],
+    "summary": "在系统文件管理器中显示路径",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-138",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_create",
+    "commands": [
+      "cases create"
+    ],
+    "summary": "创建案件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-139",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_open",
+    "commands": [
+      "cases open"
+    ],
+    "summary": "打开案件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-140",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_close",
+    "commands": [
+      "cases close"
+    ],
+    "summary": "关闭当前案件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-141",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_active",
+    "commands": [
+      "cases get"
+    ],
+    "summary": "查看当前案件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-142",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_list",
+    "commands": [
+      "cases list"
+    ],
+    "summary": "列出本机登记的案件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-143",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_remove",
+    "commands": [
+      "cases delete"
+    ],
+    "summary": "删除案件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-144",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_lock",
+    "commands": [
+      "cases lock"
+    ],
+    "summary": "锁定当前案件",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-145",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_unlock",
+    "commands": [
+      "cases unlock"
+    ],
+    "summary": "解除当前案件的锁定",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-146",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_rename",
+    "commands": [
+      "cases edit"
+    ],
+    "summary": "修改当前案件名称",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-147",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_option_query",
+    "commands": [
+      "cases options list"
+    ],
+    "summary": "列出案件级设置",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-148",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_option_save",
+    "commands": [
+      "cases options edit"
+    ],
+    "summary": "写入案件级设置",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-149",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_evidence_list",
+    "commands": [
+      "cases evidence list"
+    ],
+    "summary": "列出案件中的检材",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-150",
+    "domain": "casework",
+    "symbol": "commands::casework::case::case_evidence_remove",
+    "commands": [
+      "cases evidence delete"
+    ],
+    "summary": "从案件中移除检材",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-151",
+    "domain": "casework",
+    "symbol": "commands::casework::case_snapshot::snapshot_build",
+    "commands": [
+      "indexes create"
+    ],
+    "summary": "构建卷索引",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-152",
+    "domain": "casework",
+    "symbol": "commands::casework::case_snapshot::snapshot_list",
+    "commands": [
+      "indexes list"
+    ],
+    "summary": "列出案件中的卷索引",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  },
+  {
+    "id": "LC-153",
+    "domain": "casework",
+    "symbol": "commands::casework::case_snapshot::snapshot_drop",
+    "commands": [
+      "indexes delete"
+    ],
+    "summary": "删除卷索引",
+    "state": "inventoried",
+    "upstream": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8"
+  }
+]

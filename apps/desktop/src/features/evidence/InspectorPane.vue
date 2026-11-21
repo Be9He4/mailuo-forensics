@@ -1,0 +1,255 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { FileSearch, Hash } from '@lucide/vue';
+import type {
+  EvidenceRecord,
+  FileRecord,
+  Preview,
+} from '../../../../../packages/contracts/src/index';
+import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
+import BookmarkButton from '../BookmarkButton.vue';
+import FileModifiedTime from '../FileModifiedTime.vue';
+import HexMatchPreview from '../HexMatchPreview.vue';
+import MatchTextPreview from '../MatchTextPreview.vue';
+import RichPreview from '../RichPreview.vue';
+import CsvPreview from '../CsvPreview.vue';
+import RealmPreview from '../RealmPreview.vue';
+import SqlitePreview from '../SqlitePreview.vue';
+import UiEmpty from '../../ui/UiEmpty.vue';
+import UiKeyValue from '../../ui/UiKeyValue.vue';
+
+const props = defineProps<{
+  selected: FileRecord | null;
+  preview: Preview | null;
+  mode: string;
+  source?: EvidenceRecord;
+  selectedEvidence: string;
+  viewRevision: number;
+  exportPath: string;
+  hex: string;
+  match: { offset: string; length: string } | null;
+  searchEncoding: 'UTF-8' | 'UTF-16LE' | null;
+  nativeFileBusy: boolean;
+  browseBusy: boolean;
+  released: boolean;
+  storeLoading: boolean;
+}>();
+
+const emit = defineEmits<{
+  'update:mode': [mode: string];
+  'update:exportPath': [path: string];
+  hashFile: [];
+  exportFile: [];
+}>();
+
+const sourceLabel = computed(() => {
+  if (!props.selected) return '';
+  if (props.selected.native?.view?.kind === 'ios-unlocked') return 'iOS 解锁逻辑文件';
+  if (props.selected.native?.view?.kind === 'bitlocker-unlocked')
+    return 'BitLocker 解锁文件 · ' + props.selected.native.view.partition?.volumeKey;
+  return props.selected.native ? '原生节点' : '相对路径';
+});
+
+const propertyRows = computed(() => {
+  if (!props.selected) return [];
+  return [
+    { label: '文件名', value: props.selected.name, mono: true },
+    { label: '类型', value: props.selected.kind },
+    {
+      label: '大小',
+      value: `${formatBytesDisplay(props.selected.size)} (${formatExactBytes(props.selected.size)})`,
+      mono: true,
+    },
+    { label: '节点 / 路径', value: props.selected.path, mono: true },
+    { label: '源修改时间', value: props.selected.modifiedAt || '未知', mono: true },
+    { label: '时间来源', value: props.selected.modifiedAtSource ?? '—' },
+    { label: '删除标记', value: props.selected.deleted ? '已删除' : '正常' },
+    { label: '可读性', value: props.selected.readable ? '可读' : '不可读' },
+    { label: '来源类型', value: sourceLabel.value },
+    { label: '源路径', value: props.source?.sourcePath, mono: true },
+    {
+      label: '读取偏移 / 字节',
+      value: `${props.preview?.offset ?? '0'} / ${props.preview?.bytesRead ?? 0} bytes${props.preview?.truncated ? '（有界预览）' : ''}`,
+      mono: true,
+    },
+  ];
+});
+</script>
+
+<template>
+  <aside class="inspector-pane">
+    <UiEmpty
+      v-if="!selected"
+      title="未选择文件"
+      description="从左侧列表点击文件，在此处查看文本、十六进制、结构化数据库或原生文件属性。"
+      style="flex: 1"
+    >
+      <template #icon><FileSearch :size="26" :stroke-width="1.4" /></template>
+    </UiEmpty>
+
+    <section v-else class="preview-panel">
+      <div class="preview-header">
+        <div class="preview-title-row">
+          <strong :title="selected.name">{{ selected.name }}</strong>
+          <span v-if="selected.deleted" class="badge error">已删除</span>
+          <BookmarkButton
+            v-if="
+              selected.kind === 'file' &&
+              selected.readable &&
+              selected.native?.view?.kind === 'original'
+            "
+            :evidence-id="selectedEvidence"
+            :target="{ kind: 'file', nodeId: selected.path }"
+            :disabled="nativeFileBusy || browseBusy || released"
+          />
+          <button
+            class="button small"
+            :disabled="source?.kind === 'native' && (storeLoading || nativeFileBusy)"
+            @click="emit('hashFile')"
+          >
+            <Hash :size="12" />SHA-256
+          </button>
+        </div>
+
+        <div class="preview-toolbar">
+          <div class="segmented">
+            <button :class="{ active: mode === 'text' }" @click="emit('update:mode', 'text')">
+              文本
+            </button>
+            <button :class="{ active: mode === 'hex' }" @click="emit('update:mode', 'hex')">
+              十六进制
+            </button>
+            <button
+              v-if="source?.kind === 'native'"
+              :class="{ active: mode === 'sqlite' }"
+              @click="emit('update:mode', 'sqlite')"
+            >
+              SQLite
+            </button>
+            <button
+              v-if="source?.kind === 'native'"
+              :class="{ active: mode === 'realm' }"
+              @click="emit('update:mode', 'realm')"
+            >
+              Realm
+            </button>
+            <button
+              v-if="source?.kind === 'native'"
+              :class="{ active: mode === 'csv' }"
+              @click="emit('update:mode', 'csv')"
+            >
+              CSV／TSV
+            </button>
+            <button
+              v-if="source?.kind === 'native'"
+              :class="{ active: mode === 'rich' }"
+              @click="emit('update:mode', 'rich')"
+            >
+              原类型
+            </button>
+            <button :class="{ active: mode === 'props' }" @click="emit('update:mode', 'props')">
+              属性
+            </button>
+          </div>
+        </div>
+
+        <div v-if="source?.kind === 'native'" class="preview-export-row">
+          <input
+            :value="exportPath"
+            class="input mono"
+            aria-label="导出目标"
+            placeholder="导出目标绝对路径（可留空选择）"
+            @input="emit('update:exportPath', ($event.target as HTMLInputElement).value)"
+          />
+          <button
+            class="button small primary"
+            :disabled="storeLoading || nativeFileBusy"
+            @click="emit('exportFile')"
+          >
+            导出文件
+          </button>
+        </div>
+        <small v-if="source?.kind === 'native' && nativeFileBusy" class="muted">
+          文件任务运行中，可在任务中心查看或取消。
+        </small>
+      </div>
+
+      <!-- Keep direct child <pre> for plain text/hex preview to preserve .preview-panel > pre contract -->
+      <div v-if="mode === 'props'" class="preview-body-scroll" style="padding: 12px">
+        <UiKeyValue
+          :rows="propertyRows"
+          :raw="
+            selected.native
+              ? { source: selected.native, metadata: selected.raw, read: preview?.raw }
+              : undefined
+          "
+          raw-label="原生来源与原始元数据"
+        />
+      </div>
+      <div v-else-if="mode === 'rich'" class="preview-body-scroll">
+        <RichPreview :evidence-id="selectedEvidence" :path="selected.path" :revision="viewRevision" />
+      </div>
+      <div v-else-if="mode === 'csv'" class="preview-body-scroll">
+        <CsvPreview :evidence-id="selectedEvidence" :path="selected.path" :revision="viewRevision" />
+      </div>
+      <div v-else-if="mode === 'realm'" class="preview-body-scroll">
+        <RealmPreview
+          :evidence-id="selectedEvidence"
+          :path="selected.path"
+          :revision="viewRevision"
+        />
+      </div>
+      <div v-else-if="mode === 'sqlite'" class="preview-body-scroll">
+        <SqlitePreview
+          :evidence-id="selectedEvidence"
+          :path="selected.path"
+          :revision="viewRevision"
+        />
+      </div>
+      <HexMatchPreview
+        v-else-if="match && preview && mode === 'hex'"
+        :preview="preview"
+        :offset="match.offset"
+        :length="match.length"
+      />
+      <MatchTextPreview
+        v-else-if="match && preview && searchEncoding && mode === 'text'"
+        :preview="preview"
+        :offset="match.offset"
+        :length="match.length"
+        :encoding="searchEncoding"
+      />
+      <pre v-else>{{
+        preview
+          ? mode === 'hex'
+            ? hex
+            : preview.binary
+              ? '包含二进制数据，请查看十六进制。'
+              : preview.text
+          : '正在读取预览…'
+      }}</pre>
+
+      <div class="preview-meta-footer">
+        <p v-if="selected.modifiedAtSource" class="muted" style="margin-bottom: 4px">
+          修改时间：<FileModifiedTime :file="selected" />
+        </p>
+        <div class="preview-source mono">
+          来源：{{ source?.sourcePath }} · {{ sourceLabel }} {{ selected.path }} · 偏移
+          {{ preview?.offset ?? '0' }} · 读取 {{ preview?.bytesRead ?? 0 }} 字节{{
+            preview?.truncated ? ' · 有界预览' : ''
+          }}
+        </div>
+        <details v-if="selected.native && mode !== 'props'" class="native-details">
+          <summary>原生来源与原始元数据</summary>
+          <pre>{{
+            JSON.stringify(
+              { source: selected.native, metadata: selected.raw, read: preview?.raw },
+              null,
+              2,
+            )
+          }}</pre>
+        </details>
+      </div>
+    </section>
+  </aside>
+</template>

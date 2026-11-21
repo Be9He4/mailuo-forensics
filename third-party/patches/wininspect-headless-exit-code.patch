@@ -1,0 +1,94 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -16,8 +16,8 @@
+ 
+ 
+ /// 无界面模式：`LovelyWinInspect.exe --json out.json [--days N] [--export [--evtx]]`，便于批量/脚本化采集。
+-fn headless(args: &[String]) -> bool {
+-    let Some(pos) = args.iter().position(|a| a == "--json") else { return false };
++fn headless(args: &[String]) -> Option<i32> {
++    let pos = args.iter().position(|a| a == "--json")?;
+     let out = args.get(pos + 1).cloned().unwrap_or_else(|| "lovelywininspect.json".into());
+     let days = days_arg(args).unwrap_or(30);
+     let report = fallback::collect_all(days, |stage, summary, ms| println!("[{}] {} ({} ms)", stage.label(), summary, ms));
+@@ -28,12 +28,15 @@
+             Err(e) => eprintln!("导出失败: {e}"),
+         }
+     }
+-    match serde_json::to_string_pretty(&report).map(|j| std::fs::write(&out, j)) {
+-        Ok(Ok(())) => println!("已写入 {out}"),
+-        Ok(Err(e)) => eprintln!("写入失败: {e}"),
+-        Err(e) => eprintln!("序列化失败: {e}"),
+-    }
+-    true
++    Some(match write_json(&report, &out) {
++        Ok(()) => { println!("已写入 {out}"); 0 },
++        Err(error) => { eprintln!("{error}"); 1 },
++    })
++}
++
++fn write_json(report: &impl serde::Serialize, out: impl AsRef<std::path::Path>) -> Result<(), String> {
++    let json = serde_json::to_string_pretty(report).map_err(|error| format!("序列化失败: {error}"))?;
++    std::fs::write(out, json).map_err(|error| format!("写入失败: {error}"))
+ }
+ 
+ /// `--days N` 参数。
+@@ -164,8 +167,8 @@
+         let ok = fallback::run_report(None, lookback);
+         std::process::exit(if ok { 0 } else { 1 });
+     }
+-    if headless(&args) {
+-        return;
++    if let Some(code) = headless(&args) {
++        std::process::exit(code);
+     }
+     // GPUI 在 Direct3D 11 不可用时会弹英文错误并崩溃，先自行探测，失败则提供无界面采集
+     if let Err(reason) = fallback::probe_d3d11() {
+@@ -206,3 +209,47 @@
+         cx.activate(true);
+     });
+ }
++
++
++#[cfg(test)]
++mod headless_tests {
++    use super::*;
++
++    #[test]
++    fn json_write_success_and_failure_use_synthetic_reports_only() {
++        let temp = std::env::temp_dir().canonicalize().unwrap();
++        let dir = temp.join(format!("mailuo-wininspect-unit-{}-{}", std::process::id(),
++            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
++        std::fs::create_dir(&dir).unwrap();
++        let dir = dir.canonicalize().unwrap();
++        assert_eq!(dir.parent(), Some(temp.as_path()));
++        let report = model::ScanReport { tool: "synthetic-only".into(), ..Default::default() };
++        for name in ["report.json", "中文 路径.json"] {
++            let path = dir.join(name);
++            write_json(&report, &path).unwrap();
++            let parsed: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
++            assert_eq!(parsed["tool"], "synthetic-only");
++        }
++        assert!(write_json(&report, &dir).unwrap_err().contains("写入失败"));
++        assert!(write_json(&report, dir.join("missing/report.json")).is_err());
++        std::fs::remove_dir_all(&dir).unwrap();
++    }
++
++    #[test]
++    fn serialization_failure_never_writes_a_report() {
++        struct Invalid;
++        impl serde::Serialize for Invalid {
++            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
++                Err(serde::ser::Error::custom("controlled serialization failure"))
++            }
++        }
++        let path = std::env::temp_dir().join(format!("mailuo-wininspect-unwritten-{}.json", std::process::id()));
++        assert!(write_json(&Invalid, &path).unwrap_err().contains("序列化失败"));
++        assert!(!path.exists());
++    }
++
++    #[test]
++    fn non_headless_mode_does_not_collect_or_exit() {
++        assert_eq!(headless(&["program".into(), "--help".into()]), None);
++    }
++}

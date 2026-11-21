@@ -1,0 +1,2025 @@
+import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
+import { z } from 'zod';
+import {
+  realmDigestSchema,
+  realmRowsSchema,
+  type RealmReadOptions,
+  type RealmReadResult,
+} from '@contracts';
+import {
+  sqliteDigestSchema,
+  sqliteRowsSchema,
+  sqliteRecoverySchema,
+  type SqliteReadOptions,
+  type SqliteReadResult,
+} from '@contracts';
+import { createHash, randomUUID } from 'node:crypto';
+import type {
+  EvidenceRecord,
+  BookmarkFileIdentity,
+  FilePage,
+  FileRecord,
+  NativeSource,
+  Preview,
+  SourceFingerprint,
+  NativeFileResult,
+  FileProgress,
+  SearchRun,
+  SearchPage,
+  SearchLocation,
+  IosUnlockState,
+  BitlockerState,
+  TimelineRequest,
+  RecoveryRequest,
+} from '@contracts';
+import type { NativeEvidencePort } from '@domain/ports';
+import { AppError, EvidenceHashError, invariant } from '@domain/errors';
+import { LovelyCarveSession } from './lovelycarve';
+import { fingerprintKey } from '@domain/source-fingerprint';
+import { NativeSearchAdapter, nativeCasePath } from './native-search';
+import { readBcp, type BcpCache } from './native-bcp';
+import { csvTableSchema, csvDelimiterSchema, type CsvReadResult } from '@contracts';
+import { checkedOutputPath } from './output-path';
+import { NativeRecovery } from './native-recovery';
+import {
+  nativeTimelineBuild,
+  nativeTimelineExport,
+  timelineQuery,
+  toTimelinePage,
+  toTimelineStatus,
+  toUsnPage,
+} from './native-timeline';
+import { iosStatus, sourceView, iosUnlockJob } from './native-ios';
+import {
+  hasBitlocker,
+  partitions,
+  partitionView,
+  bitlockerStatus,
+  bitlockerUnlockJob,
+} from './native-bitlocker';
+
+const u64 = z
+  .union([z.string().regex(/^\d+$/), z.number().int().nonnegative().refine(Number.isSafeInteger)])
+  .transform(String)
+  .refine((value) => BigInt(value) <= 18446744073709551615n);
+const nodeSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string(),
+    kind: z.enum(['dir', 'file', 'symlink', 'unallocated']),
+    size: u64,
+    deleted: z.boolean(),
+    parentId: z.string().nullable().optional(),
+    timestamps: z.object({ modified: z.string().nullable().optional() }).passthrough(),
+  })
+  .passthrough();
+const pageSchema = z
+  .object({
+    items: z.array(nodeSchema).max(500),
+    nextCursor: z.string().nullable(),
+    total: z.number().int().nonnegative().refine(Number.isSafeInteger).nullable().optional(),
+    truncated: z.boolean(),
+  })
+  .passthrough();
+
+function modifiedTime(
+  node: z.infer<typeof nodeSchema>,
+): Pick<FileRecord, 'modifiedAt' | 'modifiedAtSource'> {
+  const { modified, modifiedSource } = node.timestamps;
+  return {
+    modifiedAt: modified ?? '',
+    ...(modified &&
+    (modifiedSource === 'ntfs-directory-index' || modifiedSource === 'ntfs-mft-file-name')
+      ? { modifiedAtSource: modifiedSource }
+      : {}),
+  };
+}
+type SessionState = {
+  bcp?: BcpCache;
+  bcpEpoch?: number;
+  selectedVolume?: string;
+  bde?: Map<number, { locked: boolean; metadata: unknown }>;
+  generation: number;
+  session: LovelyCarveSession;
+  imageId: string;
+  rootImageId: string;
+  rootOpened: unknown;
+  unlocked?: { id: string; opened: unknown };
+  recovery?: { imageId: string; operation: NativeRecovery };
+  refreshDirectory: boolean;
+  nodes: Map<string, z.infer<typeof nodeSchema>>;
+  nodePaths: Map<string, string>;
+  identity: string;
+  descriptor: unknown;
+  opened: unknown;
+  caseReady: boolean;
+  refreshing: boolean;
+};
+type OutputParent = { path: string; device: string; fileId: string };
+function sourcePathKey(path: string): string {
+  if (process.platform !== 'win32') return path;
+  if (path.startsWith('\\\\?\\UNC\\')) path = '\\\\' + path.slice(8);
+  else if (path.startsWith('\\\\?\\')) path = path.slice(4);
+  return win32.normalize(path).toLowerCase();
+}
+const openedIdentitySchema = z
+  .object({
+    path: z.string().min(1),
+    device: z.string().regex(/^\d+$/),
+    fileId: z.string().regex(/^\d+$/),
+  })
+  .passthrough();
+
+function contains(root: string, target: string): boolean {
+  const value = relative(root, target);
+  return value === '' || (!isAbsolute(value) && value !== '..' && !value.startsWith(`..${sep}`));
+}
+function checked<T>(schema: z.ZodType<T>, raw: unknown): T {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success)
+    throw new AppError('ENGINE_SCHEMA', `原生返回不符合固定版本契约：${parsed.error.message}`);
+  return parsed.data;
+}
+
+/** Fixed native operations scoped to registered evidence, never arbitrary CLI dispatch. */
+export class NativeEvidenceAdapter implements NativeEvidencePort {
+  private readonly caseMetadata = new Map<
+    string,
+    { nativeCaseId: string; createdAt: string; updatedAt: string }
+  >();
+  async caseRuntime(evidence: EvidenceRecord): Promise<import('@contracts').NativeCaseRuntime> {
+    const directory = nativeCasePath(this.dataRoot, evidence),
+      base = {
+        ...this.caseMetadata.get(evidence.id),
+        caseId: evidence.caseId,
+        evidenceId: evidence.id,
+        directory,
+        locked: null,
+      };
+    try {
+      const entry = this.sessions.get(evidence.id);
+      if (!entry) {
+        try {
+          await lstat(join(directory, 'case.db'));
+          return { ...base, state: 'unloaded' };
+        } catch (error) {
+          if ((error as { code?: string }).code === 'ENOENT')
+            return { ...base, state: 'not-created' };
+          throw error;
+        }
+      }
+      const state = await entry.ready;
+      if (!state.caseReady) return { ...base, state: 'not-created', generation: state.generation };
+      const record = z
+        .object({
+          id: z.string(),
+          dir: z.string(),
+          locked: z.boolean(),
+          createdAt: z.string(),
+          updatedAt: z.string(),
+        })
+        .passthrough()
+        .parse(await state.session.request('cases get'));
+      invariant(
+        (await realpath(record.dir)).toLowerCase() === (await realpath(directory)).toLowerCase(),
+        'CASE_IDENTITY',
+        '原生案件目录与登记映射不一致',
+      );
+      invariant(
+        !base.nativeCaseId || base.nativeCaseId === record.id,
+        'CASE_IDENTITY',
+        '原生案件身份与本次运行已读取的案件不一致',
+      );
+      this.caseMetadata.set(evidence.id, {
+        nativeCaseId: record.id,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+      });
+      return {
+        ...base,
+        state: 'loaded',
+        generation: state.generation,
+        nativeCaseId: record.id,
+        locked: record.locked,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+        record,
+      };
+    } catch (error) {
+      return {
+        ...base,
+        state: 'error',
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+  async openCase(evidence: EvidenceRecord) {
+    const state = await this.state(evidence);
+    if (!state.caseReady) {
+      await this.searchAdapter.openCase(state.session, evidence);
+      state.caseReady = true;
+      state.nodes.clear();
+      state.nodePaths.clear();
+      state.generation = ++this.generation;
+      const entry = this.sessions.get(evidence.id);
+      if (entry) entry.generation = state.generation;
+    }
+    const result = await this.caseRuntime(evidence);
+    invariant(result.state === 'loaded', 'CASE_OPEN_FAILED', result.error ?? '原生案件未加载');
+    return result;
+  }
+  async lockCase(evidence: EvidenceRecord, locked: boolean) {
+    const entry = this.sessions.get(evidence.id);
+    invariant(entry, 'CASE_NOT_OPEN', '请先打开原生派生案件');
+    const state = await entry.ready;
+    invariant(state.caseReady, 'CASE_NOT_OPEN', '请先打开原生派生案件');
+    const jobs = z
+      .array(z.object({ status: z.string() }).passthrough())
+      .parse(await state.session.request('tasks list'));
+    invariant(
+      !jobs.some((j) => ['running', 'queued', 'cancelling'].includes(j.status)),
+      'CASE_BUSY',
+      '原生任务尚未结束，请稍后锁定／解锁',
+    );
+    const before = await this.caseRuntime(evidence);
+    invariant(before.state === 'loaded', 'CASE_IDENTITY', before.error ?? '原生案件身份未知');
+    await state.session.request(locked ? 'cases lock' : 'cases unlock');
+    const result = await this.caseRuntime(evidence);
+    invariant(
+      result.state === 'loaded' &&
+        result.nativeCaseId === before.nativeCaseId &&
+        result.locked === locked,
+      'CASE_LOCK_VERIFY',
+      '原生案件锁回读不一致',
+    );
+    return result;
+  }
+  async closeCase(evidence: EvidenceRecord) {
+    const entry = this.sessions.get(evidence.id);
+    if (!entry) {
+      await this.retiring.get(evidence.id);
+      return;
+    }
+    let error: unknown;
+    try {
+      const state = await entry.ready;
+      if (state.caseReady) {
+        await state.session.request('cases close');
+        state.caseReady = false;
+      }
+    } catch (e) {
+      error = e;
+    } finally {
+      await this.release(evidence.id);
+    }
+    if (error) throw error;
+  }
+  private readonly sessions = new Map<
+    string,
+    { generation: number; ready: Promise<SessionState> }
+  >();
+  private generation = 0;
+  private readonly retiring = new Map<string, Promise<void>>();
+  private readonly jobs = new Map<
+    string,
+    { generation: number; controller: AbortController; done: Promise<unknown> }
+  >();
+  private closed = false;
+  private readonly searchAdapter: NativeSearchAdapter;
+  constructor(
+    private readonly dataRoot: string,
+    private readonly executable: string,
+    private readonly sessionFactory = (executable: string, cwd: string) =>
+      new LovelyCarveSession(executable, { cwd, timeoutMs: 60_000, requireV3: true }),
+  ) {
+    this.searchAdapter = new NativeSearchAdapter(dataRoot, executable, sessionFactory);
+  }
+  async register(
+    path: string,
+  ): Promise<{ root: string; name: string; sourceFingerprint: SourceFingerprint }> {
+    invariant(isAbsolute(path), 'UNSAFE_PATH', '原生检材需要本机绝对路径，不接受设备或会话 URI');
+    invariant(
+      !/^(?:\\\\[.?]\\|\/dev\/)/i.test(path),
+      'UNSAFE_PATH',
+      '此入口仅接受普通文件或目录，不打开物理设备',
+    );
+    const root = await realpath(path);
+    const stat = await lstat(root, { bigint: true });
+    invariant(stat.isFile() || stat.isDirectory(), 'UNSAFE_PATH', '请选择普通镜像文件或逻辑目录');
+    const workspace = await realpath(this.dataRoot);
+    invariant(
+      !contains(workspace, root) && !contains(root, workspace),
+      'WORKSPACE_OVERLAP',
+      '检材与工作目录不得相互包含',
+    );
+    return {
+      root,
+      name: basename(root) || root,
+      sourceFingerprint: {
+        path: root,
+        kind: stat.isDirectory() ? 'directory' : 'file',
+        device: stat.dev.toString(),
+        fileId: stat.ino.toString(),
+        ...(stat.isFile() ? { size: stat.size.toString(), mtimeNs: stat.mtimeNs.toString() } : {}),
+        capturedAt: new Date().toISOString(),
+        origin: 'registered',
+      },
+    };
+  }
+  private async identity(evidence: EvidenceRecord): Promise<string> {
+    const source = await this.register(evidence.sourcePath);
+    invariant(source.root === evidence.sourcePath, 'SOURCE_CHANGED', '检材源位置已变化');
+    const key = fingerprintKey(source.sourceFingerprint);
+    if (evidence.sourceFingerprint)
+      invariant(
+        key === fingerprintKey(evidence.sourceFingerprint),
+        'SOURCE_CHANGED',
+        '源检材与登记指纹不一致，请恢复原源或以新路径登记；不会自动覆盖指纹',
+      );
+    return key;
+  }
+  private state(evidence: EvidenceRecord): Promise<SessionState> {
+    invariant(!this.closed, 'ENGINE_SESSION_CLOSED', '原生适配器已关闭');
+    let entry = this.sessions.get(evidence.id);
+    if (!entry) {
+      invariant(
+        this.sessions.size < 4,
+        'ENGINE_SESSION_LIMIT',
+        '最多同时打开四份原生检材，请先释放其他会话',
+      );
+      const generation = ++this.generation;
+      entry = { generation, ready: this.create(evidence, generation) };
+      this.sessions.set(evidence.id, entry);
+      const current = entry;
+      void entry.ready.catch(() => {
+        if (this.sessions.get(evidence.id) === current) this.sessions.delete(evidence.id);
+      });
+    }
+    return entry.ready;
+  }
+  private async create(evidence: EvidenceRecord, generation: number): Promise<SessionState> {
+    await this.retiring.get(evidence.id);
+    const identity = await this.identity(evidence);
+    const expected =
+      evidence.sourceFingerprint ?? (await this.register(evidence.sourcePath)).sourceFingerprint;
+    const cwd = join(this.dataRoot, 'engines', 'lovelycarve', evidence.id);
+    await mkdir(cwd, { recursive: true });
+    const session = this.sessionFactory(this.executable, cwd);
+    try {
+      const descriptor = await session.request('system get');
+      const caseReady = await this.searchAdapter.ready(evidence);
+      if (caseReady) await this.searchAdapter.openCase(session, evidence);
+      const opened = checked(
+        z.object({ id: z.string().min(1) }).passthrough(),
+        await session.request(
+          caseReady && expected.kind === 'directory' ? 'searches sources open' : 'images open',
+          {
+            path: evidence.sourcePath,
+            ...(caseReady && expected.kind === 'directory'
+              ? {
+                  expectedIdentity: {
+                    path: expected.path,
+                    device: expected.device,
+                    fileId: expected.fileId,
+                  },
+                }
+              : {}),
+          },
+        ),
+      );
+      if (expected.kind === 'directory') {
+        if (opened.sourceIdentity == null)
+          throw new AppError(
+            'ENGINE_IDENTITY_UNAVAILABLE',
+            '目录引擎未返回实际来源身份，请使用匹配补丁的 CLI',
+          );
+        const actual = checked(openedIdentitySchema, opened.sourceIdentity);
+        invariant(
+          sourcePathKey(actual.path) === sourcePathKey(expected.path) &&
+            actual.device === expected.device &&
+            actual.fileId === expected.fileId,
+          'SOURCE_CHANGED',
+          '引擎实际打开的目录与登记来源不一致，已关闭会话',
+        );
+      }
+      invariant(
+        (await this.identity(evidence)) === identity,
+        'SOURCE_CHANGED',
+        '打开期间检材发生变化',
+      );
+      return {
+        generation,
+        session,
+        imageId: opened.id,
+        rootImageId: opened.id,
+        rootOpened: opened,
+        refreshDirectory: expected.kind === 'directory' && !opened.iosBackup,
+        nodes: new Map(),
+        nodePaths: new Map(),
+        identity,
+        descriptor,
+        opened,
+        caseReady,
+        refreshing: false,
+      };
+    } catch (error) {
+      await session.close();
+      throw error;
+    }
+  }
+  async open(evidence: EvidenceRecord): Promise<void> {
+    await this.state(evidence);
+  }
+  async iosStatus(evidence: EvidenceRecord): Promise<IosUnlockState> {
+    return iosStatus(await this.state(evidence));
+  }
+  async bitlockerStatus(evidence: EvidenceRecord): Promise<BitlockerState> {
+    const state = await this.state(evidence);
+    return bitlockerStatus(state);
+  }
+  async bitlockerSelect(evidence: EvidenceRecord, partitionId: number): Promise<BitlockerState> {
+    const state = await this.state(evidence);
+    this.readable(state);
+    invariant(
+      !this.jobs.has(evidence.id),
+      'FILE_TASK_BUSY',
+      '此检材有长任务，请完成或取消后切换分区',
+    );
+    invariant(
+      hasBitlocker(state) && partitions(state).some((p) => p.id === partitionId),
+      'PARTITION_REQUIRED',
+      '分区不属于此检材',
+    );
+    invariant((await this.identity(evidence)) === state.identity, 'SOURCE_CHANGED', '检材源已变化');
+    invariant(
+      this.sessions.get(evidence.id)?.generation === state.generation,
+      'ENGINE_SESSION_CLOSED',
+      '会话已释放',
+    );
+    this.readable(state);
+    invariant(!this.jobs.has(evidence.id), 'FILE_TASK_BUSY', '此检材已有长任务');
+    state.selectedVolume = `part:${partitionId}`;
+    state.nodes.clear();
+    state.nodePaths.clear();
+    return bitlockerStatus(state);
+  }
+  async unlockBitlocker(
+    evidence: EvidenceRecord,
+    partitionId: number,
+    recoveryPassword: string,
+    taskId: string,
+    signal: AbortSignal,
+    stage: (value: string) => void,
+  ): Promise<BitlockerState> {
+    const state = await this.state(evidence);
+    this.readable(state);
+    invariant(
+      this.sessions.get(evidence.id)?.generation === state.generation,
+      'ENGINE_SESSION_CLOSED',
+      '会话正在释放',
+    );
+    invariant(!this.jobs.has(evidence.id), 'FILE_TASK_BUSY', '此检材已有长任务');
+    invariant(
+      state.selectedVolume === `part:${partitionId}`,
+      'PARTITION_REQUIRED',
+      '请先选择要解锁的分区',
+    );
+    const p = partitions(state).find((p) => p.id === partitionId);
+    invariant(p?.kind.toLowerCase() === 'bitlocker', 'PARTITION_REQUIRED', '此分区不是 BitLocker');
+    const groups = recoveryPassword.split('-');
+    invariant(
+      groups.length === 8 &&
+        groups.every((g) => /^\d{6}$/.test(g) && Number(g) < 720896 && Number(g) % 11 === 0),
+      'INVALID_RECOVERY_PASSWORD',
+      '恢复密码须为八组六位数字，且各组通过校验',
+    );
+    const controller = new AbortController(),
+      abort = () => controller.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    const done = (async () => {
+      state.refreshing = true;
+      invariant(
+        (await this.identity(evidence)) === state.identity,
+        'SOURCE_CHANGED',
+        '检材源已变化',
+      );
+      if (controller.signal.aborted) throw new AppError('TASK_CANCELLED', '解锁已取消');
+      if (!state.caseReady) {
+        await this.searchAdapter.openCase(state.session, evidence);
+        state.caseReady = true;
+      }
+      const pending = bitlockerUnlockJob(
+        state,
+        partitionId,
+        recoveryPassword,
+        taskId,
+        evidence.sourceFingerprint!,
+        controller.signal,
+        stage,
+      );
+      recoveryPassword = '';
+      await pending;
+      invariant(
+        (await this.identity(evidence)) === state.identity,
+        'SOURCE_CHANGED',
+        '解锁期间检材源已变化',
+      );
+      invariant(
+        this.sessions.get(evidence.id)?.generation === state.generation,
+        'ENGINE_SESSION_CLOSED',
+        '解锁所属会话已释放',
+      );
+      state.nodes.clear();
+      state.nodePaths.clear();
+      stage('已解锁，正在建立分区索引');
+      return bitlockerStatus(state);
+    })();
+    const job = { generation: state.generation, controller, done };
+    this.jobs.set(evidence.id, job);
+    let failed = false;
+    try {
+      return await done;
+    } catch (error) {
+      failed =
+        !(error instanceof AppError) ||
+        error.code.startsWith('ENGINE_') ||
+        error.code === 'SOURCE_CHANGED';
+      throw error;
+    } finally {
+      recoveryPassword = '';
+      state.refreshing = false;
+      signal.removeEventListener('abort', abort);
+      if (this.jobs.get(evidence.id) === job) this.jobs.delete(evidence.id);
+      if (failed) await this.releaseGeneration(evidence.id, state.generation);
+    }
+  }
+  private selectView(state: SessionState, view: 'original' | 'ios-unlocked') {
+    invariant(view === 'original' || state.unlocked, 'IOS_VIEW_REQUIRED', '请先解锁 iOS 备份');
+    state.imageId = view === 'original' ? state.rootImageId : state.unlocked!.id;
+    state.opened = view === 'original' ? state.rootOpened : state.unlocked!.opened;
+    state.nodes.clear();
+    state.nodePaths.clear();
+  }
+  async iosView(
+    evidence: EvidenceRecord,
+    view: 'original' | 'ios-unlocked',
+  ): Promise<IosUnlockState> {
+    const state = await this.state(evidence);
+    this.readable(state);
+    invariant(
+      !this.jobs.has(evidence.id),
+      'FILE_TASK_BUSY',
+      '此检材有长任务，请完成或取消后切换视图',
+    );
+    this.selectView(state, view);
+    return iosStatus(state);
+  }
+  async unlockIos(
+    evidence: EvidenceRecord,
+    password: string,
+    taskId: string,
+    signal: AbortSignal,
+    stage: (value: string) => void,
+  ): Promise<IosUnlockState> {
+    const state = await this.state(evidence);
+    this.readable(state);
+    invariant(
+      this.sessions.get(evidence.id)?.generation === state.generation,
+      'ENGINE_SESSION_CLOSED',
+      '会话正在释放',
+    );
+    invariant(!this.jobs.has(evidence.id), 'FILE_TASK_BUSY', '此检材已有长任务');
+    invariant(
+      iosStatus(state).isIos && iosStatus(state).encrypted,
+      'NOT_LOCKED_IOS',
+      '此检材不是加密 iOS 备份',
+    );
+    if (state.unlocked) {
+      password = '';
+      this.selectView(state, 'ios-unlocked');
+      return iosStatus(state);
+    }
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    const done = (async () => {
+      state.refreshing = true;
+      invariant(
+        (await this.identity(evidence)) === state.identity,
+        'SOURCE_CHANGED',
+        '检材源已变化',
+      );
+      if (controller.signal.aborted) throw new AppError('TASK_CANCELLED', '解锁已取消');
+      if (!state.caseReady) {
+        await this.searchAdapter.openCase(state.session, evidence);
+        state.caseReady = true;
+      }
+      const hex = createHash('sha256')
+        .update(evidence.id + '\0ios-unlocked-v1')
+        .digest('hex');
+      const viewId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+      const expected = evidence.sourceFingerprint!;
+      const pending = iosUnlockJob(
+        state,
+        viewId,
+        password,
+        taskId,
+        { path: expected.path, device: expected.device, fileId: expected.fileId },
+        controller.signal,
+        stage,
+      );
+      password = '';
+      const opened = await pending;
+      const actual = checked(openedIdentitySchema, opened.sourceIdentity);
+      invariant(
+        sourcePathKey(actual.path) === sourcePathKey(expected.path) &&
+          actual.device === expected.device &&
+          actual.fileId === expected.fileId,
+        'SOURCE_CHANGED',
+        '解锁视图的实际来源已变化',
+      );
+      invariant(
+        (await this.identity(evidence)) === state.identity,
+        'SOURCE_CHANGED',
+        '解锁期间检材源已变化',
+      );
+      invariant(
+        this.sessions.get(evidence.id)?.generation === state.generation,
+        'ENGINE_SESSION_CLOSED',
+        '解锁所属会话已释放',
+      );
+      state.unlocked = { id: viewId, opened };
+      this.selectView(state, 'ios-unlocked');
+      return iosStatus(state);
+    })();
+    const job = { generation: state.generation, controller, done };
+    this.jobs.set(evidence.id, job);
+    let failed = false;
+    try {
+      return await done;
+    } catch (error) {
+      failed =
+        !(error instanceof AppError) ||
+        error.code.startsWith('ENGINE_') ||
+        error.code === 'SOURCE_CHANGED';
+      throw error;
+    } finally {
+      password = '';
+      state.refreshing = false;
+      signal.removeEventListener('abort', abort);
+      if (this.jobs.get(evidence.id) === job) this.jobs.delete(evidence.id);
+      if (failed) await this.releaseGeneration(evidence.id, state.generation);
+    }
+  }
+  private requireView(state: SessionState, run: SearchRun) {
+    if (run.volumeKey || run.view?.kind === 'bitlocker-unlocked') {
+      const current = partitionView(state, run.evidenceId);
+      invariant(
+        state.selectedVolume === run.volumeKey &&
+          (run.view?.kind !== 'bitlocker-unlocked' || current?.id === run.view.id),
+        'BITLOCKER_VIEW_REQUIRED',
+        '请先选择并解锁历史记录对应的分区',
+      );
+      return;
+    }
+    const wanted = run.view?.kind ?? 'original';
+    const current = sourceView(state);
+    invariant(
+      wanted === current.kind && (wanted !== 'ios-unlocked' || run.view?.id === current.id),
+      'IOS_VIEW_REQUIRED',
+      wanted === 'ios-unlocked'
+        ? '请先解锁并切换到 iOS 解锁逻辑视图，再定位或重新查询'
+        : '请切换到原始检材视图，再定位或重新查询',
+    );
+  }
+  private readable(state: SessionState): void {
+    invariant(!state.refreshing, 'EVIDENCE_REFRESHING', '检材目录正在刷新，请稍后浏览');
+  }
+  private displayPath(state: SessionState, nodeId: string): string {
+    const resolved = state.nodePaths.get(nodeId);
+    if (resolved) return resolved;
+    const names: string[] = [];
+    const seen = new Set<string>();
+    let node = state.nodes.get(nodeId);
+    while (node && !seen.has(node.id)) {
+      seen.add(node.id);
+      names.unshift(node.name);
+      node = node.parentId ? state.nodes.get(node.parentId) : undefined;
+    }
+    return '/' + names.join('/');
+  }
+  private async bookmarkHostFile(evidence: EvidenceRecord, nodeId: string) {
+    if (evidence.sourceFingerprint?.kind !== 'directory') return undefined;
+    const match = /^folder:((?:[a-f0-9]{2})+)$/i.exec(nodeId);
+    invariant(match, 'BOOKMARK_UNSUPPORTED', '只支持目录检材中的实际文件');
+    const relativePath = new TextDecoder('utf-8', { fatal: true }).decode(
+      Buffer.from(match[1], 'hex'),
+    );
+    const parts = relativePath.split('/');
+    invariant(
+      parts.every((part) => part && part !== '.' && part !== '..' && !/[\\:\0]/.test(part)),
+      'BOOKMARK_UNSUPPORTED',
+      '不支持虚拟包内文件或非普通路径',
+    );
+    let target = evidence.sourcePath;
+    try {
+      for (const [i, part] of parts.entries()) {
+        target = join(target, part);
+        const stat = await lstat(target, { bigint: true });
+        invariant(
+          !stat.isSymbolicLink() && (i === parts.length - 1 ? stat.isFile() : stat.isDirectory()),
+          'BOOKMARK_SOURCE_CHANGED',
+          '来源不是原登记路径中的普通文件',
+        );
+        if (i !== parts.length - 1) continue;
+        const actual = await realpath(target);
+        invariant(
+          contains(evidence.sourcePath, actual) && sourcePathKey(actual) === sourcePathKey(target),
+          'BOOKMARK_SOURCE_CHANGED',
+          '文件已不在原检材路径',
+        );
+        return {
+          device: String(stat.dev),
+          fileId: String(stat.ino),
+          size: String(stat.size),
+          mtimeNs: String(stat.mtimeNs),
+        };
+      }
+    } catch (error) {
+      if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? ''))
+        throw new AppError(
+          'BOOKMARK_FILE_MISSING',
+          '原路径下找不到实际文件（虚拟包内文件不支持书签）',
+        );
+      throw error;
+    }
+    throw new AppError('BOOKMARK_UNSUPPORTED', '缺少实际文件路径');
+  }
+  async bookmarkFile(evidence: EvidenceRecord, nodeId: string, expected?: BookmarkFileIdentity) {
+    const state = await this.state(evidence);
+    const volume = /(?:^|:)part:(\d+)(?::|$)/.exec(nodeId)?.[1];
+    const partition = partitions(state).find((p) => String(p.id) === volume);
+    invariant(
+      sourceView(state).kind === 'original' && partition?.kind.toLowerCase() !== 'bitlocker',
+      'BOOKMARK_UNSUPPORTED',
+      '书签仅支持原始检材视图中的普通文件',
+    );
+    const token = await this.sessionToken(evidence.id);
+    const hostFile = await this.bookmarkHostFile(evidence, nodeId);
+    if (expected)
+      invariant(
+        JSON.stringify(hostFile) === JSON.stringify(expected.hostFile),
+        'BOOKMARK_SOURCE_CHANGED',
+        '原路径下的文件身份或元数据已变化',
+      );
+    const raw = await this.request(evidence, state, 'files get', { nodeId });
+    const entry = checked(nodeSchema, raw);
+    const location = checked(z.object({ path: z.string().min(1), indexOnly: z.boolean() }), raw);
+    invariant(
+      entry.id === nodeId && entry.kind === 'file' && !location.indexOnly,
+      'BOOKMARK_UNSUPPORTED',
+      '此节点不是可读取的原始文件',
+    );
+    const file: BookmarkFileIdentity = {
+      nodeId,
+      displayPath: location.path,
+      name: entry.name,
+      size: entry.size,
+      modifiedAt: entry.timestamps.modified ?? '',
+      deleted: entry.deleted,
+      ...(hostFile ? { hostFile } : {}),
+    };
+    if (hostFile)
+      invariant(
+        hostFile.size === entry.size &&
+          Date.parse(file.modifiedAt) === Number(BigInt(hostFile.mtimeNs) / 1000000n),
+        'BOOKMARK_SOURCE_CHANGED',
+        '目录视图中的文件元数据已变化，请重新打开检材',
+      );
+    if (expected)
+      invariant(
+        expected.nodeId === file.nodeId &&
+          expected.displayPath === file.displayPath &&
+          expected.name === file.name &&
+          expected.size === file.size &&
+          expected.modifiedAt === file.modifiedAt &&
+          expected.deleted === file.deleted,
+        'BOOKMARK_SOURCE_CHANGED',
+        '原节点路径或文件元数据已变化',
+      );
+    invariant(
+      (await this.sessionToken(evidence.id)) === token,
+      'ENGINE_SESSION_CLOSED',
+      '检材视图已变化，请重试',
+    );
+    invariant(
+      state.nodes.has(nodeId) || state.nodes.size < 100000,
+      'NODE_LIMIT',
+      '会话缓存已满，请重新打开检材',
+    );
+    state.nodes.set(nodeId, entry);
+    state.nodePaths.set(nodeId, location.path);
+    const preview = await this.preview(evidence, nodeId, '0', 16384);
+    invariant(
+      (await this.sessionToken(evidence.id)) === token &&
+        JSON.stringify(await this.bookmarkHostFile(evidence, nodeId)) === JSON.stringify(hostFile),
+      'BOOKMARK_SOURCE_CHANGED',
+      '定位期间检材或文件已变化',
+    );
+    const node: FileRecord = {
+      name: entry.name,
+      path: nodeId,
+      kind: 'file',
+      size: entry.size,
+      ...modifiedTime(entry),
+      readable: true,
+      deleted: entry.deleted,
+      native: preview.native,
+      raw: entry,
+    };
+    return { file, node, preview };
+  }
+  async context(
+    evidence: EvidenceRecord,
+    nodeId: string,
+  ): Promise<Pick<NativeFileResult, 'node' | 'source' | 'engine' | 'displayPath'>> {
+    const state = await this.state(evidence);
+    this.readable(state);
+    const node = await this.fileNode(evidence, state, nodeId);
+    const source = this.source(evidence, state, nodeId);
+    return {
+      source,
+      displayPath: this.displayPath(state, nodeId),
+      node: {
+        name: node.name,
+        path: nodeId,
+        kind: 'file',
+        size: node.size,
+        ...modifiedTime(node),
+        deleted: node.deleted,
+        readable: true,
+        native: source,
+        raw: node,
+      },
+      engine: { descriptor: state.descriptor, opened: state.opened },
+    };
+  }
+  private async fileNode(evidence: EvidenceRecord, state: SessionState, nodeId: string) {
+    let node = state.nodes.get(nodeId);
+    invariant(node?.kind === 'file', 'NODE_CONTEXT', '请先在当前会话目录中选择普通文件');
+    if (partitionView(state, evidence.id, nodeId)) {
+      const info = await this.request(evidence, state, 'files get', { nodeId });
+      const fresh = checked(nodeSchema, info);
+      const location = checked(z.object({ path: z.string() }).passthrough(), info);
+      invariant(
+        this.sessions.get(evidence.id)?.generation === state.generation,
+        'ENGINE_SESSION_CLOSED',
+        '会话已释放',
+      );
+      invariant(fresh.id === nodeId && fresh.kind === 'file', 'NODE_CONTEXT', '原生文件节点已变化');
+      state.nodes.set(nodeId, fresh);
+      state.nodePaths.set(nodeId, location.path);
+      node = fresh;
+    }
+    return node;
+  }
+  private source(evidence: EvidenceRecord, state: SessionState, nodeId: string): NativeSource {
+    return {
+      engine: 'lovelycarve',
+      view: partitionView(state, evidence.id, nodeId) ?? sourceView(state),
+      evidenceId: evidence.id,
+      imageId: state.imageId,
+      nodeId,
+      sourcePath: evidence.sourcePath,
+    };
+  }
+  private async request(
+    evidence: EvidenceRecord,
+    state: SessionState,
+    command: string,
+    args: Record<string, unknown>,
+    timeoutMs?: number,
+    includeImage = true,
+  ): Promise<unknown> {
+    try {
+      invariant(
+        (await this.identity(evidence)) === state.identity,
+        'SOURCE_CHANGED',
+        '检材文件发生变化，请释放会话并重新打开',
+      );
+      // No await between the refresh check and native queue admission.
+      this.readable(state);
+      const raw = await state.session.request(
+        command,
+        includeImage ? { imageId: state.imageId, ...args } : args,
+        timeoutMs,
+      );
+      invariant(
+        (await this.identity(evidence)) === state.identity,
+        'SOURCE_CHANGED',
+        '读取期间检材文件发生变化',
+      );
+      return raw;
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'EVIDENCE_REFRESHING') throw error;
+      if (
+        (command.startsWith('bcp ') || command.startsWith('carve ')) &&
+        error instanceof AppError &&
+        !error.code.startsWith('ENGINE_') &&
+        error.code !== 'SOURCE_CHANGED' &&
+        (await this.identity(evidence).catch(() => '')) === state.identity
+      )
+        throw error;
+      // A key prompt is a database result, not loss of the native file/session.
+      // Preserve the selected node for an explicit corrected-key request only
+      // while the evidence identity still matches. Protocol/source failures
+      // continue through the existing release path.
+      if (
+        command.startsWith('files sqlite ') &&
+        error instanceof AppError &&
+        !error.code.startsWith('ENGINE_') &&
+        (error.message.includes('SQLITE_LOCKED:') || error.code === 'unsupportedFormat') &&
+        (await this.identity(evidence).catch(() => '')) === state.identity
+      )
+        throw error;
+      // Filesystem errors do not invalidate the successfully unlocked partition.
+      if (
+        error instanceof AppError &&
+        partitionView(state, evidence.id) &&
+        !error.code.startsWith('ENGINE_') &&
+        error.code !== 'SOURCE_CHANGED'
+      )
+        throw error;
+
+      // A stale/failed native context is never silently used for another evidence item.
+      await this.releaseGeneration(evidence.id, state.generation);
+      throw error;
+    }
+  }
+  async recovery(
+    evidence: EvidenceRecord,
+    req: RecoveryRequest,
+    signal?: AbortSignal,
+    progress?: (done: string, total: string) => void,
+  ) {
+    const state = await this.state(evidence);
+    const { imageId } = state;
+    invariant(
+      evidence.sourceFingerprint?.kind !== 'directory',
+      'RECOVERY_UNSUPPORTED',
+      '文件恢复需要原生镜像检材',
+    );
+    this.readable(state);
+    const volumes = partitions(state).map(({ id, label, kind }) => ({
+      id,
+      label: label ?? undefined,
+      kind,
+    }));
+    if (!state.recovery || state.recovery.imageId !== imageId) {
+      state.recovery = {
+        imageId,
+        operation: new NativeRecovery(
+          (command, args = {}, timeout) =>
+            this.request(
+              evidence,
+              state,
+              command,
+              command === 'carve scans create' || command === 'carve scans list'
+                ? { ...args, imageId }
+                : args,
+              timeout,
+              false,
+            ),
+          imageId,
+          this.dataRoot,
+        ),
+      };
+    }
+    const recovery = state.recovery.operation;
+    switch (req.operation) {
+      case 'recovery.options':
+        return { volumes, ...(await recovery.options()) };
+      case 'recovery.scan': {
+        const volume = volumes.find((v) => v.id === req.partition);
+        invariant(
+          req.mode === 'ntfs'
+            ? volume?.kind.toLowerCase() === 'ntfs'
+            : req.partition === undefined || volume,
+          'RECOVERY_VOLUME',
+          req.mode === 'ntfs' ? '请选择当前检材已识别的 NTFS 卷' : '请选择当前检材中存在的分区',
+        );
+        invariant(signal && progress, 'RECOVERY_TASK', '扫描需要在任务中运行');
+        return recovery.scan(req, signal, progress);
+      }
+      case 'recovery.page':
+        return recovery.page(req.scanId, req.cursor);
+      case 'recovery.preview':
+        return recovery.preview(req.scanId, req.candidateId);
+      case 'recovery.export':
+        return recovery.export(req.scanId, req.candidateId, req.destination);
+    }
+  }
+  async timeline(evidence: EvidenceRecord, req: TimelineRequest, signal?: AbortSignal) {
+    const state = await this.state(evidence);
+    const volumes = partitions(state)
+      .filter((p) => p.kind.toLowerCase() === 'ntfs')
+      .map((p) => `part:${p.id}`);
+    invariant(volumes.length, 'TIMELINE_UNSUPPORTED', '首版时间线仅支持已识别的 NTFS 卷');
+    const query = (command: string, args: Record<string, unknown> = {}, timeout?: number) =>
+      this.request(evidence, state, command, args, timeout);
+    switch (req.operation) {
+      case 'timeline.status':
+        return state.caseReady
+          ? toTimelineStatus(await query('timeline get'), volumes)
+          : { state: 'buildRequired', volumes, count: '0' };
+      case 'timeline.build': {
+        if (!state.caseReady) await this.openCase(evidence);
+        for (const volume of volumes)
+          await this.searchAdapter.ensureIndexes(
+            evidence,
+            state,
+            signal ?? new AbortController().signal,
+            () => {},
+            volume,
+          );
+        const built = nativeTimelineBuild.parse(await query('timeline build', {}, 30 * 60_000));
+        invariant(built.status === 'success', 'TASK_CANCELLED', '构建已取消，时间线可能不完整');
+        return built;
+      }
+      case 'timeline.page':
+      case 'timeline.export': {
+        invariant(state.caseReady, 'TIMELINE_REQUIRED', '请先建立时间线');
+        const status = toTimelineStatus(await query('timeline get'), volumes);
+        invariant(
+          status.state === 'ready',
+          'TIMELINE_NOT_READY',
+          status.detail ?? '请建立或更新此检材的时间线',
+        );
+        const filter = timelineQuery(req.filter, volumes);
+        return req.operation === 'timeline.page'
+          ? toTimelinePage(
+              await query('timeline events list', {
+                query: filter,
+                skip: req.page * req.pageSize,
+                limit: req.pageSize,
+                order: 'asc',
+              }),
+              evidence.id,
+            )
+          : nativeTimelineExport.parse(
+              await query(
+                'timeline events export',
+                {
+                  query: filter,
+                  destination: req.destination,
+                },
+                30 * 60_000,
+              ),
+            );
+      }
+      case 'timeline.usn':
+        invariant(volumes.includes(req.volume), 'TIMELINE_VOLUME', '不是当前检材的 NTFS 卷');
+        return toUsnPage(
+          await query('files usn-journal records list', {
+            nodeId: req.volume,
+            pageSize: 50,
+            ...(req.cursor ? { cursor: req.cursor } : {}),
+          }),
+        );
+      case 'timeline.locate': {
+        const volume = req.nodeId.split(':').slice(1, 3).join(':');
+        invariant(volumes.includes(volume), 'TIMELINE_VOLUME', '不是当前检材的 NTFS 卷');
+        const raw = await query('files get', { nodeId: req.nodeId });
+        const node = checked(nodeSchema, raw);
+        invariant(
+          node.id === req.nodeId && (node.kind === 'file' || node.kind === 'dir'),
+          'TIMELINE_SOURCE',
+          '此事件没有可打开的文件或目录',
+        );
+        state.nodes.set(node.id, node);
+        state.nodePaths.set(node.id, checked(z.object({ path: z.string() }), raw).path);
+        if (node.kind === 'dir') {
+          return {
+            node: {
+              name: node.name,
+              path: node.id,
+              kind: 'directory',
+              size: node.size,
+              ...modifiedTime(node),
+              deleted: node.deleted,
+              readable: true,
+              native: this.source(evidence, state, node.id),
+              raw: node,
+            } satisfies FileRecord,
+          };
+        }
+        const found = await this.context(evidence, node.id);
+        const preview = await this.preview(evidence, node.id, '0', 512);
+        return { node: found.node, preview };
+      }
+    }
+  }
+  async list(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    page: number,
+    pageSize: number,
+    cursor?: string | null,
+  ): Promise<FilePage> {
+    const state = await this.state(evidence);
+    this.readable(state);
+    invariant(
+      nodeId === '' || state.nodes.get(nodeId)?.kind === 'dir',
+      'NODE_CONTEXT',
+      '请从检材根目录重新浏览，节点不属于当前会话',
+    );
+    const parent = nodeId || state.selectedVolume || '';
+    const partId = /(?:^|:)part:(\d+)(?::|$)/.exec(parent)?.[1];
+    const partition = partitions(state).find((p) => String(p.id) === partId);
+    if (partition?.kind.toLowerCase() === 'bitlocker') {
+      invariant(
+        state.selectedVolume === `part:${partition.id}` &&
+          state.bde?.get(partition.id)?.locked === false,
+        'BITLOCKER_VIEW_REQUIRED',
+        '请先选择并解锁该分区，再浏览文件',
+      );
+    }
+    const raw = await this.request(evidence, state, 'files list', {
+      parentId: nodeId || state.selectedVolume || '',
+      pageSize,
+      ...(cursor ? { cursor } : {}),
+    });
+    const result = checked(pageSchema, raw);
+    invariant(
+      state.nodes.size + result.items.length <= 100_000,
+      'NODE_LIMIT',
+      '当前会话节点缓存已达上限，请释放后重新浏览',
+    );
+    const items: FileRecord[] = result.items.map((node) => {
+      state.nodes.set(node.id, node);
+      return {
+        name: node.name,
+        path: node.id,
+        kind: node.kind === 'dir' ? 'directory' : node.kind === 'unallocated' ? 'other' : node.kind,
+        size: node.size,
+        ...modifiedTime(node),
+        readable: node.kind === 'dir' || node.kind === 'file',
+        deleted: node.deleted,
+        native: this.source(evidence, state, node.id),
+        raw: node,
+      };
+    });
+    return {
+      items,
+      total: result.total ?? null,
+      page,
+      pageSize,
+      path: nodeId,
+      nextCursor: result.nextCursor,
+      truncated: result.truncated,
+      raw,
+      engine: { descriptor: state.descriptor, opened: state.opened },
+    };
+  }
+  async bcp(
+    evidence: EvidenceRecord,
+    request: Parameters<NonNullable<NativeEvidencePort['bcp']>>[1],
+  ) {
+    if (request.kind === 'rows' && !this.sessions.has(evidence.id))
+      throw new AppError('BCP_EXPIRED', 'BCP所属会话已释放，请重新读取目录');
+    const state = await this.state(evidence),
+      generation = state.generation;
+    this.readable(state);
+    invariant(
+      (await this.identity(evidence)) === state.identity,
+      'SOURCE_CHANGED',
+      'BCP登记源身份已变化，不读取旧游标或新来源',
+    );
+    return readBcp(
+      evidence,
+      state,
+      request,
+      (command, args) => this.request(evidence, state, command, args),
+      () => this.sessions.get(evidence.id)?.generation === generation,
+    );
+  }
+  async csv(evidence: EvidenceRecord, nodeId: string, delimiter: string): Promise<CsvReadResult> {
+    delimiter = csvDelimiterSchema.parse(delimiter);
+    const state = await this.state(evidence);
+    this.readable(state);
+    const node = await this.fileNode(evidence, state, nodeId);
+    const raw = await this.request(evidence, state, 'files csv get', { nodeId, delimiter });
+    invariant(
+      this.sessions.get(evidence.id)?.generation === state.generation,
+      'ENGINE_SESSION_CLOSED',
+      'CSV分析所属会话已释放',
+    );
+    const data = checked(csvTableSchema, raw);
+    invariant(
+      data.sniffed === (delimiter === 'auto') && (data.sniffed || data.delimiter === delimiter),
+      'ENGINE_SCHEMA',
+      'CSV实际分隔符与请求不一致',
+    );
+    const notes = [
+      '固定引擎仅按UTF-8宽松解码；非法字节可能替换，未提供编码或引号错误详情。',
+      '最多读取前16MiB并返回前50000行；总行数仅限读取窗口，末行可能不完整。',
+      '表头保持普通数据行；分隔符自动嗅探是启发式，结果可手动重读核对。',
+      '固定解析器可能丢弃文件末尾无换行的空引号字段；空结果不能证明源文件无内容。',
+      '读取经原生文件视图；元数据身份不是内容哈希，未重建登记基线。',
+    ];
+    if (data.rows.some((r) => r.some((v) => v.includes('\uFFFD'))))
+      notes.push('结果含替换字符；原生未区分原文字符与解码替换。');
+    if (data.rows.some((r) => BigInt(r.length) !== BigInt(data.colCount)))
+      notes.push('存在列数不齐的记录，空字段与缺列分别保留。');
+    return {
+      source: this.source(evidence, state, nodeId),
+      node: structuredClone(node),
+      readBasis: 'native-file-prefix',
+      observedAt: new Date().toISOString(),
+      requestedDelimiter: delimiter,
+      data,
+      notes,
+    };
+  }
+  async realm(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    options: RealmReadOptions,
+  ): Promise<RealmReadResult> {
+    const state = await this.state(evidence);
+    this.readable(state);
+    await this.fileNode(evidence, state, nodeId);
+    const args: Record<string, unknown> = { nodeId };
+    if (options.kind === 'rows') {
+      invariant(options.tableNumber !== undefined, 'REALM_TABLE', '请选择 Realm 表');
+      Object.assign(args, {
+        tableNumber: BigInt(options.tableNumber),
+        offset: BigInt(options.offset ?? '0'),
+        limit: options.pageSize ?? 50,
+      });
+    }
+    const raw = await this.request(
+      evidence,
+      state,
+      options.kind === 'schema' ? 'files realm get' : 'files realm rows list',
+      args,
+    );
+    invariant(
+      this.sessions.get(evidence.id)?.generation === state.generation,
+      'ENGINE_SESSION_CLOSED',
+      'Realm 分析所属会话已释放',
+    );
+    const source = this.source(evidence, state, nodeId);
+    if (options.kind === 'schema')
+      return {
+        kind: 'schema',
+        readBasis: 'native-cached-bytes',
+        source,
+        data: checked(realmDigestSchema, raw),
+      };
+    const data = checked(realmRowsSchema, raw),
+      requestedOffset = options.offset ?? '0',
+      effective =
+        BigInt(requestedOffset) < BigInt(data.total) ? BigInt(requestedOffset) : BigInt(data.total);
+    invariant(
+      data.returned === data.rows.length &&
+        data.returned <= (options.pageSize ?? 50) &&
+        BigInt(data.offset) === effective &&
+        data.rows.every(
+          (row, i) =>
+            row.cells.length === data.columns.length && BigInt(row.index) === effective + BigInt(i),
+        ),
+      'ENGINE_SCHEMA',
+      'Realm 分页的行号、列数或返回条数不一致',
+    );
+    return { kind: 'rows', readBasis: 'native-cached-bytes', source, requestedOffset, data };
+  }
+  async sqlite(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    options: SqliteReadOptions,
+  ): Promise<SqliteReadResult> {
+    const state = await this.state(evidence);
+    this.readable(state);
+    const node = await this.fileNode(evidence, state, nodeId);
+    const args: Record<string, unknown> = {
+      nodeId,
+      parentId: node.parentId ?? undefined,
+      key: options.key,
+    };
+    if (options.kind === 'rows') {
+      invariant(!!options.table, 'SQLITE_TABLE', '请选择表');
+      Object.assign(args, {
+        table: options.table,
+        offset: BigInt(options.offset ?? '0'),
+        limit: options.pageSize ?? 50,
+        orderBy: options.orderBy,
+        descending: options.descending ?? false,
+      });
+    }
+    const raw = await this.request(
+      evidence,
+      state,
+      options.kind === 'schema'
+        ? 'files sqlite get'
+        : options.kind === 'recovery'
+          ? 'files sqlite deleted-records list'
+          : 'files sqlite rows list',
+      args,
+    );
+    invariant(
+      this.sessions.get(evidence.id)?.generation === state.generation,
+      'ENGINE_SESSION_CLOSED',
+      'SQLite 分析所属会话已释放',
+    );
+    const source = this.source(evidence, state, nodeId);
+    if (options.kind === 'recovery')
+      return {
+        kind: 'recovery',
+        readBasis: 'native-recovery-read',
+        source,
+        data: checked(sqliteRecoverySchema, raw),
+      };
+    if (options.kind === 'schema')
+      return {
+        kind: 'schema',
+        source,
+        readBasis: 'native-cached-import',
+        data: checked(sqliteDigestSchema, raw),
+      };
+    const data = checked(sqliteRowsSchema, raw);
+    invariant(
+      !options.orderBy || data.columns.some((c) => c.name === options.orderBy),
+      'SQLITE_SORT_COLUMN',
+      '排序列不属于所选表；原生结果未使用所请求的排序列',
+    );
+    invariant(
+      data.rows.length === data.returned &&
+        data.rows.every((row) => row.length === data.columns.length) &&
+        data.returned <= (options.pageSize ?? 50) &&
+        BigInt(data.offset) === BigInt(options.offset ?? '0'),
+      'ENGINE_SCHEMA',
+      'SQLite 分页返回的偏移或条数不一致',
+    );
+    return { kind: 'rows', source, readBasis: 'native-cached-import', data };
+  }
+  async preview(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    offset: string,
+    length: number,
+  ): Promise<Preview> {
+    const state = await this.state(evidence);
+    this.readable(state);
+    const node = state.nodes.get(nodeId);
+    invariant(node?.kind === 'file', 'NODE_CONTEXT', '请先在当前会话目录中选择普通文件');
+    invariant(BigInt(offset) <= 18446744073709551615n, 'OFFSET_RANGE', '偏移超过原生 u64 范围');
+    const raw = await this.request(evidence, state, 'files read', {
+      nodeId,
+      offset: BigInt(offset),
+      length,
+    });
+    const bytes = checked(
+      z
+        .object({
+          encoding: z.literal('hex'),
+          data: z
+            .string()
+            .regex(/^(?:[0-9a-fA-F]{2})*$/)
+            .max(length * 2),
+        })
+        .passthrough(),
+      raw,
+    );
+    const buffer = Buffer.from(bytes.data, 'hex');
+    const expected =
+      BigInt(node.size) > BigInt(offset)
+        ? Number(
+            BigInt(node.size) - BigInt(offset) < BigInt(length)
+              ? BigInt(node.size) - BigInt(offset)
+              : BigInt(length),
+          )
+        : 0;
+    invariant(
+      buffer.length === expected,
+      'SHORT_READ',
+      '原生文件范围读取不完整；请重新枚举以核查源变化',
+    );
+    return {
+      path: nodeId,
+      size: node.size,
+      offset,
+      bytesRead: buffer.length,
+      hex: bytes.data.toLowerCase(),
+      text: buffer.toString('utf8'),
+      binary: buffer.includes(0),
+      truncated: BigInt(offset) + BigInt(buffer.length) < BigInt(node.size),
+      native: this.source(evidence, state, nodeId),
+      raw,
+    };
+  }
+  async sessionToken(evidenceId: string): Promise<string> {
+    const entry = this.sessions.get(evidenceId);
+    invariant(entry, 'ENGINE_SESSION_CLOSED', '批次所属会话已关闭');
+    const state = await entry.ready;
+    invariant(
+      this.sessions.get(evidenceId) === entry,
+      'ENGINE_SESSION_CLOSED',
+      '批次所属会话已替换',
+    );
+    return JSON.stringify([
+      entry.generation,
+      state.imageId,
+      state.selectedVolume,
+      state.unlocked?.id,
+    ]);
+  }
+  async release(evidenceId: string): Promise<void> {
+    await this.releaseGeneration(evidenceId);
+  }
+  hash(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    signal: AbortSignal,
+    progress: FileProgress,
+  ): Promise<NativeFileResult> {
+    return this.fileJob(evidence, nodeId, undefined, signal, progress);
+  }
+  async export(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    destination: string,
+    sources: EvidenceRecord[],
+    signal: AbortSignal,
+    progress: FileProgress,
+  ): Promise<NativeFileResult> {
+    const target = await checkedOutputPath(destination, sources);
+    const parent = dirname(target);
+    const metadata = await lstat(parent, { bigint: true });
+    invariant(metadata.isDirectory(), 'EXPORT_TARGET_CHANGED', '导出父目录已变化');
+    return this.fileJob(evidence, nodeId, target, signal, progress, {
+      path: parent,
+      device: metadata.dev.toString(),
+      fileId: metadata.ino.toString(),
+    });
+  }
+  async search(
+    evidence: EvidenceRecord,
+    run: SearchRun,
+    signal: AbortSignal,
+    progress: FileProgress,
+    publish: (run: SearchRun) => void = () => {},
+  ): Promise<SearchRun> {
+    const state = await this.state(evidence);
+    invariant(
+      this.sessions.get(evidence.id)?.generation === state.generation,
+      'ENGINE_SESSION_CLOSED',
+      '会话正在释放',
+    );
+    invariant(!this.jobs.has(evidence.id), 'FILE_TASK_BUSY', '此检材已有长任务');
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    const done = (async () => {
+      if (hasBitlocker(state)) {
+        invariant(
+          state.selectedVolume && (!run.volumeKey || run.volumeKey === state.selectedVolume),
+          'PARTITION_REQUIRED',
+          '请先选择搜索分区',
+        );
+        const selected = partitions(state).find((p) => `part:${p.id}` === state.selectedVolume)!;
+        if (selected.kind.toLowerCase() === 'bitlocker') {
+          await bitlockerStatus(state);
+          invariant(
+            state.bde?.get(selected.id)?.locked === false,
+            'BITLOCKER_VIEW_REQUIRED',
+            '请先解锁当前分区',
+          );
+        }
+        run = { ...run, volumeKey: state.selectedVolume };
+      }
+      run = { ...run, view: partitionView(state, evidence.id) ?? sourceView(state) };
+      publish(run);
+      invariant(
+        (await this.identity(evidence)) === state.identity,
+        'SOURCE_CHANGED',
+        '检材源已变化',
+      );
+      const result = await this.searchAdapter.run(
+        evidence,
+        run,
+        state,
+        controller.signal,
+        progress,
+        async () => {
+          state.refreshing = true;
+          await state.session.request('images close', { imageId: state.imageId });
+          state.nodes.clear();
+          state.nodePaths.clear();
+          const opened = checked(
+            z.object({ id: z.string() }).passthrough(),
+            await state.session.request('searches sources open', {
+              path: evidence.sourcePath,
+              expectedIdentity: {
+                path: evidence.sourceFingerprint!.path,
+                device: evidence.sourceFingerprint!.device,
+                fileId: evidence.sourceFingerprint!.fileId,
+              },
+            }),
+          );
+          const expected = evidence.sourceFingerprint!;
+          const actual = checked(openedIdentitySchema, opened.sourceIdentity);
+          invariant(
+            sourcePathKey(actual.path) === sourcePathKey(expected.path) &&
+              actual.device === expected.device &&
+              actual.fileId === expected.fileId,
+            'SOURCE_CHANGED',
+            '搜索重新打开的目录与登记身份不符',
+          );
+          state.imageId = opened.id;
+          state.rootImageId = opened.id;
+          state.rootOpened = opened;
+          state.opened = opened;
+          state.refreshing = false;
+        },
+        publish,
+      );
+      invariant(
+        (await this.identity(evidence)) === state.identity,
+        'SOURCE_CHANGED',
+        '搜索期间源检材变化',
+      );
+      return result;
+    })();
+    const job = { generation: state.generation, controller, done };
+    this.jobs.set(evidence.id, job);
+    let failed = false;
+    try {
+      return await done;
+    } catch (error) {
+      failed =
+        state.refreshing ||
+        !(error instanceof AppError) ||
+        error.code.startsWith('ENGINE_') ||
+        error.code === 'SOURCE_CHANGED';
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', abort);
+      if (this.jobs.get(evidence.id) === job) this.jobs.delete(evidence.id);
+      if (failed) await this.releaseGeneration(evidence.id, state.generation);
+    }
+  }
+  async searchPage(
+    evidence: EvidenceRecord,
+    run: SearchRun,
+    cursor: string | null,
+    size: number,
+  ): Promise<SearchPage> {
+    if (run.mode === 'content') {
+      const entry = this.sessions.get(evidence.id);
+      const job = this.jobs.get(evidence.id);
+      invariant(
+        !job || job.generation === entry?.generation,
+        'ENGINE_SESSION_CLOSED',
+        '会话正在收束搜索，请稍后查看历史',
+      );
+      const live = entry ? await entry.ready : undefined;
+      return this.searchAdapter.page(
+        evidence,
+        run,
+        cursor,
+        size,
+        live?.caseReady ? live : undefined,
+      );
+    }
+    const state = await this.state(evidence);
+    this.requireView(state, run);
+    invariant((await this.identity(evidence)) === state.identity, 'SOURCE_CHANGED', '检材源已变化');
+    return this.searchAdapter.page(evidence, run, cursor, size, state);
+  }
+  async locateSearch(
+    evidence: EvidenceRecord,
+    run: SearchRun,
+    id: string,
+  ): Promise<SearchLocation> {
+    const state = await this.state(evidence);
+    this.readable(state);
+    this.requireView(state, run);
+    invariant(
+      !this.jobs.has(evidence.id) || this.jobs.get(evidence.id)?.generation === state.generation,
+      'ENGINE_SESSION_CLOSED',
+      '旧搜索正在收束，请稍后定位',
+    );
+    const hit = await this.searchAdapter.find(evidence, run, id, state);
+    const info = await this.request(evidence, state, 'files get', { nodeId: hit.nodeId });
+    const raw = { node: checked(nodeSchema, info) };
+    const location = checked(z.object({ path: z.string() }).passthrough(), info);
+    invariant(
+      raw.node.kind === 'file' && raw.node.id === hit.nodeId && raw.node.size === hit.size,
+      'HIT_CHANGED',
+      '命中文件元数据已变化，请重新搜索',
+    );
+    state.nodes.set(raw.node.id, raw.node);
+    state.nodePaths.set(raw.node.id, location.path);
+    const start = BigInt(hit.offset) > 64n ? BigInt(hit.offset) - 64n : 0n;
+    const preview = await this.preview(
+      evidence,
+      hit.nodeId,
+      start.toString(),
+      Math.min(65536, Math.max(512, Number(BigInt(hit.length)) + 128)),
+    );
+    if (run.mode === 'content') {
+      const expected = Buffer.from(run.query, run.encoding === 'UTF-16LE' ? 'utf16le' : 'utf8');
+      const actual = Buffer.from(preview.hex, 'hex').subarray(
+        Number(BigInt(hit.offset) - start),
+        Number(BigInt(hit.offset) - start) + expected.length,
+      );
+      invariant(
+        hit.length === String(expected.length) && actual.equals(expected),
+        'HIT_CHANGED',
+        '当前字节与历史命中不符，请重新搜索',
+      );
+    }
+    const context = await this.context(evidence, hit.nodeId);
+    return {
+      node: context.node,
+      displayPath: location.path,
+      preview,
+      matchOffset: hit.offset,
+      matchLength: hit.length,
+      ...(run.mode === 'content' ? { encoding: run.encoding } : {}),
+    };
+  }
+  async hashLogical(
+    evidence: EvidenceRecord,
+    signal: AbortSignal,
+    progress: FileProgress,
+  ): ReturnType<NativeEvidencePort['hashLogical']> {
+    invariant(
+      evidence.sourceFingerprint?.kind === 'file',
+      'HASH_SCOPE',
+      '逻辑磁盘哈希仅用于 RAW／VHDX 普通文件',
+    );
+    const state = await this.state(evidence);
+    const root = checked(
+      z.object({ sourceFormat: z.string(), sizeBytes: u64 }).passthrough(),
+      state.rootOpened,
+    );
+    invariant(
+      ['raw', 'vhdx'].includes(root.sourceFormat.toLowerCase()),
+      'HASH_SCOPE',
+      '本轮逻辑磁盘哈希仅接入 RAW／无父链 VHDX',
+    );
+    invariant(
+      root.sourceFormat.toLowerCase() !== 'raw' ||
+        root.sizeBytes === evidence.sourceFingerprint.size,
+      'HASH_SCOPE',
+      '本轮逻辑磁盘哈希不接入分段 RAW 集',
+    );
+    invariant(
+      this.sessions.get(evidence.id)?.generation === state.generation,
+      'ENGINE_SESSION_CLOSED',
+      '会话正在释放',
+    );
+    invariant(!this.jobs.has(evidence.id), 'FILE_TASK_BUSY', '此检材已有原生文件或磁盘任务');
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    const job = {
+      generation: state.generation,
+      controller,
+      done: this.runLogicalHash(evidence, state, root.sizeBytes, controller.signal, progress),
+    };
+    this.jobs.set(evidence.id, job);
+    let failed = false;
+    try {
+      return await job.done;
+    } catch (error) {
+      failed =
+        !(error instanceof AppError) ||
+        error.code === 'SOURCE_CHANGED' ||
+        error.code.startsWith('ENGINE_') ||
+        error.code === 'INCOMPLETE_RESULT';
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', abort);
+      if (this.jobs.get(evidence.id) === job) this.jobs.delete(evidence.id);
+      if (failed) await this.releaseGeneration(evidence.id, state.generation);
+    }
+  }
+  private async runLogicalHash(
+    evidence: EvidenceRecord,
+    state: SessionState,
+    total: string,
+    signal: AbortSignal,
+    progress: FileProgress,
+  ) {
+    invariant((await this.identity(evidence)) === state.identity, 'SOURCE_CHANGED', '检材源已变化');
+    invariant(!signal.aborted, 'TASK_CANCELLED', '逻辑磁盘哈希已取消');
+    const taskId = randomUUID();
+    const created = checked(
+      z.object({ taskId: z.string(), logicalBytes: u64 }),
+      await state.session.request('images hash-jobs create', {
+        imageId: state.rootImageId,
+        taskId,
+      }),
+    );
+    invariant(
+      created.taskId === taskId && created.logicalBytes === total,
+      'INCOMPLETE_RESULT',
+      '原生逻辑磁盘大小与原始会话不符',
+    );
+    const schema = z
+      .object({
+        status: z.string(),
+        error: z.string().nullable().optional(),
+        progress: z.object({ done: u64, total: u64.nullable() }).nullable().optional(),
+        view: z
+          .object({
+            imageHashResult: z.unknown().optional(),
+            imageHashError: z
+              .object({ code: z.string(), message: z.string() })
+              .passthrough()
+              .optional(),
+            imageHashFaults: z.unknown().optional(),
+          })
+          .passthrough(),
+      })
+      .passthrough();
+    let sent = false;
+    for (;;) {
+      if (signal.aborted && !sent) {
+        await state.session.request('tasks cancel', { taskId });
+        sent = true;
+      }
+      const snapshot = checked(schema, await state.session.request('tasks get', { taskId }));
+      if (snapshot.progress)
+        progress(snapshot.progress.done, snapshot.progress.total ?? total, '读取整个原始逻辑磁盘');
+      const engine = {
+        command: 'images hash-jobs create',
+        readFaultPolicy: 'strict',
+        hashView: 'original-logical-disk',
+        descriptor: state.descriptor,
+        opened: state.rootOpened,
+        imageId: state.rootImageId,
+        taskId,
+        nativeError: snapshot.view.imageHashError,
+      };
+      if (snapshot.status === 'success') {
+        const result = checked(
+          z.object({
+            sha256: z.string().regex(/^[a-f0-9]{64}$/),
+            bytes: u64,
+            readFaults: z.object({
+              read_faults_detected: z.boolean(),
+              synthetic_bytes: u64,
+              bad_regions: z.array(z.object({ offset: u64, len: u64 })),
+            }),
+          }),
+          snapshot.view.imageHashResult,
+        );
+        invariant(
+          result.bytes === total &&
+            !result.readFaults.read_faults_detected &&
+            result.readFaults.synthetic_bytes === '0' &&
+            result.readFaults.bad_regions.length === 0,
+          'INCOMPLETE_RESULT',
+          '逻辑磁盘哈希未覆盖完整无故障字节流',
+        );
+        invariant(
+          (await this.identity(evidence)) === state.identity,
+          'SOURCE_CHANGED',
+          '计算期间源检材发生变化',
+        );
+        return { ...result, total, engine };
+      }
+      if (['cancel', 'failed', 'offline'].includes(snapshot.status)) {
+        // Source identity remains authoritative even when the native task reports a generic I/O failure.
+        invariant(
+          (await this.identity(evidence)) === state.identity,
+          'SOURCE_CHANGED',
+          '计算期间源检材发生变化',
+        );
+        const native = snapshot.view.imageHashError;
+        const code =
+          snapshot.status === 'cancel' || native?.code === 'cancelled'
+            ? 'TASK_CANCELLED'
+            : native?.code === 'sourceChanged'
+              ? 'SOURCE_CHANGED'
+              : native?.code === 'corruptData'
+                ? 'INCOMPLETE_RESULT'
+                : snapshot.status === 'offline'
+                  ? 'ENGINE_TASK_FAILED'
+                  : 'NATIVE_HASH_FAILED';
+        throw new EvidenceHashError(
+          code,
+          native?.message ?? snapshot.error ?? '原生逻辑磁盘哈希失败',
+          snapshot.view.imageHashFaults,
+          engine,
+        );
+      }
+      invariant(
+        ['queued', 'running'].includes(snapshot.status),
+        'ENGINE_SCHEMA',
+        '未知逻辑磁盘任务状态',
+      );
+      await new Promise<void>((resolve) => setTimeout(resolve, 200));
+    }
+  }
+  private async fileJob(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    destination: string | undefined,
+    signal: AbortSignal,
+    progress: FileProgress,
+    expectedParent?: OutputParent,
+  ): Promise<NativeFileResult> {
+    const state = await this.state(evidence);
+    const node = await this.fileNode(evidence, state, nodeId);
+    invariant(
+      this.sessions.get(evidence.id)?.generation === state.generation,
+      'ENGINE_SESSION_CLOSED',
+      '会话正在释放',
+    );
+    invariant(
+      !this.jobs.has(evidence.id),
+      'FILE_TASK_BUSY',
+      '此检材已有文件任务，请完成或取消后再操作',
+    );
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    const job = {
+      generation: state.generation,
+      controller,
+      done: this.runFileJob(
+        evidence,
+        state,
+        nodeId,
+        node,
+        destination,
+        controller.signal,
+        progress,
+        expectedParent,
+      ),
+    };
+    this.jobs.set(evidence.id, job);
+    let failed = false;
+    try {
+      return await job.done;
+    } catch (error) {
+      failed =
+        !(error instanceof AppError) ||
+        error.code.startsWith('ENGINE_') ||
+        error.code === 'SOURCE_CHANGED' ||
+        error.code === 'INCOMPLETE_RESULT';
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', abort);
+      if (this.jobs.get(evidence.id) === job) this.jobs.delete(evidence.id);
+      if (failed) await this.releaseGeneration(evidence.id, state.generation);
+    }
+  }
+  private async runFileJob(
+    evidence: EvidenceRecord,
+    state: SessionState,
+    nodeId: string,
+    node: z.infer<typeof nodeSchema>,
+    destination: string | undefined,
+    signal: AbortSignal,
+    progress: FileProgress,
+    expectedParent?: OutputParent,
+  ): Promise<NativeFileResult> {
+    invariant((await this.identity(evidence)) === state.identity, 'SOURCE_CHANGED', '检材源已变化');
+    if (signal.aborted) throw new AppError('TASK_CANCELLED', '任务已取消');
+    const taskId = randomUUID();
+    await state.session.request('files jobs create', {
+      taskId,
+      imageId: state.imageId,
+      nodeId,
+      expectedSize: node.size,
+      mode: destination ? 'export' : 'hash',
+      ...(destination ? { destination, expectedParent } : {}),
+    });
+    let cancellationSent = false;
+    const snapshotSchema = z
+      .object({
+        status: z.string(),
+        error: z.string().nullable().optional(),
+        progress: z.object({ done: u64, total: u64.nullable() }).nullable().optional(),
+        view: z
+          .object({ fileStage: z.string().optional(), fileResult: z.unknown().optional() })
+          .passthrough(),
+      })
+      .passthrough();
+    for (;;) {
+      if (signal.aborted && !cancellationSent) {
+        await state.session.request('tasks cancel', { taskId });
+        cancellationSent = true;
+      }
+      const snapshot = checked(
+        snapshotSchema,
+        await state.session.request('tasks get', { taskId }),
+      );
+      if (snapshot.progress)
+        progress(
+          snapshot.progress.done,
+          snapshot.progress.total ?? node.size,
+          snapshot.view.fileStage,
+        );
+      if (snapshot.status === 'success') {
+        const result = checked(
+          z.object({
+            sha256: z.string().regex(/^[0-9a-f]{64}$/),
+            bytes: u64,
+            outputVerified: z.boolean(),
+            destination: z.string().optional(),
+            readFaults: z.unknown(),
+          }),
+          snapshot.view.fileResult,
+        );
+        invariant(
+          result.bytes === node.size &&
+            (!destination || (result.outputVerified && result.destination === destination)),
+          'INCOMPLETE_RESULT',
+          '文件任务结果不完整',
+        );
+        try {
+          invariant(
+            (await this.identity(evidence)) === state.identity,
+            'SOURCE_CHANGED',
+            '任务期间源检材发生变化',
+          );
+        } catch (error) {
+          if (result.destination)
+            throw new AppError(
+              'SOURCE_CHANGED',
+              `目标文件已生成：${result.destination}；源检材发生变化，未记录完整成功`,
+            );
+          throw error;
+        }
+        return {
+          ...result,
+          displayPath: this.displayPath(state, nodeId),
+          source: this.source(evidence, state, nodeId),
+          node: {
+            name: node.name,
+            path: nodeId,
+            kind: 'file',
+            size: node.size,
+            ...modifiedTime(node),
+            deleted: node.deleted,
+            readable: true,
+            native: this.source(evidence, state, nodeId),
+            raw: node,
+          },
+          engine: { descriptor: state.descriptor, opened: state.opened },
+        };
+      }
+      if (snapshot.status === 'cancel') throw new AppError('TASK_CANCELLED', '任务已取消');
+      if (snapshot.status === 'failed' || snapshot.status === 'offline')
+        throw new AppError('FILE_TASK_FAILED', snapshot.error ?? '原生任务失败或中断');
+      invariant(
+        snapshot.status === 'queued' || snapshot.status === 'running',
+        'ENGINE_SCHEMA',
+        '未知文件任务状态',
+      );
+      await new Promise<void>((resolve) => setTimeout(resolve, 200));
+    }
+  }
+  private async releaseGeneration(evidenceId: string, generation?: number): Promise<void> {
+    const entry = this.sessions.get(evidenceId);
+    if (!entry || (generation !== undefined && entry.generation !== generation)) return;
+    this.sessions.delete(evidenceId);
+    const retiring = (async () => {
+      const job = this.jobs.get(evidenceId);
+      if (job?.generation === entry.generation) {
+        job.controller.abort();
+        await job.done.catch(() => undefined);
+      }
+      await entry.ready.then(
+        (state) => state.session.close(),
+        () => undefined,
+      );
+    })();
+    this.retiring.set(evidenceId, retiring);
+    try {
+      await retiring;
+    } finally {
+      if (this.retiring.get(evidenceId) === retiring) this.retiring.delete(evidenceId);
+    }
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    await this.searchAdapter.close();
+    await Promise.all([...this.sessions.keys()].map((id) => this.release(id)));
+    await Promise.allSettled([...this.retiring.values()]);
+  }
+}

@@ -1,0 +1,43 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -19,12 +19,13 @@
+ fn headless(args: &[String]) -> Option<i32> {
+     let pos = args.iter().position(|a| a == "--json")?;
+     let out = args.get(pos + 1).cloned().unwrap_or_else(|| "lovelywininspect.json".into());
++    let export_root = match export_root_arg(args) { Ok(root) => root, Err(e) => { eprintln!("{e}"); return Some(1); } };
+     let days = days_arg(args).unwrap_or(30);
+     let report = fallback::collect_all(days, |stage, summary, ms| println!("[{}] {} ({} ms)", stage.label(), summary, ms));
+     let mut export_failed = false;
+     if args.iter().any(|a| a == "--export") {
+         let opts = report::ExportOptions { evtx: args.iter().any(|a| a == "--evtx"), ..Default::default() };
+-        match report::export(&report, opts, None) {
++        match report::export(&report, opts, export_root.as_deref()) {
+             Ok(r) => println!("证据已导出到 {}（{} 个文件）", r.dir.display(), r.files.len()),
+             Err(e) => { export_failed = true; eprintln!("导出失败: {e}"); },
+         }
+@@ -261,3 +262,25 @@
+         assert_eq!(headless(&["program".into(), "--help".into()]), None);
+     }
+ }
++
++fn export_root_arg(args: &[String]) -> Result<Option<std::path::PathBuf>, String> {
++    let Some(index) = args.iter().position(|a| a == "--export-root") else { return Ok(None); };
++    if !args.iter().any(|a| a == "--export") { return Err("--export-root requires --export".into()); }
++    let path = args.get(index+1).filter(|p| !p.starts_with("--")).ok_or("--export-root requires a directory")?;
++    let path = std::path::PathBuf::from(path);
++    if !path.is_absolute() { return Err("--export-root requires an absolute directory".into()); }
++    Ok(Some(path))
++}
++#[cfg(test)]
++mod export_root_tests {
++ use super::*;
++ #[test] fn explicit_root_is_checked_before_collection() {
++  let args = |s: &[&str]| s.iter().map(|v|v.to_string()).collect::<Vec<_>>();
++  assert!(export_root_arg(&args(&["--export-root"])).is_err());
++  assert!(export_root_arg(&args(&["--export","--export-root","--json"])).is_err());
++  assert!(export_root_arg(&args(&["--export","--export-root","relative"])).is_err());
++  let root=std::env::temp_dir();
++  assert_eq!(export_root_arg(&["--export".into(),"--export-root".into(),root.to_string_lossy().into()]).unwrap(),Some(root));
++  assert_eq!(export_root_arg(&[]).unwrap(),None);
++ }
++}

@@ -1,0 +1,565 @@
+import { DatabaseSync } from 'node:sqlite';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type {
+  EvidenceOperationRecord,
+  EvidenceHashRecord,
+  EvidenceOperationPage,
+  AcquisitionRecord,
+  BundleRecord,
+  AttachmentRecord,
+  AttachmentPage,
+  CollectionRunRecord,
+  CollectionJob,
+  CaseRecord,
+  CaseBookmark,
+  EvidenceRecord,
+  SourceFingerprint,
+  FileOperationRecord,
+  FileOperationPage,
+  SearchRun,
+} from '@contracts';
+import type { WorkspaceRepository } from '@domain/ports';
+import { EvidenceHashJournal } from './evidence-hash-journal';
+
+export class SqliteWorkspaceRepository implements WorkspaceRepository {
+  deliveryRows(caseId: string): import('@contracts').DeliveryRows {
+    this.database.exec('BEGIN');
+    try {
+      const records: import('@contracts').DeliveryRows['records'] = [];
+      const collect = (table: string, sql: string, rowJson = false) => {
+        for (const row of this.database.prepare(sql).all(caseId)) {
+          records.push({
+            table,
+            id: String(row.id),
+            text: rowJson ? JSON.stringify(row) : String(row.record),
+            encoding: rowJson ? 'sql-row-json-v1' : 'stored-utf8',
+            ...(row.raw === undefined ? {} : { raw: String(row.raw) }),
+          });
+        }
+      };
+      collect('cases', 'SELECT id,name,createdAt FROM cases WHERE id=?', true);
+      collect(
+        'evidence',
+        'SELECT id,caseId,name,sourcePath,kind,createdAt,sourceFingerprint FROM evidence WHERE caseId=? ORDER BY id',
+        true,
+      );
+      collect(
+        'file_operations',
+        'SELECT f.id,f.record FROM file_operations f JOIN evidence e ON e.id=f.evidenceId WHERE f.caseId=? AND e.caseId=f.caseId ORDER BY f.id',
+      );
+      collect(
+        'evidence_operations',
+        'SELECT o.id,o.record FROM evidence_operations o JOIN evidence e ON e.id=o.evidenceId WHERE e.caseId=? ORDER BY o.id',
+      );
+      collect(
+        'search_runs',
+        'SELECT s.id,s.record FROM search_runs s JOIN evidence e ON e.id=s.evidenceId WHERE e.caseId=? ORDER BY s.id',
+      );
+      collect('acquisitions', 'SELECT id,record,raw FROM acquisitions WHERE caseId=? ORDER BY id');
+      collect(
+        'collection_jobs',
+        'SELECT id,record FROM collection_jobs WHERE caseId=? ORDER BY id',
+      );
+      collect(
+        'acquisition_runs',
+        'SELECT r.id,r.record FROM acquisition_runs r JOIN acquisition_bundles b ON b.id=r.id WHERE r.caseId=? AND b.caseId=r.caseId ORDER BY r.id',
+      );
+      collect(
+        'acquisition_bundles',
+        'SELECT id,record FROM acquisition_bundles WHERE caseId=? ORDER BY id',
+      );
+      collect(
+        'acquisition_attachments',
+        "SELECT a.bundleId || ':' || a.rowIndex AS id,a.record FROM acquisition_attachments a JOIN acquisition_bundles b ON b.id=a.bundleId WHERE b.caseId=? ORDER BY a.bundleId,a.rowIndex",
+      );
+      const schemaVersion = Number(
+        this.database.prepare('PRAGMA user_version').get()!.user_version,
+      );
+      this.database.exec('COMMIT');
+      return { schemaVersion, records };
+    } catch (e) {
+      this.database.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  private readonly database: DatabaseSync;
+  private readonly hashJournalPath: string;
+  private hashJournal?: EvidenceHashJournal;
+  constructor(root: string) {
+    mkdirSync(root, { recursive: true });
+    this.hashJournalPath = join(root, 'pending-evidence-hashes.sqlite');
+    this.database = new DatabaseSync(join(root, 'workspace.sqlite'));
+    const version = this.database.prepare('PRAGMA user_version').get()?.user_version;
+    if (
+      version !== 0 &&
+      version !== 1 &&
+      version !== 2 &&
+      version !== 3 &&
+      version !== 4 &&
+      version !== 5 &&
+      version !== 6 &&
+      version !== 7 &&
+      version !== 8 &&
+      version !== 9
+    ) {
+      this.database.close();
+      throw new Error('此工作区数据库版本不受当前应用支持，拒绝降级写入');
+    }
+    try {
+      if (
+        version === 1 ||
+        version === 2 ||
+        version === 3 ||
+        version === 4 ||
+        version === 5 ||
+        version === 6 ||
+        version === 7 ||
+        version === 8
+      ) {
+        // VACUUM INTO includes committed WAL contents in a standalone snapshot.
+        this.database
+          .prepare('VACUUM INTO ?')
+          .run(join(root, `workspace.v${version}-backup-${randomUUID()}.sqlite`));
+        this.database.exec('BEGIN IMMEDIATE');
+        if (version === 1)
+          this.database.exec('ALTER TABLE evidence ADD COLUMN sourceFingerprint TEXT');
+        if (version < 3)
+          this.database.exec(
+            'CREATE TABLE file_operations (id TEXT PRIMARY KEY, caseId TEXT NOT NULL REFERENCES cases(id), evidenceId TEXT NOT NULL REFERENCES evidence(id), finishedAt TEXT NOT NULL, record TEXT NOT NULL); CREATE INDEX file_operations_case_time ON file_operations(caseId, finishedAt DESC, id);',
+          );
+        if (version < 4)
+          this.database.exec(
+            'CREATE TABLE search_runs (id TEXT PRIMARY KEY, evidenceId TEXT NOT NULL REFERENCES evidence(id), record TEXT NOT NULL); CREATE INDEX search_runs_evidence ON search_runs(evidenceId); ',
+          );
+        if (version < 5)
+          this.database.exec(
+            'CREATE TABLE evidence_operations (id TEXT PRIMARY KEY, evidenceId TEXT NOT NULL REFERENCES evidence(id), finishedAt TEXT NOT NULL, record TEXT NOT NULL); CREATE INDEX evidence_operations_time ON evidence_operations(evidenceId, finishedAt DESC, id); ',
+          );
+        if (version < 7)
+          this.database.exec(
+            (version < 6 ? this.bundleTables().replaceAll('IF NOT EXISTS ', '') : '') +
+              this.collectionTables().replaceAll('IF NOT EXISTS ', ''),
+          );
+        if (version < 8)
+          this.database.exec(
+            'ALTER TABLE cases ADD COLUMN archivedAt TEXT; ALTER TABLE evidence ADD COLUMN detachedAt TEXT;',
+          );
+        this.database.exec(this.bookmarkTable() + 'PRAGMA user_version=9; COMMIT;');
+      }
+      this.database.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;
+      CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, name TEXT NOT NULL, createdAt TEXT NOT NULL, archivedAt TEXT);
+      CREATE TABLE IF NOT EXISTS evidence (id TEXT PRIMARY KEY, caseId TEXT NOT NULL REFERENCES cases(id), name TEXT NOT NULL, sourcePath TEXT NOT NULL, kind TEXT NOT NULL, createdAt TEXT NOT NULL, sourceFingerprint TEXT, detachedAt TEXT, UNIQUE(caseId, sourcePath));
+      CREATE TABLE IF NOT EXISTS acquisitions (id TEXT PRIMARY KEY, caseId TEXT NOT NULL REFERENCES cases(id), record TEXT NOT NULL, raw TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS file_operations (id TEXT PRIMARY KEY, caseId TEXT NOT NULL REFERENCES cases(id), evidenceId TEXT NOT NULL REFERENCES evidence(id), finishedAt TEXT NOT NULL, record TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS file_operations_case_time ON file_operations(caseId, finishedAt DESC, id);
+      CREATE TABLE IF NOT EXISTS search_runs (id TEXT PRIMARY KEY, evidenceId TEXT NOT NULL REFERENCES evidence(id), record TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS search_runs_evidence ON search_runs(evidenceId);
+      CREATE TABLE IF NOT EXISTS evidence_operations (id TEXT PRIMARY KEY, evidenceId TEXT NOT NULL REFERENCES evidence(id), finishedAt TEXT NOT NULL, record TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS evidence_operations_time ON evidence_operations(evidenceId, finishedAt DESC, id);
+      ${this.bookmarkTable()}
+      PRAGMA user_version=9;`);
+      this.database.exec(this.bundleTables());
+      this.database.exec(this.collectionTables());
+      for (const row of this.database.prepare('SELECT record FROM collection_jobs').all()) {
+        const job = JSON.parse(String(row.record)) as CollectionJob;
+        if (['running', 'importing'].includes(job.state))
+          this.saveCollectionJob({
+            ...job,
+            state: 'interrupted',
+            finishedAt: new Date().toISOString(),
+            issues: [...job.issues, '应用重启，采集已中断；未自动导入或续跑'],
+          });
+      }
+      for (const row of this.database.prepare('SELECT record FROM acquisition_bundles').all()) {
+        const record = JSON.parse(String(row.record)) as BundleRecord;
+        if (record.state === 'running')
+          this.saveBundle({
+            ...record,
+            state: 'interrupted',
+            finishedAt: new Date().toISOString(),
+            issues: [...record.issues, '应用重启，导入已中断；不自动续跑'],
+          });
+      }
+      // Running tasks are process-local; a previous process cannot still own these rows.
+      for (const row of this.database.prepare('SELECT record FROM search_runs').all()) {
+        const run = JSON.parse(String(row.record)) as SearchRun;
+        if (run.state === 'running')
+          this.saveSearch({
+            ...run,
+            state: 'failed',
+            error: '应用重启，搜索已中断；结果可能不完整',
+            finishedAt: new Date().toISOString(),
+          });
+      }
+      if (existsSync(this.hashJournalPath)) {
+        this.hashJournal = new EvidenceHashJournal(this.hashJournalPath);
+        this.hashJournal.reconcile((record) => {
+          const owner = this.database
+            .prepare('SELECT 1 FROM evidence WHERE id=? AND caseId=?')
+            .get(record.evidenceId, record.caseId);
+          if (!owner) throw new Error('中断的整检材哈希与登记检材归属不符');
+          this.database
+            .prepare('INSERT INTO evidence_operations VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING')
+            .run(record.id, record.evidenceId, record.finishedAt, JSON.stringify(record));
+        });
+      }
+    } catch (error) {
+      this.hashJournal?.close();
+      if (this.database.isTransaction) this.database.exec('ROLLBACK');
+      this.database.close();
+      throw error;
+    }
+  }
+  private collectionTables() {
+    return `CREATE TABLE IF NOT EXISTS collection_jobs(id TEXT PRIMARY KEY,caseId TEXT NOT NULL REFERENCES cases(id),bundleId TEXT,record TEXT NOT NULL);CREATE INDEX IF NOT EXISTS collection_jobs_case ON collection_jobs(caseId);`;
+  }
+  saveCollectionJob(job: CollectionJob) {
+    this.database
+      .prepare(
+        'INSERT INTO collection_jobs VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET bundleId=excluded.bundleId,record=excluded.record',
+      )
+      .run(job.id, job.caseId, job.bundleId ?? null, JSON.stringify(job));
+  }
+  getCollectionJob(caseId: string, id: string): CollectionJob | undefined {
+    const row = this.database
+      .prepare('SELECT record FROM collection_jobs WHERE caseId=? AND id=?')
+      .get(caseId, id);
+    return row ? JSON.parse(String(row.record)) : undefined;
+  }
+  listCollectionJobs(caseId: string, page: number, pageSize: number) {
+    return {
+      items: this.database
+        .prepare(
+          'SELECT record FROM collection_jobs WHERE caseId=? ORDER BY rowid DESC LIMIT ? OFFSET ?',
+        )
+        .all(caseId, pageSize, page * pageSize)
+        .map((r) => JSON.parse(String(r.record)) as CollectionJob),
+      total: Number(
+        this.database
+          .prepare('SELECT count(*) as n FROM collection_jobs WHERE caseId=?')
+          .get(caseId)!.n,
+      ),
+    };
+  }
+  private bundleTables() {
+    return `
+ CREATE TABLE IF NOT EXISTS acquisition_bundles(id TEXT PRIMARY KEY,caseId TEXT NOT NULL REFERENCES cases(id),reportId TEXT REFERENCES acquisitions(id),record TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS acquisition_bundles_report ON acquisition_bundles(caseId,reportId);
+ CREATE TABLE IF NOT EXISTS acquisition_attachments(bundleId TEXT NOT NULL REFERENCES acquisition_bundles(id),rowIndex INTEGER NOT NULL,status TEXT NOT NULL,record TEXT NOT NULL,PRIMARY KEY(bundleId,rowIndex));
+ CREATE TABLE IF NOT EXISTS acquisition_runs(id TEXT PRIMARY KEY REFERENCES acquisition_bundles(id),caseId TEXT NOT NULL REFERENCES cases(id),record TEXT NOT NULL);`;
+  }
+  saveBundle(record: BundleRecord) {
+    this.database
+      .prepare(
+        'INSERT INTO acquisition_bundles VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET reportId=excluded.reportId,record=excluded.record',
+      )
+      .run(record.id, record.caseId, record.reportId ?? null, JSON.stringify(record));
+  }
+  getBundle(caseId: string, id: string): BundleRecord | undefined {
+    const row = this.database
+      .prepare('SELECT record FROM acquisition_bundles WHERE id=? AND caseId=?')
+      .get(id, caseId);
+    return row ? JSON.parse(String(row.record)) : undefined;
+  }
+  listBundles(caseId: string, reportId?: string): BundleRecord[] {
+    return this.database
+      .prepare(
+        'SELECT record FROM acquisition_bundles WHERE caseId=?' +
+          (reportId ? ' AND reportId=?' : '') +
+          ' ORDER BY rowid DESC',
+      )
+      .all(...(reportId ? [caseId, reportId] : [caseId]))
+      .map((r) => JSON.parse(String(r.record)));
+  }
+  saveAttachment(record: AttachmentRecord) {
+    this.database
+      .prepare(
+        'INSERT INTO acquisition_attachments VALUES(?,?,?,?) ON CONFLICT(bundleId,rowIndex) DO UPDATE SET status=excluded.status,record=excluded.record',
+      )
+      .run(record.bundleId, record.index, record.status, JSON.stringify(record));
+  }
+  listAttachments(
+    caseId: string,
+    bundleId: string,
+    page: number,
+    pageSize: number,
+    status: string,
+  ): AttachmentPage {
+    const where =
+      ' FROM acquisition_attachments a JOIN acquisition_bundles b ON b.id=a.bundleId WHERE b.caseId=? AND a.bundleId=?' +
+      (status ? ' AND a.status=?' : '');
+    const args = status ? [caseId, bundleId, status] : [caseId, bundleId];
+    const total = Number(this.database.prepare('SELECT count(*) as n' + where).get(...args)!.n);
+    const items = this.database
+      .prepare('SELECT a.record' + where + ' ORDER BY a.rowIndex LIMIT ? OFFSET ?')
+      .all(...args, pageSize, page * pageSize)
+      .map((r) => JSON.parse(String(r.record)));
+    return { items, total, page, pageSize };
+  }
+  saveCollectionRun(record: CollectionRunRecord) {
+    this.database
+      .prepare(
+        'INSERT INTO acquisition_runs VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record',
+      )
+      .run(record.id, record.caseId, JSON.stringify(record));
+  }
+  getCollectionRun(caseId: string, id: string): CollectionRunRecord | undefined {
+    const linked = this.database
+      .prepare('SELECT record FROM collection_jobs WHERE caseId=? AND bundleId=?')
+      .get(caseId, id);
+    if (linked) {
+      const job = JSON.parse(String(linked.record)) as CollectionJob;
+      return {
+        ...job,
+        origin: 'local',
+        stdoutPath: job.directory ? join(job.directory, 'stdout.log') : undefined,
+        stderrPath: job.directory ? join(job.directory, 'stderr.log') : undefined,
+      };
+    }
+
+    const row = this.database
+      .prepare('SELECT record FROM acquisition_runs WHERE id=? AND caseId=?')
+      .get(id, caseId);
+    return row ? JSON.parse(String(row.record)) : undefined;
+  }
+  listCases(): CaseRecord[] {
+    return this.database
+      .prepare('SELECT * FROM cases ORDER BY createdAt DESC, id')
+      .all()
+      .map((row) => this.caseRow(row));
+  }
+  private caseRow({ archivedAt, ...row }: Record<string, unknown>): CaseRecord {
+    return { ...row, ...(archivedAt ? { archivedAt } : {}) } as CaseRecord;
+  }
+  saveSearch(record: SearchRun): void {
+    this.database
+      .prepare(
+        'INSERT INTO search_runs VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record',
+      )
+      .run(record.id, record.evidenceId, JSON.stringify(record));
+  }
+  getSearch(id: string): SearchRun | undefined {
+    const row = this.database.prepare('SELECT record FROM search_runs WHERE id=?').get(id);
+    return row ? JSON.parse(String(row.record)) : undefined;
+  }
+  listSearches(evidenceId: string): SearchRun[] {
+    return this.database
+      .prepare('SELECT record FROM search_runs WHERE evidenceId=? ORDER BY rowid DESC')
+      .all(evidenceId)
+      .map((row) => JSON.parse(String(row.record)) as SearchRun);
+  }
+  private bookmarkTable() {
+    return `CREATE TABLE IF NOT EXISTS case_bookmarks (
+      id TEXT PRIMARY KEY, caseId TEXT NOT NULL REFERENCES cases(id),
+      evidenceId TEXT NOT NULL REFERENCES evidence(id), nodeId TEXT NOT NULL,
+      createdAt TEXT NOT NULL, record TEXT NOT NULL, UNIQUE(caseId, evidenceId, nodeId)
+    ); CREATE INDEX IF NOT EXISTS case_bookmarks_time ON case_bookmarks(caseId, createdAt DESC, id);`;
+  }
+  private bookmarkRows(caseId: string, id?: string): CaseBookmark[] {
+    return this.database
+      .prepare(
+        `SELECT b.record, e.name, e.detachedAt FROM case_bookmarks b
+       JOIN evidence e ON e.id=b.evidenceId AND e.caseId=b.caseId
+       WHERE b.caseId=? ${id === undefined ? '' : 'AND b.id=?'} ORDER BY b.createdAt DESC, b.id`,
+      )
+      .all(...(id === undefined ? [caseId] : [caseId, id]))
+      .map((row) => ({
+        ...(JSON.parse(String(row.record)) as CaseBookmark),
+        evidenceName: String(row.name),
+        detached: row.detachedAt != null,
+      }));
+  }
+  listBookmarks(caseId: string): CaseBookmark[] {
+    return this.bookmarkRows(caseId);
+  }
+  getBookmark(caseId: string, id: string): CaseBookmark | undefined {
+    return this.bookmarkRows(caseId, id)[0];
+  }
+  insertBookmark(record: CaseBookmark): CaseBookmark {
+    const row = this.database
+      .prepare(
+        `INSERT INTO case_bookmarks (id,caseId,evidenceId,nodeId,createdAt,record)
+       VALUES (?,?,?,?,?,?) ON CONFLICT(caseId,evidenceId,nodeId) DO NOTHING RETURNING id`,
+      )
+      .get(
+        record.id,
+        record.caseId,
+        record.evidenceId,
+        record.file.nodeId,
+        record.createdAt,
+        JSON.stringify(record),
+      );
+    if (row) return record;
+    const existing = this.database
+      .prepare('SELECT id FROM case_bookmarks WHERE caseId=? AND evidenceId=? AND nodeId=?')
+      .get(record.caseId, record.evidenceId, record.file.nodeId);
+    return this.getBookmark(record.caseId, String(existing!.id))!;
+  }
+  updateBookmark(record: CaseBookmark): void {
+    this.database
+      .prepare('UPDATE case_bookmarks SET record=? WHERE caseId=? AND id=?')
+      .run(JSON.stringify(record), record.caseId, record.id);
+  }
+  removeBookmark(caseId: string, id: string): void {
+    this.database.prepare('DELETE FROM case_bookmarks WHERE caseId=? AND id=?').run(caseId, id);
+  }
+  getCase(id: string): CaseRecord | undefined {
+    const row = this.database.prepare('SELECT * FROM cases WHERE id=?').get(id);
+    return row ? this.caseRow(row) : undefined;
+  }
+  insertCase(record: CaseRecord): void {
+    this.database
+      .prepare('INSERT INTO cases (id,name,createdAt) VALUES (?, ?, ?)')
+      .run(record.id, record.name, record.createdAt);
+  }
+  renameCase(id: string, name: string): void {
+    this.database.prepare('UPDATE cases SET name=? WHERE id=?').run(name, id);
+  }
+  setCaseArchivedAt(id: string, time: string | null): void {
+    this.database.prepare('UPDATE cases SET archivedAt=? WHERE id=?').run(time, id);
+  }
+  listEvidence(): EvidenceRecord[] {
+    return this.database
+      .prepare('SELECT * FROM evidence ORDER BY createdAt, id')
+      .all()
+      .map((row) => this.evidenceRow(row));
+  }
+  getEvidence(id: string): EvidenceRecord | undefined {
+    const row = this.database.prepare('SELECT * FROM evidence WHERE id=?').get(id);
+    return row ? this.evidenceRow(row) : undefined;
+  }
+  private evidenceRow({ detachedAt, ...row }: Record<string, unknown>): EvidenceRecord {
+    return {
+      ...row,
+      ...(detachedAt ? { detachedAt } : {}),
+      sourceFingerprint: row.sourceFingerprint ? JSON.parse(row.sourceFingerprint as string) : null,
+    } as EvidenceRecord;
+  }
+  setEvidenceDetachedAt(id: string, time: string | null): void {
+    this.database.prepare('UPDATE evidence SET detachedAt=? WHERE id=?').run(time, id);
+  }
+  insertEvidence(record: EvidenceRecord): void {
+    this.database
+      .prepare(
+        'INSERT INTO evidence (id, caseId, name, sourcePath, kind, createdAt, sourceFingerprint) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        record.id,
+        record.caseId,
+        record.name,
+        record.sourcePath,
+        record.kind,
+        record.createdAt,
+        record.sourceFingerprint ? JSON.stringify(record.sourceFingerprint) : null,
+      );
+  }
+  initializeEvidenceFingerprint(id: string, fingerprint: SourceFingerprint): void {
+    this.database
+      .prepare('UPDATE evidence SET sourceFingerprint=? WHERE id=? AND sourceFingerprint IS NULL')
+      .run(JSON.stringify(fingerprint), id);
+  }
+  listAcquisitions(): AcquisitionRecord[] {
+    return this.database
+      .prepare('SELECT record FROM acquisitions ORDER BY rowid DESC')
+      .all()
+      .map((row) => JSON.parse(row.record as string) as AcquisitionRecord);
+  }
+  insertAcquisition(record: AcquisitionRecord, raw: string): void {
+    this.database
+      .prepare('INSERT INTO acquisitions VALUES (?, ?, ?, ?)')
+      .run(record.id, record.caseId, JSON.stringify(record), raw);
+  }
+  getAcquisitionRecord(caseId: string, id: string): AcquisitionRecord | undefined {
+    const row = this.database
+      .prepare('SELECT record FROM acquisitions WHERE id=? AND caseId=?')
+      .get(id, caseId);
+    return row ? (JSON.parse(String(row.record)) as AcquisitionRecord) : undefined;
+  }
+  getAcquisition(
+    caseId: string,
+    id: string,
+  ): { record: AcquisitionRecord; raw: string } | undefined {
+    const row = this.database
+      .prepare('SELECT record, raw FROM acquisitions WHERE id=? AND caseId=?')
+      .get(id, caseId);
+    return row
+      ? { record: JSON.parse(row.record as string) as AcquisitionRecord, raw: row.raw as string }
+      : undefined;
+  }
+  insertEvidenceOperation(record: EvidenceOperationRecord): void {
+    this.database
+      .prepare('INSERT INTO evidence_operations VALUES(?,?,?,?)')
+      .run(record.id, record.evidenceId, record.finishedAt, JSON.stringify(record));
+  }
+  beginEvidenceHash(record: EvidenceHashRecord): void {
+    this.hashJournal ??= new EvidenceHashJournal(this.hashJournalPath);
+    this.hashJournal.begin(record);
+  }
+  clearPendingEvidenceHash(id: string): void {
+    this.hashJournal?.clear(id);
+  }
+  listInterruptedEvidenceHashes(): EvidenceHashRecord[] {
+    return this.database
+      .prepare(
+        `SELECT record FROM evidence_operations
+      WHERE CASE WHEN json_valid(record) THEN json_extract(record,'$.mode')='evidence-hash'
+        AND json_extract(record,'$.result.state')='interrupted' END
+      ORDER BY finishedAt,id`,
+      )
+      .all()
+      .map((row) => JSON.parse(String(row.record)) as EvidenceHashRecord);
+  }
+  listEvidenceOperations(
+    evidenceId: string,
+    page: number,
+    pageSize: number,
+  ): EvidenceOperationPage {
+    const total = Number(
+      this.database
+        .prepare('SELECT count(*) AS total FROM evidence_operations WHERE evidenceId=?')
+        .get(evidenceId)?.total,
+    );
+    const items = this.database
+      .prepare(
+        'SELECT record FROM evidence_operations WHERE evidenceId=? ORDER BY finishedAt DESC,id DESC LIMIT ? OFFSET ?',
+      )
+      .all(evidenceId, pageSize, page * pageSize)
+      .map((row) => JSON.parse(String(row.record)) as EvidenceOperationRecord);
+    return { items, total, page, pageSize };
+  }
+  close(): void {
+    try {
+      this.hashJournal?.close();
+    } finally {
+      this.database.close();
+    }
+  }
+  insertFileOperation(record: FileOperationRecord): void {
+    this.database
+      .prepare('INSERT INTO file_operations VALUES (?, ?, ?, ?, ?)')
+      .run(record.id, record.caseId, record.evidenceId, record.finishedAt, JSON.stringify(record));
+  }
+  listFileOperations(
+    caseId: string,
+    evidenceId: string | undefined,
+    page: number,
+    pageSize: number,
+  ): FileOperationPage {
+    const filter = 'caseId=? AND (? IS NULL OR evidenceId=?)';
+    const args = [caseId, evidenceId ?? null, evidenceId ?? null];
+    const total = Number(
+      this.database
+        .prepare(`SELECT count(*) AS total FROM file_operations WHERE ${filter}`)
+        .get(...args)?.total,
+    );
+    const items = this.database
+      .prepare(
+        `SELECT record FROM file_operations WHERE ${filter} ORDER BY finishedAt DESC, id DESC LIMIT ? OFFSET ?`,
+      )
+      .all(...args, pageSize, page * pageSize)
+      .map((row) => JSON.parse(String(row.record)) as FileOperationRecord);
+    return { items, total, page, pageSize };
+  }
+}

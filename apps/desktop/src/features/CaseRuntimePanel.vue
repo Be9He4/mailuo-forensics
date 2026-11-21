@@ -1,0 +1,234 @@
+<script setup lang="ts">
+import { ref, watch, onBeforeUnmount } from 'vue';
+import type { CaseRuntime, AppRequest } from '../../../../packages/contracts/src/index';
+import { invoke } from '../lib/bridge';
+import { useWorkspace } from '../stores/workspace';
+import UiDisclosure from '../ui/UiDisclosure.vue';
+import UiKeyValue from '../ui/UiKeyValue.vue';
+import UiStatus from '../ui/UiStatus.vue';
+
+const props = defineProps<{ caseId: string }>();
+const store = useWorkspace();
+const runtime = ref<CaseRuntime>();
+const error = ref('');
+const busy = ref(false);
+
+const labels = {
+  open: '已开放',
+  closing: '正在关闭',
+  closed: '已关闭',
+  'close-failed': '关闭未完成',
+};
+
+let generation = 0;
+let loading = false;
+
+async function refresh() {
+  if (loading) return;
+  loading = true;
+  const g = generation;
+  const id = props.caseId;
+  try {
+    const r = await invoke<CaseRuntime>({ operation: 'cases.runtime', caseId: id });
+    if (g === generation && id === props.caseId) runtime.value = r;
+  } catch (e) {
+    if (g === generation) error.value = String(e);
+  } finally {
+    loading = false;
+  }
+}
+
+async function run(request: AppRequest) {
+  const g = generation;
+  busy.value = true;
+  error.value = '';
+  try {
+    await invoke(request);
+    if (g === generation) {
+      await store.refresh();
+      await refresh();
+    }
+  } catch (e) {
+    if (g === generation) error.value = String(e);
+  } finally {
+    if (g === generation) busy.value = false;
+  }
+}
+
+watch(
+  () => props.caseId,
+  () => {
+    generation++;
+    runtime.value = undefined;
+    error.value = '';
+    void refresh();
+  },
+  { immediate: true },
+);
+
+const timer = setInterval(() => void refresh(), 700);
+onBeforeUnmount(() => {
+  generation++;
+  clearInterval(timer);
+});
+</script>
+
+<template>
+  <section
+    :class="['panel', 'case-runtime', { 'is-alert': runtime && runtime.state !== 'open' }]"
+    aria-label="案件运行态"
+  >
+    <div class="section-heading">
+      <h3>
+        案件会话
+        <UiStatus
+          v-if="runtime"
+          class="case-state"
+          :tone="
+            runtime.state === 'open'
+              ? 'ok'
+              : runtime.state === 'close-failed'
+                ? 'error'
+                : 'warn'
+          "
+        >
+          {{ labels[runtime.state] }}
+        </UiStatus>
+      </h3>
+      <template v-if="runtime">
+        <button
+          v-if="runtime.state === 'closed'"
+          class="button small primary"
+          :disabled="busy"
+          @click="run({ operation: 'cases.open', caseId })"
+        >
+          打开案件
+        </button>
+        <button
+          v-else
+          class="button small"
+          :disabled="busy || runtime.state === 'closing'"
+          @click="run({ operation: 'cases.close', caseId })"
+        >
+          {{ runtime.state === 'close-failed' ? '重试关闭' : '关闭案件' }}
+        </button>
+      </template>
+    </div>
+
+    <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
+
+    <template v-if="runtime">
+      <ul v-if="runtime.resources.length" class="runtime-resources">
+        <li v-for="r in runtime.resources" :key="r.resource">
+          <span class="mono">{{ r.resource }}</span> ·
+          <span :style="{ color: r.released ? 'var(--ok)' : 'var(--error)' }">
+            {{ r.released ? '已释放' : '未释放' }}
+          </span>
+          {{ r.error }}
+        </li>
+      </ul>
+
+      <div
+        v-for="n in runtime.native"
+        :key="n.evidenceId"
+        class="native-case"
+        :data-evidence-id="n.evidenceId"
+      >
+        <div class="native-case-head">
+          <strong>{{
+            store.workspace?.evidence.find((e) => e.id === n.evidenceId)?.name ?? n.evidenceId
+          }}</strong>
+          <div class="native-case-actions">
+            <button
+              class="button small"
+              :disabled="busy || runtime.state !== 'open'"
+              @click="run({ operation: 'cases.nativeOpen', caseId, evidenceId: n.evidenceId })"
+            >
+              打开原生派生案件
+            </button>
+            <button
+              class="button small"
+              :disabled="
+                busy || runtime.state !== 'open' || n.state !== 'loaded' || n.locked === null
+              "
+              @click="
+                run({
+                  operation: 'cases.nativeLock',
+                  caseId,
+                  evidenceId: n.evidenceId,
+                  locked: !n.locked,
+                })
+              "
+            >
+              {{ n.locked ? '解锁原生案件' : '锁定原生案件' }}
+            </button>
+          </div>
+        </div>
+        <div class="native-case-meta muted">
+          <span>应用案件 <code class="mono">{{ n.caseId }}</code></span>
+          <span>检材 <code class="mono">{{ n.evidenceId }}</code></span>
+          <span>
+            原生派生案件 {{ n.nativeCaseId ?? '未读取' }} · {{ n.state }} · 逻辑锁
+            {{ n.locked === null ? '未知' : n.locked ? '已锁定' : '未锁定' }}
+          </span>
+        </div>
+        <p class="mono native-case-dir">{{ n.directory }}</p>
+        <p v-if="n.error" class="inline-error" role="alert">{{ n.error }}</p>
+        <UiKeyValue
+          v-if="n.record"
+          :rows="[]"
+          :raw="n.record"
+          raw-label="原生案件元数据"
+        />
+      </div>
+    </template>
+
+    <UiDisclosure title="会话机制与锁说明">
+      <p class="muted">
+        切换案件保留后台任务；关闭会取消本案件任务并等待资源释放。原生锁仅属于对应检材的派生案件。逻辑锁会限制原生案件编辑及索引重建；固定引擎仍允许设置写入，不等于整案只读。未加载时，案件身份和时间为本次运行最近读数；锁状态显示为未知。
+      </p>
+    </UiDisclosure>
+  </section>
+</template>
+
+<style scoped>
+.case-runtime.is-alert {
+  border-color: var(--warn);
+  background: var(--warn-wash);
+}
+.runtime-resources {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.native-case {
+  border-top: 1px solid var(--line-soft);
+  padding: 10px 0 4px;
+}
+.native-case-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.native-case-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.native-case-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+}
+.native-case-dir {
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+</style>

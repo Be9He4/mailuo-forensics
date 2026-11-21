@@ -1,0 +1,167 @@
+diff --git a/src-tauri/src/core/filesystem/volumes/ntfs_journal.rs b/src-tauri/src/core/filesystem/volumes/ntfs_journal.rs
+--- a/src-tauri/src/core/filesystem/volumes/ntfs_journal.rs
++++ b/src-tauri/src/core/filesystem/volumes/ntfs_journal.rs
+@@ -55,17 +55,22 @@
+         mut visit: impl FnMut(UsnRecord) -> Result<()>,
+     ) -> Result<u64> {
+         self.visit_usn_journal_bytes(u64::MAX, cancel, &mut visit)
++            .map(|(records, _)| records)
+     }
+ 
+     /// Compatibility API for the journal panel. The byte budget starts after
+     /// the leading sparse runs, rather than being consumed by sparse zeros.
+-    pub fn read_usn_journal(&self, max_bytes: usize) -> Result<Vec<UsnRecord>> {
++    pub fn read_usn_journal(&self, max_bytes: usize) -> Result<(Vec<UsnRecord>, bool)> {
+         let mut records = Vec::new();
+-        self.visit_usn_journal_bytes(max_bytes as u64, &CancellationToken::new(), &mut |record| {
+-            records.push(record);
+-            Ok(())
+-        })?;
+-        Ok(records)
++        let (_, truncated) = self.visit_usn_journal_bytes(
++            max_bytes as u64,
++            &CancellationToken::new(),
++            &mut |record| {
++                records.push(record);
++                Ok(())
++            },
++        )?;
++        Ok((records, truncated))
+     }
+ 
+     fn visit_usn_journal_bytes(
+@@ -73,9 +78,9 @@
+         max_bytes: u64,
+         cancel: &CancellationToken,
+         visit: &mut impl FnMut(UsnRecord) -> Result<()>,
+-    ) -> Result<u64> {
++    ) -> Result<(u64, bool)> {
+         let Some(record) = self.usn_journal_record()? else {
+-            return Ok(0);
++            return Ok((0, false));
+         };
+         let mut reader = self.reader();
+         let file = self.ntfs.file(&mut reader, record)?;
+@@ -105,7 +110,7 @@
+             self.ntfs.cluster_size(),
+             record,
+         )?;
+-        value.seek(&mut reader, SeekFrom::Start(start.min(value.len())))?;
++        let mut position = value.seek(&mut reader, SeekFrom::Start(start.min(value.len())))?;
+         let mut decoder = UsnStreamDecoder::default();
+         let mut buffer = vec![0u8; 256 * 1024];
+         let mut bytes = 0u64;
+@@ -119,6 +124,7 @@
+             if read == 0 {
+                 break;
+             }
++            position += read as u64;
+             // An attribute-list-backed stream may still start in a sparse run.
+             // Empty prefix chunks must not exhaust the journal panel's cap.
+             if !populated && buffer[..read].iter().all(|byte| *byte == 0) {
+@@ -134,6 +140,6 @@
+                 Ok(())
+             })?;
+         }
+-        Ok(records)
++        Ok((records, position < value.len()))
+     }
+ }
+diff --git a/src-tauri/src/core/filesystem/tree/fs_tree_ntfs.rs b/src-tauri/src/core/filesystem/tree/fs_tree_ntfs.rs
+--- a/src-tauri/src/core/filesystem/tree/fs_tree_ntfs.rs
++++ b/src-tauri/src/core/filesystem/tree/fs_tree_ntfs.rs
+@@ -44,12 +44,12 @@
+ /// Reads the NTFS `$UsnJrnl:$J` change journal for the partition or LVM
+ /// volume named by `parent_id` (`"part:N"` / `"lvm:N:M"`, or any `ntfs:`-
+ /// prefixed node id on that volume). `max_bytes` caps how much of the journal
+-/// is read. Returns an empty vec if the volume has no change journal.
++/// is read. Returns the records and whether the byte window left data unread.
+ pub fn ntfs_usn_journal(
+     image: &Arc<EvidenceSession>,
+     parent_id: &str,
+     max_bytes: usize,
+-) -> anyhow::Result<Vec<UsnRecord>> {
++) -> anyhow::Result<(Vec<UsnRecord>, bool)> {
+     let source = if let Some((source, _record)) = parse_ntfs_id(parent_id) {
+         source
+     } else if let Some(rest) = parent_id.strip_prefix("lvm:") {
+diff --git a/src-tauri/src/commands/filesystem/filesystem_journal.rs b/src-tauri/src/commands/filesystem/filesystem_journal.rs
+--- a/src-tauri/src/commands/filesystem/filesystem_journal.rs
++++ b/src-tauri/src/commands/filesystem/filesystem_journal.rs
+@@ -125,7 +125,9 @@
+     let started = Instant::now();
+     tracing::info!("fs_usn_journal begin image={image_id} node={node_id}");
+     let result = tokio::task::spawn_blocking(move || -> Result<Vec<UsnRecord>, AppError> {
+-        fs_tree::ntfs_usn_journal(&image, &node_id, JOURNAL_READ_CAP).map_err(AppError::from_anyhow)
++        fs_tree::ntfs_usn_journal(&image, &node_id, JOURNAL_READ_CAP)
++            .map(|(records, _)| records)
++            .map_err(AppError::from_anyhow)
+     })
+     .await
+     .map_err(|err| AppError::task_panicked("fs_usn_journal", err))?;
+@@ -152,9 +154,9 @@
+     let started = Instant::now();
+     tracing::debug!("fs_usn_journal_page begin image={image_id} node={node_id}");
+     let result = tokio::task::spawn_blocking(move || {
+-        let records = fs_tree::ntfs_usn_journal(&image, &node_id, JOURNAL_READ_CAP)
++        let (records, truncated) = fs_tree::ntfs_usn_journal(&image, &node_id, JOURNAL_READ_CAP)
+             .map_err(AppError::from_anyhow)?;
+-        usn_journal_page(records, cursor.as_deref(), page_size)
++        usn_journal_page(records, truncated, cursor.as_deref(), page_size)
+     })
+     .await
+     .map_err(|err| AppError::task_panicked("fs_usn_journal_page", err))?;
+@@ -175,6 +177,7 @@
+ 
+ fn usn_journal_page(
+     mut records: Vec<UsnRecord>,
++    truncated: bool,
+     cursor: Option<&str>,
+     page_size: Option<usize>,
+ ) -> Result<UsnJournalPage, AppError> {
+@@ -201,8 +204,8 @@
+     Ok(UsnJournalPage {
+         items,
+         next_cursor,
+-        total: Some(total),
+-        truncated: false,
++        total: (!truncated).then_some(total),
++        truncated,
+     })
+ }
+ 
+@@ -362,7 +365,7 @@
+             usn(20, 1, 0, "c.txt"),
+         ];
+ 
+-        let first = usn_journal_page(records.clone(), None, Some(2)).unwrap();
++        let first = usn_journal_page(records.clone(), false, None, Some(2)).unwrap();
+         assert_eq!(
+             first
+                 .items
+@@ -371,7 +374,8 @@
+                 .collect::<Vec<_>>(),
+             vec!["a.txt", "b.txt"]
+         );
+-        let second = usn_journal_page(records, first.next_cursor.as_deref(), Some(2)).unwrap();
++        let second =
++            usn_journal_page(records, false, first.next_cursor.as_deref(), Some(2)).unwrap();
+         assert_eq!(
+             second
+                 .items
+@@ -381,6 +385,15 @@
+             vec!["c.txt"]
+         );
+         assert!(second.next_cursor.is_none());
++    }
++
++    #[test]
++    fn usn_journal_page_retains_unread_window_on_last_available_page() {
++        let page = usn_journal_page(vec![usn(10, 1, 0, "a.txt")], true, None, Some(1)).unwrap();
++        assert_eq!(page.items.len(), 1);
++        assert!(page.truncated);
++        assert!(page.total.is_none());
++        assert!(page.next_cursor.is_none());
+     }
+ 
+     fn journal_block(sequence: u32, journal_offset: u64, fs_block: u64) -> JournalBlockRef {

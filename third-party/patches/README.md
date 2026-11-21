@@ -1,0 +1,44 @@
+# 固定上游的本地补丁
+
+LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应用下列十一补丁。baseline.lock.json 记录补丁、各阶段及 31 份最终文件的 LF SHA-256，bootstrap 和盘点脚本会核验；重叠文件按最后生效阶段核验工作树。
+
+1. lovelycarve-folder-boundary.patch：0.1.4 的目录、实际根身份和 iOS blob 读取修复，0.2.1 未修改。SHA-256：22a6f7afe566d34b58403a89ac307b91b03dc35016c9376521cfb201576ddae2。
+2. lovelycarve-file-jobs.patch：原生单文件后台任务；0.2.1 在 export 模式增加 expectedParent（path、device、fileId），创建暂存前核对并固定 Windows 目录路径至发布结束。SHA-256：776fecbf6c25cf5e3e4ad9c35c3b90f219e8aca2ea8f87f0ae26a780ff5a81b5。
+
+3. lovelycarve-search-jobs.patch：0.3.0 薄异步搜索启动、预注册取消及离线案件搜索记录读取；SHA-256：8bd4e70b484311cfbc8fcd247d58f45def578db84be066f0fe2d1fc2b0c81336。原始 searches create 等待语义保留，命中序号通过 afterSeq 定位。
+
+应用导出和搜索需要匹配的重新构建 CLI。原 files hash/export 保持兼容。原始命令盘点仍为 174，本地扩展按 baseline.lock.json 单列；以下保留历史阶段说明；当前 7 条本地扩展，实际 CLI 为 181。
+
+定向配方：just test file_jobs、just test folder_image、just test core::common::export。应用复现入口：pnpm test:output-boundary、pnpm test:release-ui。原生测试后按 scripts/build-native-windows.ps1 重新构建，再对最终二进制做应用验收。
+
+搜索定向配方 just test global_search；应用入口 pnpm test:search、pnpm test:search:desktop。python scripts/verify-patches.py 在干净 CRLF 基线逐步核验补丁阶段及最终哈希。
+
+实际结果与平台边界见 docs/REPAIRS-0.2.1.md 及 docs/IMPLEMENTATION-0.3.0.md。保留上游及 vendored 组件的原许可和署名。
+
+4. lovelycarve-checked-open.patch：0.3.1 审核修复。searches sources open 在发布镜像和启动案件索引前检查 reader 捕获的根身份；目录索引指纹加入实际根路径、设备号及文件 ID，注册前同步淘汰不同指纹的派生卷索引。前三补丁字节不变，第四补丁及七个阶段文件哈希见 baseline.lock.json。应用仍在返回后核对指纹；刷新失败关闭所属代次，无自动重试。
+
+定向配方 just test checked_source，根替换及旧错误索引恢复入口 pnpm test:search:identity；最终验收见 docs/IMPLEMENTATION-0.3.1.md。新增 searches sources open 单列为第四条本地扩展。
+
+5. lovelycarve-search-repairs.patch：0.3.2 目录条目上限完整性修复，覆盖 Host 扫描与备份展开；目录快照及分页合并 reader 截断状态，目录派生指纹升级 v2 以淘汰旧索引。第五补丁修改五个文件，最终共 21 个不同文件；阶段哈希见 baseline.lock.json。定向配方 just test folder_limit，真实 CLI 兼容入口 pnpm test:search:completeness。
+
+6. lovelycarve-ios-unlock-jobs.patch：0.4.0。增加 ios-backups jobs create，复用原解密器并为新任务单列 IosBackupUnlockJob；子视图稳定身份、实际根／父会话核验、案件登记及任务结果先于成功终态发布。原同步 unlock 的默认随机子 ID、等待语义和隐藏任务类型保留；清单不可读行／未解析大小进入投影 truncated。第六补丁 12 个阶段文件，前五补丁不变，阶段及最终哈希见 baseline.lock.json。当前六补丁共 23 个不同文件，实际 CLI 为 179 条。定向配方 just test folder_image::ios_tests，应用真实验证入口 pnpm test:ios、pnpm test:ios:races、pnpm test:ios:desktop。
+
+7. lovelycarve-bitlocker-jobs.patch：0.5.0 的恢复密码异步任务、准备与提交分离、源元数据／会话检查、分区索引刷新和 BitLocker NTFS 打开错误传播。涉及九个阶段文件，前六补丁不变；哈希以 baseline.lock.json 为准。旧同步解锁接口不变，原始 174 条 CLI 加六条本地扩展，当前共 180 条。
+
+8. lovelycarve-bitlocker-vhdx.patch：0.6.0。异步恢复密码任务允许 RAW／无父链 VHDX；已解锁 BitLocker 的搜索 worker 共享原会话，避免重新打开容器丢失内存解锁状态。复用原读取器的同步，不转储 RAW、不改变原始镜像和分区身份。前七份补丁字节不变，新增两个阶段文件，最终 26 个不同文件、180 条 CLI；阶段及补丁哈希见 baseline.lock.json。真实 CLI／应用／Electron 验证入口见 docs/IMPLEMENTATION-0.6.0.md。
+
+9. lovelycarve-ntfs-4kn-repairs.patch：0.6.1。目录索引残留条目的 deleted 取对应 MFT 记录 IN_USE 标志，避免被硬编码的未删除状态掩盖；保留原元数据及读取能力。Windows 索引只读 URI 保留规范路径的扩展前缀，修复长路径无法打开；两项均有实际复现和定向回归。前八补丁不变，最终 28 个不同原生文件、180 条 CLI；哈希以 baseline.lock.json 为准。
+
+10. lovelycarve-store-stamp-snapshot.patch：0.6.3。检材数据库的 application_id／user_version 通过单条 SQL 从同一读快照读取，避免首次建库提交夹在两次 PRAGMA 之间时拼出错误版本；新增并发复现，保留版本拒绝规则，不增加重试。前九补丁不变，最终 29 个不同原生文件、180 条 CLI；哈希以 baseline.lock.json 为准。
+
+11. lovelycarve-logical-disk-hash-job.patch：0.7.3。原同步 image_hash_compute 与新 images hash-jobs create 共用原始逻辑磁盘哈希管线；新任务固定严格读取／SHA-256，预登记、结构化故障报告和结果先于终态发布。仅接入单文件 RAW／无父链 VHDX，拒绝派生明文和分段集，不改变原同步接口或其他算法。前十补丁不变，6 个阶段文件，最终 31 个不同文件、181 条 CLI。定向配方 just test hash；实际对照与桌面入口 pnpm test:logical-hash、pnpm test:logical-hash:desktop；阶段哈希以 baseline.lock.json 为准。
+
+## LovelyWinInspect
+
+固定提交 525087c48a96967705936ed2de3c736385e69931；一项独立补丁 wininspect-headless-exit-code.patch。0.8.0 仅修复 JSON 序列化／写入失败的进程退出码，主程序区分未选 headless、成功和失败，保留原采集流程／格式和原生 0.1.1。三个合成单测、真实 Release 写入失败退出 1、当前权限一天采集及报告导入通过。SHA-256：2170b14288ac883c586a28084cb7be6d4f1e63a104bcb41548fcbf3f32f6d798。详见 baseline.lock.json、IMPLEMENTATION-0.8.0.md；多来源重放独立核验 WI 与 LC，不修改 LC 既有十一补丁。
+
+
+0.8.2 追加第二项独立补丁 `wininspect-export-warnings.patch`：将已有导出 warnings 写入 `export_warnings.json` 并纳入原生清单，警告文件／清单写入失败传播为导出失败，headless 非零退出且仍尝试保存独立 JSON。前一补丁不变；最终 WI 两文件、总计十三补丁／三十三文件，逐阶段哈希以 baseline.lock.json 为准。原生版本仍为 0.1.1，固定提交和 Cargo.lock 不变。合成导出单测不读取主机证据；真实一天／当前权限／不额外导出 EVTX 的附件包另作私有验收。原生未记录的遗漏不由 warnings 为空推断为不存在。
+
+
+0.9.0 追加第三项 WI 补丁 wininspect-export-root.patch：headless --export-root 接受显式绝对目录且必须伴随 --export，参数错误在采集前返回非零；未传时保持原 CLI 默认目录行为。应用始终传自有目录，避免回退桌面。新增参数单测，原生版本仍 0.1.1。当前合计十四补丁／三十三文件，阶段哈希见 baseline.lock.json；LC 十一补丁与二进制不变。

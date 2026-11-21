@@ -1,0 +1,381 @@
+diff --git a/src-tauri/src/app/workflows/evidence.rs b/src-tauri/src/app/workflows/evidence.rs
+index c7c0915..7ea4e4f 100644
+--- a/src-tauri/src/app/workflows/evidence.rs
++++ b/src-tauri/src/app/workflows/evidence.rs
+@@ -116,7 +116,7 @@ pub async fn physical_disks_list() -> Result<Vec<PhysicalDisk>, AppError> {
+ 
+ mod indexed;
+ mod load;
+-pub(crate) use load::{image_load, image_load_checked};
++pub(crate) use load::{check_source_identity, image_load, image_load_checked};
+ 
+ mod unload;
+ pub(crate) use unload::{image_unload, purge_image_scans, remove_image_runtime};
+diff --git a/src-tauri/src/app/workflows/evidence/load.rs b/src-tauri/src/app/workflows/evidence/load.rs
+index d5f57b7..3e531fb 100644
+--- a/src-tauri/src/app/workflows/evidence/load.rs
++++ b/src-tauri/src/app/workflows/evidence/load.rs
+@@ -427,7 +427,7 @@ async fn load_image_runtime(
+ }
+ 
+ // Check the reader's captured root before publishing it or starting a case snapshot.
+-fn check_source_identity(
++pub(crate) fn check_source_identity(
+     info: &ImageInfo,
+     expected: Option<&FolderSourceIdentity>,
+ ) -> Result<(), AppError> {
+diff --git a/src-tauri/src/cli.rs b/src-tauri/src/cli.rs
+index bc9d74a..fd18632 100644
+--- a/src-tauri/src/cli.rs
++++ b/src-tauri/src/cli.rs
+@@ -14,6 +14,7 @@ mod context;
+ mod docs;
+ mod dotenv;
+ mod file_jobs;
++mod ios_jobs;
+ mod grep;
+ mod help;
+ mod interactive;
+diff --git a/src-tauri/src/cli/commands.toml b/src-tauri/src/cli/commands.toml
+index 5bb418f..63e6f0a 100644
+--- a/src-tauri/src/cli/commands.toml
++++ b/src-tauri/src/cli/commands.toml
+@@ -60,6 +60,7 @@ dir = "案件目录"
+ key = "SQLCipher 等加密数据库的密钥（JSON）"
+ 
+ [groups]
++"ios-backups jobs" = "后台 iOS 解锁任务"
+ "searches sources" = "核验搜索来源身份"
+ "searches jobs" = "后台内容搜索任务"
+ "searches records" = "工作区内搜索历史及命中"
+@@ -1649,6 +1650,28 @@ description = "查询 JSON（MetaAddr 四元组，路径寻址时含 full_path
+ 
+ # ── ios backups ─────────────────────────────────────────────────────────────
+ 
++[[command]]
++path = "ios-backups jobs create"
++native = "ios-unlock-job"
++summary = "启动可轮询及取消的 iOS 备份解锁"
++category = "action"
++secret = ["password"]
++[command.params.imageId]
++type = "string"
++required = true
++[command.params.taskId]
++type = "string"
++required = true
++[command.params.viewId]
++type = "string"
++required = true
++[command.params.password]
++type = "string"
++required = true
++[command.params.expectedIdentity]
++type = "json"
++required = true
++
+ [[command]]
+ path = "ios-backups unlock"
+ ipc = "ios_backup_unlock"
+diff --git a/src-tauri/src/cli/ios_jobs.rs b/src-tauri/src/cli/ios_jobs.rs
+new file mode 100644
+index 0000000..6354e94
+--- /dev/null
++++ b/src-tauri/src/cli/ios_jobs.rs
+@@ -0,0 +1,147 @@
++//! Thin asynchronous iOS unlock. Uses the fixed reader and case snapshot workflow.
++use super::{context::Exec, CliError, Output};
++use crate::{
++    app::{
++        access::loaded_image_app_error,
++        error::AppError,
++        workflows::{
++            evidence::{check_source_identity, remove_image_runtime},
++            snapshot::case_snapshot::register_and_snapshot,
++        },
++    },
++    core::{
++        evidence::readers::folder_image::FolderSourceIdentity,
++        filesystem::evidence_session::EvidenceSession,
++    },
++    host::State,
++    task_manager::{TaskKind, TaskOutcome},
++};
++use serde_json::{json, Map, Value};
++use std::sync::Arc;
++
++pub(super) async fn start(exec: &Exec, values: &Map<String, Value>) -> Result<Output, CliError> {
++    let text = |key: &str| {
++        values
++            .get(key)
++            .and_then(Value::as_str)
++            .map(str::to_owned)
++            .ok_or_else(|| CliError::invalid(format!("missing {key}")))
++    };
++    let parent = text("imageId")?;
++    let id = text("taskId")?;
++    let view = text("viewId")?;
++    uuid::Uuid::parse_str(&id).map_err(super::internal_error)?;
++    uuid::Uuid::parse_str(&view).map_err(super::internal_error)?;
++    if parent == view {
++        return Err(CliError::invalid("view ID must differ from source"));
++    }
++    let expected: FolderSourceIdentity = serde_json::from_value(
++        values
++            .get("expectedIdentity")
++            .cloned()
++            .ok_or_else(|| CliError::invalid("missing expectedIdentity"))?,
++    )
++    .map_err(super::internal_error)?;
++    let password = ios_backup_core::Password::from_bytes(text("password")?.into_bytes());
++    let source = loaded_image_app_error(&State::new(&exec.state), &parent)
++        .await
++        .map_err(super::command_error)?;
++    check_source_identity(&source.info(), Some(&expected)).map_err(super::command_error)?;
++    if exec.state.images.lock().await.contains_key(&view) {
++        return Err(CliError::invalid("解锁视图已存在"));
++    }
++    let task = Arc::new(
++        exec.state
++            .tasks
++            .register_if_absent(
++                id.clone(),
++                TaskKind::IosBackupUnlockJob,
++                Some(parent.clone()),
++            )
++            .ok_or_else(|| CliError::invalid("task ID exists"))?,
++    );
++    let generation = *exec.state.image_load_context.lock().await;
++    let state = Arc::clone(&exec.state);
++    let host = exec.host.clone();
++    tokio::spawn(async move {
++        let result: Result<Value, AppError> = async {
++            let permit = state.tasks.acquire_resources(&task).await?;
++            let token = task.token();
++            let worker_token = token.clone();
++            let worker_source = Arc::clone(&source);
++            let worker_view = view.clone();
++            let image = tokio::task::spawn_blocking(move || {
++                let _permit = permit;
++                worker_source.unlock_ios_with_id(password, &worker_token, worker_view)
++            })
++            .await
++            .map_err(|e| AppError::task_panicked("iOS unlock", e))?;
++            if token.is_cancelled() {
++                return Err(AppError::cancelled("iOS 解锁已取消"));
++            }
++            let image = image.map_err(|e| {
++                if e.chain().any(|cause| {
++                    matches!(
++                        cause.downcast_ref::<ios_backup_core::Error>(),
++                        Some(ios_backup_core::Error::WrongPassword)
++                    )
++                }) {
++                    AppError::invalid_input("iOS 备份密码错误")
++                } else {
++                    AppError::invalid_input("iOS 备份解锁失败，请检查备份完整性")
++                }
++            })?;
++            let info = image.info();
++            check_source_identity(&info, Some(&expected))?;
++            let gate = state.image_load_context.lock().await;
++            if *gate != generation || token.is_cancelled() {
++                return Err(AppError::cancelled("iOS 解锁已取消或案件已切换"));
++            }
++            {
++                let mut images = state.images.lock().await;
++                if !images
++                    .get(&parent)
++                    .is_some_and(|current| Arc::ptr_eq(current, &source))
++                {
++                    return Err(AppError::source_changed("原始检材会话已变化"));
++                }
++                if images.contains_key(&view) {
++                    return Err(AppError::invalid_input("解锁视图已存在"));
++                }
++                images.insert(view.clone(), Arc::new(EvidenceSession::from(image)));
++            }
++            let child = state
++                .images
++                .lock()
++                .await
++                .get(&view)
++                .cloned()
++                .ok_or_else(|| AppError::cancelled("解锁视图已释放"))?;
++            let registered = register_and_snapshot(&host, &State::new(&state), child).await;
++            if let Err(error) = registered {
++                remove_image_runtime(&State::new(&state), &view).await?;
++                return Err(error);
++            }
++            if token.is_cancelled()
++                || !state
++                    .images
++                    .lock()
++                    .await
++                    .get(&parent)
++                    .is_some_and(|current| Arc::ptr_eq(current, &source))
++            {
++                remove_image_runtime(&State::new(&state), &view).await?;
++                return Err(AppError::cancelled("iOS 解锁已取消或原始会话已释放"));
++            }
++            let result = json!({"parentImageId":parent,"image":super::wire::Camel(info)});
++            task.update(|v| v.unlock_result = Some(result.clone()));
++            task.finish(TaskOutcome::Succeeded);
++            Ok(result)
++        }
++        .await;
++        if let Err(error) = result {
++            task.finish_with(&Err::<(), AppError>(error));
++        }
++    });
++    Ok(Output::json(json!({"taskId":id})))
++}
+diff --git a/src-tauri/src/cli/native.rs b/src-tauri/src/cli/native.rs
+index c19a709..1872637 100644
+--- a/src-tauri/src/cli/native.rs
++++ b/src-tauri/src/cli/native.rs
+@@ -231,6 +231,7 @@ pub async fn run(
+         Some("files-get") => files_get(exec, &values, target).await,
+         Some("files-read") => files_read(exec, &values, target, text_output).await,
+         Some("files-job") => super::file_jobs::start(exec, &values, target).await,
++        Some("ios-unlock-job") => super::ios_jobs::start(exec, &values).await,
+         Some("checked-source") => super::search_jobs::open_source(exec, &values).await,
+         Some("search-job") => super::search_jobs::start(exec, &values).await,
+         Some("search-records") => super::search_jobs::records(exec, &values).await,
+diff --git a/src-tauri/src/core/evidence/image/open.rs b/src-tauri/src/core/evidence/image/open.rs
+index 5ce3255..827af4b 100644
+--- a/src-tauri/src/core/evidence/image/open.rs
++++ b/src-tauri/src/core/evidence/image/open.rs
+@@ -119,6 +119,15 @@ impl DiskImage {
+         &self,
+         password: ios_backup_core::Password,
+         cancel: &tokio_util::sync::CancellationToken,
++    ) -> anyhow::Result<Self> {
++        self.unlock_ios_with_id(password, cancel, uuid::Uuid::new_v4().to_string())
++    }
++
++    pub(crate) fn unlock_ios_with_id(
++        &self,
++        password: ios_backup_core::Password,
++        cancel: &tokio_util::sync::CancellationToken,
++        id: String,
+     ) -> anyhow::Result<Self> {
+         let folder = self.folder.as_ref().context("evidence is not a folder")?;
+         if !folder.ios_info().is_some_and(|info| info.locked) {
+@@ -129,7 +138,6 @@ impl DiskImage {
+             size_bytes: folder.total_size(),
+             image: folder,
+         };
+-        let id = uuid::Uuid::new_v4().to_string();
+         let mut image = Self::from_source(
+             id.clone(),
+             PathBuf::from(format!("decrypted://ios/{}/{id}", self.id)),
+diff --git a/src-tauri/src/core/evidence/readers/folder_image/ios.rs b/src-tauri/src/core/evidence/readers/folder_image/ios.rs
+index b904b93..c5e6628 100644
+--- a/src-tauri/src/core/evidence/readers/folder_image/ios.rs
++++ b/src-tauri/src/core/evidence/readers/folder_image/ios.rs
+@@ -207,7 +207,7 @@ impl FolderImage {
+             _root_handle: root_handle,
+             entries,
+             total_size,
+-            truncated: false,
++            truncated: info.unreadable_rows.unwrap_or(0) > 0 || info.unresolved_sizes > 0,
+             bak_archives: Vec::new(),
+             ios_backup: Some(IosBackup {
+                 info,
+diff --git a/src-tauri/src/core/evidence/readers/folder_image/ios_tests.rs b/src-tauri/src/core/evidence/readers/folder_image/ios_tests.rs
+index edcdde5..60bffa9 100644
+--- a/src-tauri/src/core/evidence/readers/folder_image/ios_tests.rs
++++ b/src-tauri/src/core/evidence/readers/folder_image/ios_tests.rs
+@@ -270,3 +270,46 @@ fn ios_unsafe_paths_and_conflicting_tree_entries_are_refused() {
+         assert!(super::ios::ensure_safe_path(domain, relative).is_err());
+     }
+ }
++
++#[test]
++fn ios_stable_unlock_preserves_child_identity_and_parent() {
++    let source = DiskImage::open(fixture("encrypted-backup")).unwrap();
++    let id = uuid::Uuid::new_v4().to_string();
++    let token = CancellationToken::new();
++    let first = source
++        .unlock_ios_with_id(Password::new("test-password-1234"), &token, id.clone())
++        .unwrap();
++    let second = source
++        .unlock_ios_with_id(Password::new("test-password-1234"), &token, id.clone())
++        .unwrap();
++    assert_eq!(first.id, id);
++    assert_eq!(first.path, second.path);
++    assert_eq!(
++        first.derived.as_ref().map(DerivedImage::parent),
++        Some(source.id.as_str())
++    );
++    let original = source.info().source_identity.unwrap();
++    let actual = first.info().source_identity.unwrap();
++    assert_eq!(
++        (actual.path, actual.device, actual.file_id),
++        (original.path, original.device, original.file_id)
++    );
++    token.cancel();
++    assert!(source
++        .unlock_ios_with_id(Password::new("test-password-1234"), &token, id)
++        .is_err());
++}
++
++#[test]
++fn ios_unreadable_manifest_rows_mark_projection_incomplete() {
++    let root = tempfile::tempdir().unwrap();
++    copy_fixture(&fixture("plain-backup"), root.path());
++    fs::copy(
++        fixture("unreadable-row.db"),
++        root.path().join("Manifest.db"),
++    )
++    .unwrap();
++    let folder = FolderImage::open(root.path()).unwrap();
++    assert!(folder.ios_info().unwrap().unreadable_rows.unwrap_or(0) > 0);
++    assert!(folder.is_truncated());
++}
+diff --git a/src-tauri/src/task_manager/resources.rs b/src-tauri/src/task_manager/resources.rs
+index 5087659..20b3ba1 100644
+--- a/src-tauri/src/task_manager/resources.rs
++++ b/src-tauri/src/task_manager/resources.rs
+@@ -145,6 +145,7 @@ impl TaskKind {
+             Self::GlobalSearch
+             | Self::IosBackupAudit
+             | Self::IosBackupUnlock
++            | Self::IosBackupUnlockJob
+             | Self::FilevaultInspect => TaskResourceProfile::background_random_io_cpu(),
+             Self::QrScan => TaskResourceProfile::background_random_io_cpu(),
+             Self::OcrScan => ocr_resource_profile(),
+diff --git a/src-tauri/src/task_manager/types.rs b/src-tauri/src/task_manager/types.rs
+index eda0e6c..c405b8d 100644
+--- a/src-tauri/src/task_manager/types.rs
++++ b/src-tauri/src/task_manager/types.rs
+@@ -46,6 +46,7 @@ pub enum TaskKind {
+     ImageLoad,
+     IosBackupAudit,
+     IosBackupUnlock,
++    IosBackupUnlockJob,
+     GlobalSearch,
+     MediaMaterialization,
+     OcrScan,
+diff --git a/src-tauri/src/task_manager/view.rs b/src-tauri/src/task_manager/view.rs
+index b0463d3..7e14750 100644
+--- a/src-tauri/src/task_manager/view.rs
++++ b/src-tauri/src/task_manager/view.rs
+@@ -35,6 +35,7 @@ impl TaskKind {
+             | Self::ImageExport
+             | Self::ImageHash
+             | Self::ImageLoad
++            | Self::IosBackupUnlockJob
+             | Self::SessionSnapshot
+             | Self::VolumeSnapshot => TaskListing::Session,
+             Self::CarveScan | Self::GlobalSearch | Self::TimelineBuild => TaskListing::Domain,
+@@ -142,6 +143,8 @@ pub struct TaskAmount {
+ #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+ #[serde(rename_all = "camelCase")]
+ pub struct TaskView {
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub unlock_result: Option<serde_json::Value>,
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub file_result: Option<serde_json::Value>,
+     #[serde(skip_serializing_if = "Option::is_none")]

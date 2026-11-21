@@ -1,0 +1,95 @@
+@font-face {
+  font-family: 'Mailuo CJK';
+  src: url('../assets/fonts/NotoSansCJKsc-Regular.otf') format('opentype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #18191c;
+  --pane: #1f2125;
+  --pane-2: #26282d;
+  --hover: #2c2f35;
+  --selected: #263750;
+  --line: #33363c;
+  --line-soft: #2a2d33;
+  --text: #e4e6ea;
+  --text-2: #a8adb6;
+  --text-3: #7c828c;
+  --accent: #4c8dff;
+  --accent-hover: #6aa0ff;
+  --accent-wash: rgba(76, 141, 255, 0.14);
+  --accent-on: #ffffff;
+  --ok: #3fb27f;
+  --ok-wash: rgba(63, 178, 127, 0.14);
+  --warn: #d9a33a;
+  --warn-wash: rgba(217, 163, 58, 0.14);
+  --error: #e5534b;
+  --error-wash: rgba(229, 83, 75, 0.14);
+  --logo-accent: #2ea89a;
+
+  /* Semantic aliases for existing feature stylesheets */
+  --rail: var(--pane);
+  --surface: var(--pane);
+  --surface-raised: var(--pane-2);
+  --surface-hover: var(--hover);
+  --bg-panel: var(--pane);
+  --border: var(--line);
+  --secondary: var(--text-2);
+  --muted: var(--text-3);
+  --accent-strong: var(--accent-hover);
+  --amber: var(--warn);
+  --amber-wash: var(--warn-wash);
+  --danger: var(--error);
+  --danger-wash: var(--error-wash);
+
+  --radius-sm: 4px;
+  --radius: 6px;
+  --shadow-popup: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --shadow: none;
+
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 14px;
+  --fs-xl: 16px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+
+  --mono: 'Cascadia Mono', 'Cascadia Code', Consolas, 'Microsoft YaHei UI', 'Mailuo CJK', monospace;
+  --font:
+    'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Mailuo CJK',
+    sans-serif;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f5f6f8;
+  --pane: #ffffff;
+  --pane-2: #f0f2f5;
+  --hover: #e9ecf0;
+  --selected: #dbe8fb;
+  --line: #dfe2e6;
+  --line-soft: #eceff3;
+  --text: #1f2328;
+  --text-2: #57606a;
+  --text-3: #6e7781;
+  --accent: #0b63d1;
+  --accent-hover: #0952b0;
+  --accent-wash: rgba(11, 99, 209, 0.1);
+  --accent-on: #ffffff;
+  --ok: #1a7f4b;
+  --ok-wash: rgba(26, 127, 75, 0.1);
+  --warn: #9a6700;
+  --warn-wash: rgba(154, 103, 0, 0.12);
+  --error: #c62828;
+  --error-wash: rgba(198, 40, 40, 0.1);
+  --logo-accent: #167b70;
+  --shadow-popup: 0 8px 24px rgba(15, 23, 42, 0.12);
+}

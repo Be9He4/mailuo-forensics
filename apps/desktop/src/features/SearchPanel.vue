@@ -1,0 +1,481 @@
+<script setup lang="ts">
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { Search, RefreshCw, X } from '@lucide/vue';
+import type {
+  SearchRun,
+  SearchPage,
+  SearchLocation,
+  TaskRecord,
+} from '../../../../packages/contracts/src/index';
+import { invoke } from '../lib/bridge';
+import { useWorkspace } from '../stores/workspace';
+import { formatDisplayTime } from '../lib/format';
+import BookmarkButton from './BookmarkButton.vue';
+import UiCallout from '../ui/UiCallout.vue';
+import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
+import UiDisclosure from '../ui/UiDisclosure.vue';
+import UiKeyValue from '../ui/UiKeyValue.vue';
+
+const searchColumns: DataTableColumn[] = [
+  { key: 'path', label: '文件／来源路径' },
+  { key: 'offset', label: '字节偏移', width: '96px', align: 'right', mono: true },
+  { key: 'context', label: '上下文' },
+  { key: 'actions', label: '操作', width: '260px' },
+];
+
+const props = defineProps<{
+  evidenceId: string;
+  busy: boolean;
+  volumeKey?: string;
+  selectedNodeIds: ReadonlySet<string>;
+  selectionEpoch: number;
+  batchAvailable: boolean;
+  quickQuery?: { query: string; nonce: number };
+}>();
+const emit = defineEmits<{
+  located: [SearchLocation];
+  prepared: [];
+  addToBatch: [location: SearchLocation, epoch: number];
+}>();
+
+const store = useWorkspace();
+const mode = ref<'name' | 'content'>('name');
+const query = ref('');
+const encoding = ref<'UTF-8' | 'UTF-16LE'>('UTF-8');
+const runs = ref<SearchRun[]>([]);
+const active = ref('');
+const result = ref<SearchPage | null>(null);
+const error = ref('');
+const loading = ref(false);
+const cursors = ref<(string | null)[]>([null]);
+const page = ref(0);
+let generation = 0;
+onBeforeUnmount(() => {
+  generation++;
+});
+let lastPrepared = '';
+
+const running = computed(
+  () =>
+    store.workspace?.tasks.some(
+      (t) => t.evidenceId === props.evidenceId && ['running', 'cancelling'].includes(t.state),
+    ) ?? false,
+);
+const searching = computed(
+  () =>
+    store.workspace?.tasks.some(
+      (t) =>
+        t.evidenceId === props.evidenceId &&
+        t.searchId &&
+        ['running', 'cancelling'].includes(t.state),
+    ) ?? false,
+);
+const unlocking = computed(
+  () =>
+    store.workspace?.tasks.some(
+      (t) =>
+        t.evidenceId === props.evidenceId &&
+        t.unlock &&
+        ['running', 'cancelling'].includes(t.state),
+    ) ?? false,
+);
+
+async function history() {
+  const id = props.evidenceId;
+  const records = await invoke<SearchRun[]>({ operation: 'searches.history', evidenceId: id });
+  if (id === props.evidenceId) runs.value = records;
+}
+
+async function loadPage() {
+  const current = ++generation;
+  const id = active.value;
+  if (!id) return;
+  loading.value = true;
+  error.value = '';
+  try {
+    const value = await invoke<SearchPage>({
+      operation: 'searches.page',
+      pageSize: 50,
+      searchId: id,
+      cursor: cursors.value[page.value] ?? null,
+    });
+    if (current === generation) {
+      result.value = value;
+      cursors.value[page.value + 1] = value.nextCursor;
+    }
+  } catch (reason) {
+    if (current === generation) error.value = String(reason);
+  } finally {
+    if (current === generation) loading.value = false;
+  }
+}
+
+async function start(record?: SearchRun) {
+  const current = ++generation;
+  const id = props.evidenceId;
+  const searchMode = record?.mode ?? mode.value;
+  error.value = '';
+  result.value = null;
+  const task = await store.run<TaskRecord>({
+    operation: 'searches.start',
+    volumeKey: props.volumeKey,
+    evidenceId: id,
+    mode: searchMode,
+    query: record?.query ?? query.value,
+    encoding: record?.encoding ?? encoding.value,
+  });
+  if (current !== generation || id !== props.evidenceId || !task) return;
+  active.value = task.id;
+  cursors.value = [null];
+  page.value = 0;
+  try {
+    await history();
+    if (searchMode === 'name') {
+      for (let attempt = 0; attempt < 4 && current === generation && searching.value; attempt++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+        if (current !== generation || !searching.value) break;
+        await store.refresh();
+      }
+    }
+    if (current !== generation || running.value || lastPrepared === task.id) return;
+    lastPrepared = task.id;
+    emit('prepared');
+    await loadPage();
+  } catch (reason) {
+    if (current === generation) error.value = String(reason);
+  }
+}
+
+async function view(record: SearchRun) {
+  if (record.mode === 'name') {
+    await start(record);
+    return;
+  }
+  active.value = record.id;
+  page.value = 0;
+  cursors.value = [null];
+  await loadPage();
+}
+
+async function locate(hit: string, forBatch = false) {
+  const current = ++generation;
+  const epoch = props.selectionEpoch;
+  const applies = () => current === generation && (!forBatch || epoch === props.selectionEpoch);
+  loading.value = true;
+  error.value = '';
+  try {
+    const value = await invoke<SearchLocation>({
+      operation: 'searches.locate',
+      searchId: active.value,
+      hit,
+    });
+    if (!applies()) return;
+    if (forBatch) {
+      if (value.node.kind !== 'file' || !value.node.readable)
+        throw new Error('此命中不是可读取的普通文件，无法加入批量清单。');
+      emit('addToBatch', value, epoch);
+    } else {
+      emit('located', value);
+    }
+  } catch (reason) {
+    if (applies()) error.value = String(reason);
+  } finally {
+    if (current === generation) loading.value = false;
+  }
+}
+
+watch(
+  () => props.evidenceId,
+  () => {
+    generation++;
+    runs.value = [];
+    active.value = '';
+    result.value = null;
+    error.value = '';
+    loading.value = false;
+    void history().catch((r) => (error.value = String(r)));
+  },
+  { immediate: true },
+);
+
+watch(
+  () => props.quickQuery?.nonce,
+  () => {
+    const text = props.quickQuery?.query?.trim();
+    if (!text) return;
+    mode.value = 'name';
+    query.value = text;
+    void start();
+  },
+  { immediate: true },
+);
+
+watch(
+  () => store.workspace?.tasks.map((t) => `${t.id}:${t.state}`).join(','),
+  async () => {
+    const current = generation;
+    const task = store.workspace?.tasks.find((t) => t.id === active.value);
+    if (task && !['running', 'cancelling'].includes(task.state) && lastPrepared !== task.id) {
+      lastPrepared = task.id;
+      try {
+        await history();
+        if (current !== generation) return;
+        emit('prepared');
+        await loadPage();
+      } catch (reason) {
+        if (current === generation) error.value = String(reason);
+      }
+    }
+  },
+);
+</script>
+
+<template>
+  <section class="search-panel" aria-label="原生检材搜索">
+    <form class="search-bar" @submit.prevent="start()">
+      <strong class="search-title">检材搜索</strong>
+      <select v-model="mode" class="input" aria-label="搜索类型">
+        <option value="name">文件名包含</option>
+        <option value="content">内容关键词</option>
+      </select>
+      <input
+        v-model="query"
+        class="input search-query-input"
+        aria-label="搜索关键词"
+        required
+        maxlength="256"
+        placeholder="搜索当前原生检材"
+      />
+      <select v-if="mode === 'content'" v-model="encoding" class="input" aria-label="搜索编码">
+        <option>UTF-8</option>
+        <option>UTF-16LE</option>
+      </select>
+      <button
+        class="button small primary"
+        :disabled="store.loading || running || loading || props.busy || !query.trim()"
+      >
+        <Search :size="13" />搜索
+      </button>
+      <button
+        v-if="running"
+        type="button"
+        class="button small"
+        @click="
+          store.run({
+            operation: 'tasks.cancel',
+            taskId: store.workspace!.tasks.find(
+              (t) =>
+                t.evidenceId === props.evidenceId && ['running', 'cancelling'].includes(t.state),
+            )!.id,
+          })
+        "
+      >
+        <X :size="13" />取消任务
+      </button>
+      <button
+        v-if="active"
+        type="button"
+        class="button small"
+        :disabled="loading"
+        @click="loadPage"
+      >
+        <RefreshCw :size="13" />刷新命中
+      </button>
+      <span class="muted search-scope">
+        {{ volumeKey ? '分区 ' + volumeKey : '当前原生检材' }} · 内容区分大小写
+      </span>
+    </form>
+
+    <p v-if="error" class="inline-error">{{ error }}</p>
+    <UiCallout v-if="searching" tone="info">正在准备索引或搜索…可刷新已保存的部分命中。</UiCallout>
+    <UiCallout v-else-if="unlocking" tone="warn">正在解锁检材，搜索暂不可用。</UiCallout>
+    <UiCallout v-else-if="running" tone="warn">此检材的文件任务运行中，搜索暂不可用。</UiCallout>
+
+    <p v-if="result?.expired" class="inline-error">
+      原命中已过期或未保存；查询摘要保留，请重新搜索。
+    </p>
+    <p v-else-if="result?.partial" class="inline-error">
+      搜索进行中、已取消或读取不完整；当前结果不能表示完整未发现。
+    </p>
+
+    <UiDataTable
+      v-if="result"
+      :columns="searchColumns"
+      wrap-class="search-table-wrap"
+    >
+      <template #body>
+        <tr v-for="hit in result.items" :key="hit.id">
+          <td class="mono">
+            {{ hit.path }}
+            <span v-if="hit.deleted" class="badge error" style="margin-left: 4px">已删除</span>
+            <span v-else-if="hit.deleted === undefined" class="muted">（状态待定位核对）</span>
+          </td>
+          <td class="num">{{ hit.offset }}</td>
+          <td>{{ hit.context }}</td>
+          <td class="hit-actions">
+            <button
+              class="button small"
+              :disabled="running || loading || props.busy"
+              @click="locate(hit.id)"
+            >
+              定位命中
+            </button>
+            <button
+              type="button"
+              class="button small"
+              :disabled="
+                !props.batchAvailable ||
+                running ||
+                loading ||
+                props.busy ||
+                props.selectedNodeIds.has(hit.nodeId)
+              "
+              @click="locate(hit.id, true)"
+            >
+              {{ props.selectedNodeIds.has(hit.nodeId) ? '已加入' : '加入批量清单' }}
+            </button>
+            <BookmarkButton
+              :key="active + ':' + hit.id"
+              :evidence-id="props.evidenceId"
+              :target="{ kind: 'searchHit', searchId: active, hit: hit.id }"
+              :disabled="!props.batchAvailable || running || loading || props.busy"
+            />
+          </td>
+        </tr>
+      </template>
+    </UiDataTable>
+
+    <p v-if="result && !result.items.length && !result.partial && !result.expired" class="muted">
+      {{ page ? '当前页没有更多命中。' : '没有命中。' }}
+    </p>
+
+    <div v-if="result" class="search-footer">
+      <span class="muted mono">总数 {{ result.total ?? '未知' }} · 第 {{ page + 1 }} 页</span>
+      <div class="search-footer-actions">
+        <button
+          class="button small"
+          :disabled="!page || loading"
+          @click="
+            page--;
+            loadPage();
+          "
+        >
+          上一页命中
+        </button>
+        <button
+          class="button small"
+          :disabled="!result.nextCursor || loading"
+          @click="
+            page++;
+            loadPage();
+          "
+        >
+          下一页命中
+        </button>
+      </div>
+    </div>
+
+    <UiDisclosure title="搜索历史">
+      <template #meta>
+        <span class="muted mono">({{ runs.length }})</span>
+      </template>
+      <p v-if="!runs.length" class="muted">暂无历史搜索记录（内容命中保留最近 20 次）。</p>
+      <div v-for="run in runs" :key="run.id" class="history-item">
+        <div class="history-item-head">
+          <strong>
+            {{ run.mode === 'name' ? '文件名查询' : '内容搜索' }} · {{ run.query }}
+            {{ run.volumeKey ? ' · 分区 ' + run.volumeKey : '' }}
+          </strong>
+          <span class="badge">{{ run.state }}</span>
+          <span class="muted">
+            {{
+              run.view?.kind === 'ios-unlocked'
+                ? 'iOS 解锁逻辑视图'
+                : run.view?.kind === 'bitlocker-unlocked'
+                  ? 'BitLocker 解锁分区'
+                  : '原始检材视图'
+            }}
+          </span>
+          <button
+            class="button small"
+            style="margin-left: auto"
+            :disabled="running || loading"
+            @click="view(run)"
+          >
+            {{ run.mode === 'name' ? '再次查询' : '查看命中' }}
+          </button>
+        </div>
+        <p class="muted mono" :title="run.startedAt">
+          {{ formatDisplayTime(run.startedAt) }} {{ run.error ?? '' }}
+        </p>
+        <UiKeyValue :rows="[]" :raw="run" raw-label="来源与摘要" />
+      </div>
+    </UiDisclosure>
+  </section>
+</template>
+
+<style scoped>
+.search-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.search-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.search-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  margin-right: 4px;
+}
+.search-bar select {
+  width: auto;
+  height: 26px;
+  font-size: var(--fs-sm);
+}
+.search-query-input {
+  width: 240px;
+  max-width: 100%;
+  height: 26px;
+}
+.search-scope {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+}
+.search-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: auto;
+  max-height: 260px;
+  background: var(--pane);
+}
+.hit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.search-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.search-footer-actions {
+  display: flex;
+  gap: 6px;
+}
+.history-item {
+  border-top: 1px solid var(--line-soft);
+  padding: 8px 0 4px;
+}
+.history-item-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+</style>

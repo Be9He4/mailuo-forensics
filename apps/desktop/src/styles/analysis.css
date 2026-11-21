@@ -1,0 +1,212 @@
+.baseline-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.baseline-card {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 16px;
+}
+
+.baseline-card > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.baseline-card > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.baseline-card strong {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.baseline-card code {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.matrix-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+
+.matrix-toolbar > .table-search {
+  flex: 1;
+  height: 30px;
+}
+
+.matrix-toolbar input {
+  width: 100%;
+}
+
+.matrix-toolbar select {
+  width: 170px;
+  height: 30px;
+  font-size: var(--fs-sm);
+}
+
+.matrix-table-wrap {
+  max-height: 540px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.matrix-table td {
+  vertical-align: top;
+}
+
+.matrix-table td strong {
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+
+.matrix-table td small {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+
+.matrix-table td code {
+  display: block;
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+}
+
+.matrix-table td:nth-child(2) {
+  max-width: 420px;
+}
+
+.acquisition-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+}
+
+.acquisition-icon {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--accent);
+  background: var(--pane-2);
+  display: inline-flex;
+}
+
+.acquisition-banner > div:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.acquisition-banner h2 {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.acquisition-banner p {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  line-height: 1.55;
+  margin: 4px 0 6px;
+}
+
+.acquisition-banner code {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.report-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.report-card {
+  text-align: left;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.report-card:hover {
+  border-color: var(--accent);
+}
+
+.report-card.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--selected) 45%, var(--pane));
+}
+
+.report-card > .section-heading {
+  margin-bottom: 8px;
+  color: var(--accent);
+}
+
+.report-card h3 {
+  font-size: var(--fs-lg);
+  margin-bottom: 4px;
+}
+
+.report-card > p {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+.report-stats {
+  display: flex;
+  justify-content: space-between;
+  margin: 12px 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.report-stats strong {
+  display: block;
+  font: 600 var(--fs-xl) var(--mono);
+  color: var(--text);
+  margin-bottom: 2px;
+}
+
+.report-card > small {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  display: block;
+}
+
+.report-card > code {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.raw-report {
+  margin-top: 16px;
+}
+
+.raw-report pre {
+  max-height: 450px;
+  overflow: auto;
+  background: var(--bg);
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  margin-top: 12px;
+}

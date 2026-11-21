@@ -1,0 +1,23 @@
+--- a/src-tauri/src/core/filesystem/tree/fs_tree.rs
++++ b/src-tauri/src/core/filesystem/tree/fs_tree.rs
+@@ -111,7 +111,8 @@
+ 
+ #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+ pub struct Mactb {
+-    #[serde(default, skip_serializing_if = "Option::is_none")]
++    // The binary snapshot codec requires this positional Option even when absent.
++    #[serde(default)]
+     pub modified_source: Option<NtfsModifiedSource>,
+     pub modified: Option<String>,
+     pub accessed: Option<String>,
+--- a/src-tauri/src/core/catalog/snapshot/volume_snapshot.rs
++++ b/src-tauri/src/core/catalog/snapshot/volume_snapshot.rs
+@@ -60,7 +60,7 @@
+ /// no longer parses older bodies (the body is positional `bincode` — see the
+ /// module-level on-disk-format note). v2 = JSON header line + bincode frames;
+ /// v3 added the `FsNode.has_snapshot` field (ReFS file-snapshot marker).
+-pub const SNAPSHOT_SCHEMA: u32 = 3;
++pub const SNAPSHOT_SCHEMA: u32 = 4;
+ 
+ /// Safety cap so an auto-build on a multi-terabyte volume can't run forever
+ /// or fill the disk. When hit, the snapshot is marked `truncated` and the

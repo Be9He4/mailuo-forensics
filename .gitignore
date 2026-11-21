@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.mailuo/
+*.log
+coverage/
+artifacts/
+.env
+engines/bin/
+engines/runtime/
+.tools/
+.work/
+__pycache__/
+/SOURCE_MANIFEST.json

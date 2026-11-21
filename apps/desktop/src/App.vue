@@ -1,0 +1,518 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import {
+  Activity,
+  Boxes,
+  CheckCircle2,
+  ChevronDown,
+  FileSearch,
+  Fingerprint,
+  Folder,
+  FolderPlus,
+  Info,
+  MonitorDown,
+  Moon,
+  PanelBottom,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sun,
+  X,
+  XCircle,
+} from '@lucide/vue';
+import type { CaseRecord, TaskRecord } from '../../../packages/contracts/src/index';
+import { useWorkspace } from './stores/workspace';
+import Overview from './features/Overview.vue';
+import EvidenceBrowser from './features/EvidenceBrowser.vue';
+import CapabilityMatrix from './features/CapabilityMatrix.vue';
+import Acquisition from './features/Acquisition.vue';
+import { taskStateText } from './lib/task-state';
+import { formatBytesDisplay, formatExactBytes } from './lib/format';
+
+const store = useWorkspace();
+const caseRuntime = computed(() => store.workspace?.caseStates?.[store.activeCaseId]);
+const caseViewKey = computed(() => `${store.activeCaseId}:${caseRuntime.value?.generation ?? 0}`);
+const showCreate = ref(false);
+const caseName = ref('');
+const renameCaseId = ref('');
+const activeCases = computed(() => store.workspace?.cases.filter((item) => !item.archivedAt) ?? []);
+const archivedCases = computed(
+  () => store.workspace?.cases.filter((item) => item.archivedAt) ?? [],
+);
+const theme = ref('dark');
+const showTasks = ref(false);
+const caseMenu = ref(false);
+const caseMenuWrap = ref<HTMLElement | null>(null);
+const quickQuery = ref('');
+const quickSearchInput = ref<HTMLInputElement | null>(null);
+
+const duplicateCaseLabels = computed(() => {
+  const groups = new Map<string, string[]>();
+  for (const { name, id } of store.workspace?.cases ?? []) {
+    const ids = groups.get(name);
+    if (ids) ids.push(id);
+    else groups.set(name, [id]);
+  }
+  const labels = new Map<string, string>();
+  for (const ids of groups.values()) {
+    if (ids.length < 2) continue;
+    const prefixes = new Set(ids.map((id) => id.slice(0, 8)));
+    for (const id of ids) labels.set(id, prefixes.size === ids.length ? id.slice(0, 8) : id);
+  }
+  return labels;
+});
+
+function handleKey(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    quickSearchInput.value?.focus();
+    quickSearchInput.value?.select();
+  } else if (event.key === 'Escape') {
+    caseMenu.value = false;
+  }
+}
+
+function handleDocumentClick(event: MouseEvent) {
+  if (caseMenu.value && caseMenuWrap.value && !caseMenuWrap.value.contains(event.target as Node))
+    caseMenu.value = false;
+}
+
+const navigation = [
+  { id: 'overview', label: '案件概览', short: '概览', icon: Boxes },
+  { id: 'evidence', label: '检材分析', short: '检材', icon: FileSearch },
+  { id: 'acquisition', label: '现场采集', short: '采集', icon: MonitorDown },
+];
+
+const runningTasks = computed(
+  () =>
+    store.workspace?.tasks.filter(
+      (task) => task.state === 'running' || task.state === 'cancelling',
+    ) ?? [],
+);
+const running = computed(() => runningTasks.value.length);
+const leadTask = computed(() => runningTasks.value[0]);
+
+const engineStats = computed(() => {
+  const list = store.workspace?.engines ?? [];
+  return {
+    total: list.length,
+    available: list.filter((e) => e.state === 'available').length,
+  };
+});
+
+function taskPercent(task: TaskRecord): number | null {
+  if (task.batch && task.batch.total > 0)
+    return Math.min(100, Math.round((task.batch.completed / task.batch.total) * 100));
+  if (!task.total || task.total === '0') return null;
+  const p = Number(task.progress);
+  const t = Number(task.total);
+  if (!Number.isFinite(p) || !Number.isFinite(t) || t <= 0) return null;
+  return Math.min(100, Math.round((p / t) * 100));
+}
+
+function taskSummaryText(task: TaskRecord): string {
+  if (task.batch) {
+    const base = `${task.batch.completed} / ${task.batch.total} 已处理 · 成功 ${task.batch.succeeded} · 失败 ${task.batch.failed} · 取消 ${task.batch.cancelled}`;
+    return task.batch.currentPath
+      ? `${base} · ${task.batch.currentPath} (${formatBytesDisplay(task.batch.bytes ?? '0')} / ${formatBytesDisplay(task.batch.bytesTotal)})`
+      : base;
+  }
+  if (task.unlock) return task.stage ?? '准备解锁';
+  if (task.searchId) {
+    const unit = task.progressUnit === 'entries' ? '条目' : '文件';
+    const total = task.total === '0' && task.state === 'running' ? '—' : (task.total ?? '—');
+    return `${task.stage ?? '准备搜索'} · ${task.progress} / ${total} ${unit}`;
+  }
+  const stage = task.stage === 'verifying' ? '核对输出' : '读取／写入';
+  return `${stage} · ${formatBytesDisplay(task.progress)} / ${formatBytesDisplay(task.total)} (${task.progress} / ${task.total ?? '—'} bytes)`;
+}
+
+function submitQuickSearch() {
+  const text = quickQuery.value.trim();
+  if (!text) return;
+  if (!store.activeCase) {
+    store.error = '请先创建或打开一个案件，再搜索文件名。';
+    return;
+  }
+  if (store.activeCase.archivedAt || (caseRuntime.value && caseRuntime.value.state !== 'open')) {
+    store.error = '当前案件处于归档或关闭状态，请先打开案件。';
+    return;
+  }
+  const nativeList = store.evidence.filter((e) => e.kind === 'native');
+  if (!nativeList.length) {
+    store.error = '当前案件暂无原生检材；全局搜索仅支持已登记的原生检材。';
+    return;
+  }
+  if (!nativeList.some((e) => e.id === store.selectedEvidenceId))
+    store.selectedEvidenceId = nativeList[0].id;
+  store.error = '';
+  store.page = 'evidence';
+  void nextTick(() => {
+    store.quickSearch = { query: text, nonce: Date.now() };
+  });
+}
+
+let timer: ReturnType<typeof setInterval>;
+onMounted(async () => {
+  window.addEventListener('keydown', handleKey);
+  document.addEventListener('click', handleDocumentClick);
+  try {
+    await store.refresh();
+  } catch (reason) {
+    store.error = String(reason);
+  }
+  timer = setInterval(() => {
+    if (
+      store.workspace?.tasks.some((task) => task.state === 'running' || task.state === 'cancelling')
+    )
+      void store.refresh().catch((reason) => (store.error = String(reason)));
+  }, 900);
+});
+onUnmounted(() => {
+  clearInterval(timer);
+  window.removeEventListener('keydown', handleKey);
+  document.removeEventListener('click', handleDocumentClick);
+});
+
+function editCase(record?: CaseRecord) {
+  caseMenu.value = false;
+  store.error = '';
+  renameCaseId.value = record?.id ?? '';
+  caseName.value = record?.name ?? '';
+  showCreate.value = true;
+}
+function selectCase(id: string, archived = false) {
+  store.activeCaseId = id;
+  caseMenu.value = false;
+  if (archived) store.page = 'overview';
+}
+async function saveCase() {
+  const renamed = renameCaseId.value;
+  const result = renamed
+    ? await store.run<CaseRecord>({
+        operation: 'cases.rename',
+        caseId: renamed,
+        name: caseName.value,
+      })
+    : await store.createCase(caseName.value);
+  if (result) {
+    caseName.value = '';
+    showCreate.value = false;
+  }
+}
+function toggleTheme() {
+  theme.value = theme.value === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = theme.value;
+}
+</script>
+
+<template>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" @click.prevent="store.page = 'overview'" aria-label="脉络智证首页">
+        <span class="brand-icon"><Fingerprint :size="16" /></span>
+        <span>脉络<span class="brand-light">智证</span></span>
+      </a>
+      <span class="topbar-divider" aria-hidden="true"></span>
+      <div ref="caseMenuWrap" class="case-menu-wrap">
+        <button
+          class="case-switch"
+          :aria-expanded="caseMenu"
+          :aria-controls="caseMenu ? 'case-picker' : undefined"
+          :title="store.activeCase ? `案件：${store.activeCase.name}` : '创建或选择案件'"
+          @click="store.workspace?.cases.length ? (caseMenu = !caseMenu) : editCase()"
+        >
+          <span class="case-symbol"><Folder :size="14" /></span>
+          <span class="case-switch-name">{{ store.activeCase?.name ?? '尚未打开案件' }}</span>
+          <small
+            v-if="duplicateCaseLabels.has(store.activeCaseId)"
+            class="case-option-id"
+            :title="store.activeCaseId"
+            >ID {{ duplicateCaseLabels.get(store.activeCaseId) }}</small
+          >
+          <span v-else-if="store.activeCase?.archivedAt" class="case-switch-tag">已归档</span>
+          <ChevronDown :size="13" />
+        </button>
+        <div v-if="caseMenu" id="case-picker" class="case-picker">
+          <button
+            v-for="item in activeCases"
+            :key="item.id"
+            class="case-option"
+            :aria-current="item.id === store.activeCaseId ? 'true' : undefined"
+            @click="selectCase(item.id)"
+          >
+            <span>{{ item.name }}</span>
+            <small v-if="duplicateCaseLabels.has(item.id)" class="case-option-id" :title="item.id">
+              ID {{ duplicateCaseLabels.get(item.id) }}
+            </small>
+          </button>
+          <div v-if="activeCases.length" class="case-picker-divider"></div>
+          <button
+            v-if="
+              store.activeCase &&
+              !store.activeCase.archivedAt &&
+              (!caseRuntime || caseRuntime.state === 'open')
+            "
+            @click="editCase(store.activeCase)"
+          >
+            <Pencil :size="13" />重命名当前案件
+          </button>
+          <button @click="editCase()"><Plus :size="13" />创建案件</button>
+          <template v-if="archivedCases.length">
+            <div class="case-picker-divider"></div>
+            <div class="case-picker-label">已归档</div>
+            <button
+              v-for="item in archivedCases"
+              :key="item.id"
+              class="case-option"
+              :aria-current="item.id === store.activeCaseId ? 'true' : undefined"
+              @click="selectCase(item.id, true)"
+            >
+              <span>{{ item.name }}</span>
+              <small v-if="duplicateCaseLabels.has(item.id)" class="case-option-id" :title="item.id">
+                ID {{ duplicateCaseLabels.get(item.id) }}
+              </small>
+            </button>
+          </template>
+        </div>
+      </div>
+
+      <form class="topbar-search" @submit.prevent="submitQuickSearch">
+        <Search :size="14" />
+        <input
+          ref="quickSearchInput"
+          v-model="quickQuery"
+          aria-label="全局文件名搜索"
+          placeholder="在当前原生检材搜索文件名…"
+          maxlength="256"
+        />
+        <kbd>Ctrl K</kbd>
+      </form>
+
+      <div class="top-actions">
+        <button
+          v-if="store.activeCase || store.page !== 'overview'"
+          class="button small"
+          @click="editCase()"
+        >
+          <FolderPlus :size="14" />创建案件
+        </button>
+        <button
+          class="icon-button"
+          :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
+          aria-label="切换主题"
+          @click="toggleTheme"
+        >
+          <Sun v-if="theme === 'dark'" :size="16" /><Moon v-else :size="16" />
+        </button>
+      </div>
+    </header>
+
+    <div class="shell-body">
+      <aside class="rail">
+        <nav aria-label="主导航">
+          <button
+            v-for="item in navigation"
+            :key="item.id"
+            :class="['nav-item', { active: store.page === item.id }]"
+            :aria-label="item.label"
+            :title="item.label"
+            :disabled="
+              Boolean(store.activeCase?.archivedAt) && ['evidence', 'acquisition'].includes(item.id)
+            "
+            @click="store.page = item.id"
+          >
+            <component :is="item.icon" :size="18" />
+            <span class="nav-item-text">{{ item.short }}</span>
+          </button>
+        </nav>
+        <div class="rail-bottom">
+          <div class="rail-divider"></div>
+          <button
+            :class="['nav-item', { active: store.page === 'capabilities' }]"
+            aria-label="能力矩阵与引擎状态"
+            title="引擎状态、能力矩阵与上游基线"
+            @click="store.page = 'capabilities'"
+          >
+            <Info :size="18" />
+            <span class="nav-item-text">关于</span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="main-shell">
+        <div v-if="store.error" class="error-banner" role="alert">
+          <span>{{ store.error }}</span>
+          <button class="icon-button" @click="store.error = ''" aria-label="关闭错误">
+            <X :size="15" />
+          </button>
+        </div>
+        <main>
+          <Overview v-if="store.page === 'overview'" :key="caseViewKey" @create="editCase()" />
+          <div
+            class="page case-closed-notice"
+            v-else-if="store.page === 'evidence' && caseRuntime && caseRuntime.state !== 'open'"
+          >
+            <div class="notice warn">
+              案件当前为 {{ caseRuntime.state }}。请到案件概览完成资源释放并打开案件。
+            </div>
+          </div>
+          <EvidenceBrowser v-else-if="store.page === 'evidence'" :key="caseViewKey" />
+          <Acquisition v-else-if="store.page === 'acquisition'" :key="caseViewKey" />
+          <CapabilityMatrix v-else />
+        </main>
+
+        <section v-if="showTasks" class="task-drawer" aria-label="任务中心">
+          <div class="task-drawer-header">
+            <h3>
+              任务中心 <span>{{ store.workspace?.tasks.length ?? 0 }}</span>
+            </h3>
+            <button class="icon-button" @click="showTasks = false" aria-label="关闭任务中心">
+              <X :size="15" />
+            </button>
+          </div>
+          <div class="task-drawer-body">
+            <div v-if="!store.workspace?.tasks.length" class="muted">
+              当前没有任务。文件校验、搜索、导出和解锁会在这里显示真实进度与结果。
+            </div>
+            <div v-for="task in store.workspace?.tasks" :key="task.id" class="task-row">
+              <CheckCircle2
+                v-if="task.state === 'succeeded'"
+                :size="15"
+                style="color: var(--ok)"
+              />
+              <XCircle
+                v-else-if="task.state === 'failed' || task.state === 'interrupted'"
+                :size="15"
+                style="color: var(--error)"
+              />
+              <Activity v-else :size="15" />
+              <div>
+                <strong>{{ task.title }}</strong>
+                <small v-if="task.result && !task.batch" class="mono">{{ task.result }}</small>
+                <small v-else-if="!task.error">{{ taskSummaryText(task) }}</small>
+                <div
+                  v-if="task.state === 'running' && taskPercent(task) !== null"
+                  class="task-progress-bar"
+                >
+                  <div
+                    class="task-progress-fill"
+                    :style="{ width: `${taskPercent(task)}%` }"
+                  ></div>
+                </div>
+                <small v-if="task.error" class="task-error">{{ task.error }}</small>
+                <small v-if="task.state === 'unknown' && task.sourceState"
+                  >源状态：{{ task.sourceState }}</small
+                >
+                <small v-if="task.fileOperation?.destination" class="mono"
+                  >导出目标：{{ task.fileOperation.destination }}</small
+                >
+                <small v-if="task.batch?.destination" class="mono"
+                  >导出目录：{{ task.batch.destination }}</small
+                >
+                <small v-if="task.batch?.manifest" class="mono"
+                  >清单：{{ task.batch.manifest }}</small
+                >
+              </div>
+              <span
+                :class="[
+                  'badge',
+                  task.state === 'succeeded'
+                    ? 'teal'
+                    : task.state === 'failed' || task.state === 'interrupted'
+                      ? 'error'
+                      : task.state === 'partial'
+                        ? 'amber'
+                        : '',
+                ]"
+                >{{ taskStateText(task) }}</span
+              >
+              <button
+                v-if="task.state === 'running' && task.cancellable !== false"
+                class="button small"
+                @click="store.run({ operation: 'tasks.cancel', taskId: task.id })"
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <footer class="statusbar">
+      <span class="statusbar-item statusbar-readonly"><ShieldCheck :size="13" /> 原始检材只读</span>
+      <span class="status-divider"></span>
+      <span class="statusbar-item">
+        引擎
+        {{ engineStats.total ? `${engineStats.available}/${engineStats.total} 可用` : '—' }}
+        <button
+          aria-label="探测引擎"
+          title="重新探测引擎"
+          :disabled="store.loading"
+          @click="store.run({ operation: 'engines.probe' })"
+        >
+          <RefreshCw :size="11" />
+        </button>
+      </span>
+      <template v-if="leadTask">
+        <span class="status-divider"></span>
+        <span class="statusbar-task-pill" :title="formatExactBytes(leadTask.progress)">
+          <span class="statusbar-task-text">任务：{{ leadTask.title }}</span>
+          <span v-if="taskPercent(leadTask) !== null" class="statusbar-meter">
+            <span :style="{ width: `${taskPercent(leadTask)}%` }"></span>
+          </span>
+          <span v-if="taskPercent(leadTask) !== null" class="mono"
+            >{{ taskPercent(leadTask) }}%</span
+          >
+        </span>
+      </template>
+      <div class="statusbar-right">
+        <button @click="showTasks = !showTasks">
+          <PanelBottom :size="13" />任务中心<span v-if="running" class="running-count">{{
+            running
+          }}</span>
+        </button>
+        <span class="status-divider"></span>
+        <span>
+          {{ store.workspace?.environment.platform ?? '连接中' }} / Node
+          {{ store.workspace?.environment.node ?? '—' }}
+        </span>
+        <span class="status-version">0.10.0</span>
+      </div>
+    </footer>
+
+    <div v-if="showCreate" class="modal-backdrop" @click.self="showCreate = false">
+      <form class="modal" @submit.prevent="saveCase">
+        <div class="modal-icon"><FolderPlus :size="22" /></div>
+        <h2>{{ renameCaseId ? '重命名案件' : '创建案件' }}</h2>
+        <p>
+          {{
+            renameCaseId
+              ? '只修改显示名称，检材和历史记录保持原样。'
+              : '建立独立案件记录，再登记只读检材。'
+          }}
+        </p>
+        <label for="case-name">案件名称</label>
+        <input
+          id="case-name"
+          v-model="caseName"
+          class="input"
+          required
+          maxlength="120"
+          placeholder="输入案件名称"
+          autofocus
+        />
+        <p v-if="store.error" class="inline-error" role="alert">{{ store.error }}</p>
+        <div class="modal-actions">
+          <button type="button" class="button" @click="showCreate = false">取消</button>
+          <button class="button primary" :disabled="store.loading || !caseName.trim()">
+            {{ renameCaseId ? '保存名称' : '创建案件' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</template>

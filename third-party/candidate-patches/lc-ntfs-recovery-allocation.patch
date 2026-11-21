@@ -1,0 +1,376 @@
+diff --git a/src-tauri/src/commands/carving/carve_filesystem.rs b/src-tauri/src/commands/carving/carve_filesystem.rs
+--- a/src-tauri/src/commands/carving/carve_filesystem.rs
++++ b/src-tauri/src/commands/carving/carve_filesystem.rs
+@@ -194,6 +194,7 @@
+             },
+             readable,
+             initialized_size: None,
++            cluster_allocation: None,
+             source_path: None,
+             source_node: None,
+         }
+diff --git a/src-tauri/src/core/filesystem/recovery/layout.rs b/src-tauri/src/core/filesystem/recovery/layout.rs
+--- a/src-tauri/src/core/filesystem/recovery/layout.rs
++++ b/src-tauri/src/core/filesystem/recovery/layout.rs
+@@ -280,6 +280,7 @@
+             ),
+             readable: true,
+             initialized_size: None,
++            cluster_allocation: None,
+             source_path: None,
+             source_node: None,
+         }
+diff --git a/src-tauri/src/core/filesystem/recovery/volume.rs b/src-tauri/src/core/filesystem/recovery/volume.rs
+--- a/src-tauri/src/core/filesystem/recovery/volume.rs
++++ b/src-tauri/src/core/filesystem/recovery/volume.rs
+@@ -1,9 +1,9 @@
+ //! Per-volume enumeration and logical streaming, including lost volumes.
+ use super::*;
+ use crate::core::filesystem::volumes::{
+-    exfat::{parse_exfat_id, ExfatVolume},
+-    fat::{parse_fat_id, FatVolume},
+-    ntfs::{parse_ntfs_id, NtfsVolume},
++    exfat::{ExfatVolume, parse_exfat_id},
++    fat::{FatVolume, parse_fat_id},
++    ntfs::{AllocationAudit, ClusterAllocation, NtfsVolume, parse_ntfs_id},
+ };
+ 
+ pub(super) enum Reader<'a> {
+@@ -78,6 +78,7 @@
+     let directories = &mut output.directories;
+     let reader = Reader::open(image, recovered)?;
+     if let Reader::Ntfs(volume) = &reader {
++        let mut audit = AllocationAudit::new(volume, image);
+         let (edges, _, truncated) = volume.scan_tree_edges(200_000, cancel, &mut |done| {
+             progress(done, None, "Scanning NTFS MFT")
+         })?;
+@@ -124,9 +125,18 @@
+                     node: edge.node.clone(),
+                 });
+             }
++            let allocation = (edge.node.kind == NodeKind::File && edge.node.deleted).then(|| {
++                if recovered.lost {
++                    ClusterAllocation::Unknown
++                } else {
++                    audit.inspect(edge.record_number, cancel)
++                }
++            });
++            check_cancel(cancel)?;
+             add_candidate(
+                 edge.node,
+                 None,
++                allocation,
+                 format!("/{}", names.join("/")),
+                 volume_index,
+                 options,
+@@ -185,6 +195,7 @@
+             add_candidate(
+                 node,
+                 initialized_size,
++                None,
+                 format!("/{child_path}"),
+                 volume_index,
+                 options,
+@@ -202,6 +213,7 @@
+ fn add_candidate(
+     node: FsNode,
+     initialized_size: Option<u64>,
++    cluster_allocation: Option<ClusterAllocation>,
+     path: String,
+     volume_index: usize,
+     options: &RecoveryOptions,
+@@ -219,6 +231,7 @@
+         node,
+         readable,
+         initialized_size,
++        cluster_allocation,
+         source_path: None,
+         source_node: None,
+     });
+diff --git a/src-tauri/src/core/filesystem/recovery.rs b/src-tauri/src/core/filesystem/recovery.rs
+--- a/src-tauri/src/core/filesystem/recovery.rs
++++ b/src-tauri/src/core/filesystem/recovery.rs
+@@ -78,6 +78,9 @@
+     pub readable: bool,
+     /// exFAT initialized prefix; the remaining logical tail must be zero.
+     pub initialized_size: Option<u64>,
++    /// Allocation of the deleted NTFS stream in this scan's source snapshot.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub(crate) cluster_allocation: Option<super::volumes::ntfs::ClusterAllocation>,
+     pub source_path: Option<String>,
+     pub source_node: Option<FsNode>,
+ }
+diff --git a/src-tauri/src/core/filesystem/volumes/ntfs/allocation_audit.rs b/src-tauri/src/core/filesystem/volumes/ntfs/allocation_audit.rs
+new file mode 100644
+--- /dev/null
++++ b/src-tauri/src/core/filesystem/volumes/ntfs/allocation_audit.rs
+@@ -0,0 +1,257 @@
++//! Audit the physical clusters of a deleted default data stream against the
++//! captured volume bitmap. Allocation says nothing about historical bytes.
++use super::*;
++use anyhow::{Context, ensure};
++
++const BITMAP_RECORD: u64 = 6;
++const PAGE: u64 = 64 * 1024;
++const MAX_RANGES: usize = 16;
++
++#[derive(Debug, Clone, Serialize)]
++#[serde(tag = "status", rename_all = "camelCase")]
++pub(crate) enum ClusterAllocation {
++    Unknown,
++    NotApplicable,
++    Checked {
++        checked_clusters: u64,
++        allocated_clusters: u64,
++        allocated_ranges: Vec<AllocationRange>,
++        ranges_truncated: bool,
++    },
++}
++
++#[derive(Debug, Clone, Serialize)]
++pub(crate) struct AllocationRange {
++    start_lcn: u64,
++    cluster_count: u64,
++}
++
++pub(crate) struct AllocationAudit<'v, 'i> {
++    volume: &'v NtfsVolume<'i>,
++    image: &'v DiskImage,
++    bitmap_len: Option<u64>,
++    page: Option<(u64, Vec<u8>)>,
++}
++
++impl<'v, 'i> AllocationAudit<'v, 'i> {
++    pub(crate) fn new(volume: &'v NtfsVolume<'i>, image: &'v DiskImage) -> Self {
++        Self {
++            volume,
++            image,
++            bitmap_len: None,
++            page: None,
++        }
++    }
++
++    pub(crate) fn inspect(&mut self, inode: u64, cancel: &CancellationToken) -> ClusterAllocation {
++        match self.check(inode, cancel) {
++            Ok(result) => result,
++            Err(error) => {
++                tracing::debug!("NTFS cluster allocation for record {inode}: {error:#}");
++                ClusterAllocation::Unknown
++            }
++        }
++    }
++
++    fn check(&mut self, inode: u64, cancel: &CancellationToken) -> Result<ClusterAllocation> {
++        let (runs, faults) = self.image.collect_read_faults(|| self.physical_runs(inode));
++        ensure!(!faults.read_faults_detected, "unreliable NTFS data mapping");
++        let runs = runs?;
++        if runs.is_empty() {
++            return Ok(ClusterAllocation::NotApplicable);
++        }
++        let bitmap_len = match self.bitmap_len {
++            Some(length) => length,
++            None => {
++                let (length, faults) = self.image.collect_read_faults(|| self.validate_bitmap());
++                ensure!(
++                    !faults.read_faults_detected,
++                    "unreliable NTFS bitmap mapping"
++                );
++                let length = length?;
++                self.bitmap_len = Some(length);
++                length
++            }
++        };
++        let mut checked_clusters = 0;
++        let mut allocated = Allocated::default();
++        for (start, end) in runs {
++            checked_clusters += end - start;
++            let mut lcn = start;
++            while lcn < end {
++                ensure!(!cancel.is_cancelled(), "allocation check cancelled");
++                let byte = lcn / 8;
++                let page_start = byte / PAGE * PAGE;
++                ensure!(byte < bitmap_len, "NTFS bitmap does not cover data run");
++                if self
++                    .page
++                    .as_ref()
++                    .is_none_or(|(offset, _)| *offset != page_start)
++                {
++                    let length = (bitmap_len - page_start).min(PAGE) as usize;
++                    let (data, faults) = self.image.collect_read_faults(|| {
++                        self.volume.read_range(BITMAP_RECORD, page_start, length)
++                    });
++                    let data = data?;
++                    ensure!(
++                        !faults.read_faults_detected && data.len() == length,
++                        "unreliable NTFS bitmap read"
++                    );
++                    self.page = Some((page_start, data));
++                }
++                let (_, page) = self.page.as_ref().unwrap();
++                let stop = end.min((page_start + page.len() as u64) * 8);
++                for byte_index in byte..stop.div_ceil(8) {
++                    let base = byte_index * 8;
++                    let first = lcn.saturating_sub(base) as u32;
++                    let limit = (stop - base).min(8) as u32;
++                    let mask = (((1u16 << limit) - 1) ^ ((1u16 << first) - 1)) as u8;
++                    allocated.observe(base, page[(byte_index - page_start) as usize] & mask);
++                }
++                lcn = stop;
++            }
++        }
++        Ok(ClusterAllocation::Checked {
++            checked_clusters,
++            allocated_clusters: allocated.count,
++            allocated_ranges: allocated.ranges,
++            ranges_truncated: allocated.truncated,
++        })
++    }
++
++    fn physical_runs(&self, inode: u64) -> Result<Vec<(u64, u64)>> {
++        let mut reader = self.volume.reader();
++        let file = self.volume.ntfs.file(&mut reader, inode)?;
++        if let Some(point) = super::reparse::read_reparse(&file, &mut reader)? {
++            ensure!(
++                point.tag != super::reparse::WOF_TAG,
++                "WOF allocation is not audited"
++            );
++        }
++        let item = file
++            .data(&mut reader, "")
++            .context("missing unnamed NTFS data")??;
++        let attr = item.to_attribute()?;
++        if attr.is_resident() || attr.value_length() == 0 {
++            return Ok(Vec::new());
++        }
++        ensure!(
++            !attr
++                .flags()
++                .intersects(NtfsAttributeFlags::COMPRESSED | NtfsAttributeFlags::ENCRYPTED),
++            "compressed or encrypted allocation is not audited"
++        );
++        let initialized = attr
++            .storage_info()?
++            .context("missing NTFS storage geometry")?
++            .initialized_size;
++        ensure!(
++            initialized <= attr.value_length(),
++            "invalid initialized NTFS length"
++        );
++        let cluster = u64::from(self.volume.ntfs.cluster_size());
++        let limit = self.volume.ntfs.size().min(self.volume.backing.length());
++        let mut logical = 0;
++        let mut runs = Vec::new();
++        for extent in attr.data_extents(&mut reader)? {
++            if logical == initialized {
++                break;
++            }
++            ensure!(
++                extent.logical_offset == logical && extent.allocated_size > 0,
++                "incomplete NTFS storage map"
++            );
++            let len = extent.allocated_size.min(initialized - logical);
++            if let Some(position) = extent.data_position.value() {
++                let offset = position.get();
++                let end = offset.checked_add(len).context("NTFS cluster overflow")?;
++                ensure!(
++                    offset % cluster == 0 && end <= limit,
++                    "NTFS data run outside captured volume"
++                );
++                runs.push((offset / cluster, end.div_ceil(cluster)));
++            }
++            logical += len;
++        }
++        ensure!(logical == initialized, "incomplete NTFS storage map");
++        runs.sort_unstable();
++        let mut union: Vec<(u64, u64)> = Vec::new();
++        for (start, end) in runs {
++            if let Some(last) = union.last_mut() {
++                if start <= last.1 {
++                    last.1 = last.1.max(end);
++                    continue;
++                }
++            }
++            union.push((start, end));
++        }
++        Ok(union)
++    }
++
++    fn validate_bitmap(&self) -> Result<u64> {
++        let mut reader = self.volume.reader();
++        let file = self.volume.ntfs.file(&mut reader, BITMAP_RECORD)?;
++        let item = file
++            .data(&mut reader, "")
++            .context("missing NTFS volume bitmap")??;
++        let attr = item.to_attribute()?;
++        let len = attr.value_length();
++        ensure!(len > 0 && len <= u64::MAX / 8, "invalid NTFS bitmap length");
++        if let Some(storage) = attr.storage_info()? {
++            ensure!(
++                storage.initialized_size == len
++                    && !attr.flags().intersects(
++                        NtfsAttributeFlags::SPARSE
++                            | NtfsAttributeFlags::COMPRESSED
++                            | NtfsAttributeFlags::ENCRYPTED
++                    ),
++                "NTFS bitmap storage not fully initialized"
++            );
++            let mut next = 0u64;
++            for extent in attr.data_extents(&mut reader)? {
++                ensure!(
++                    extent.logical_offset == next && extent.data_position.value().is_some(),
++                    "NTFS bitmap storage gap"
++                );
++                next = next
++                    .checked_add(extent.allocated_size)
++                    .context("NTFS bitmap overflow")?;
++            }
++            ensure!(next >= len, "short NTFS bitmap mapping");
++        }
++        Ok(len)
++    }
++}
++
++#[derive(Default)]
++struct Allocated {
++    count: u64,
++    ranges: Vec<AllocationRange>,
++    truncated: bool,
++}
++
++impl Allocated {
++    fn observe(&mut self, base: u64, mut bits: u8) {
++        self.count += u64::from(bits.count_ones());
++        while bits != 0 && !self.truncated {
++            let offset = bits.trailing_zeros();
++            let len = (bits >> offset).trailing_ones();
++            let start = base + u64::from(offset);
++            if let Some(last) = self
++                .ranges
++                .last_mut()
++                .filter(|last| last.start_lcn + last.cluster_count == start)
++            {
++                last.cluster_count += u64::from(len);
++            } else if self.ranges.len() < MAX_RANGES {
++                self.ranges.push(AllocationRange {
++                    start_lcn: start,
++                    cluster_count: u64::from(len),
++                });
++            } else {
++                self.truncated = true;
++            }
++            bits &= !((((1u16 << len) - 1) << offset) as u8);
++        }
++    }
++}
+diff --git a/src-tauri/src/core/filesystem/volumes/ntfs.rs b/src-tauri/src/core/filesystem/volumes/ntfs.rs
+--- a/src-tauri/src/core/filesystem/volumes/ntfs.rs
++++ b/src-tauri/src/core/filesystem/volumes/ntfs.rs
+@@ -6,6 +6,8 @@
+ //! so the underlying image source (raw mmap, EWF, VMDK, BitLocker, ...) only
+ //! needs to expose a byte-addressable `read` API.
+ 
++mod allocation_audit;
++pub(crate) use allocation_audit::{AllocationAudit, ClusterAllocation};
+ mod backing;
+ mod deleted;
+ mod models;

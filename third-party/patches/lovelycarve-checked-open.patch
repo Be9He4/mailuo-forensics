@@ -1,0 +1,304 @@
+diff --git a/src-tauri/src/app/workflows/evidence.rs b/src-tauri/src/app/workflows/evidence.rs
+index de9ceaa..c7c0915 100644
+--- a/src-tauri/src/app/workflows/evidence.rs
++++ b/src-tauri/src/app/workflows/evidence.rs
+@@ -116,7 +116,7 @@ pub async fn physical_disks_list() -> Result<Vec<PhysicalDisk>, AppError> {
+ 
+ mod indexed;
+ mod load;
+-pub(crate) use load::image_load;
++pub(crate) use load::{image_load, image_load_checked};
+ 
+ mod unload;
+ pub(crate) use unload::{image_unload, purge_image_scans, remove_image_runtime};
+diff --git a/src-tauri/src/app/workflows/evidence/load.rs b/src-tauri/src/app/workflows/evidence/load.rs
+index fe65267..d5f57b7 100644
+--- a/src-tauri/src/app/workflows/evidence/load.rs
++++ b/src-tauri/src/app/workflows/evidence/load.rs
+@@ -2,11 +2,13 @@
+ use super::*;
+ use crate::core::evidence::image::EvidenceCache;
+ use crate::core::evidence::image::RawReadMode;
++use crate::core::evidence::readers::folder_image::FolderSourceIdentity;
+ use crate::core::filesystem::evidence_session::EvidenceSession;
+ 
+ struct ImageOpenOptions {
+     qcow_key: Option<qcow2::EncryptionKey>,
+     raw_read_mode: RawReadMode,
++    expected_identity: Option<FolderSourceIdentity>,
+ }
+ 
+ /// Map an [`OpenProgress`] to a localized `image-load-progress` event, throttling
+@@ -98,6 +100,29 @@ pub async fn image_load(
+     task_id: Option<String>,
+     case_dir: Option<String>,
+     raw_read_mode: RawReadMode,
++) -> Result<ImageInfo, AppError> {
++    image_load_checked(
++        app,
++        state,
++        path,
++        qcow_key,
++        task_id,
++        case_dir,
++        raw_read_mode,
++        None,
++    )
++    .await
++}
++
++pub(crate) async fn image_load_checked(
++    app: AppHandle,
++    state: State<'_, AppState>,
++    path: String,
++    qcow_key: Option<qcow2::EncryptionKey>,
++    task_id: Option<String>,
++    case_dir: Option<String>,
++    raw_read_mode: RawReadMode,
++    expected_identity: Option<FolderSourceIdentity>,
+ ) -> Result<ImageInfo, AppError> {
+     let reference_id = uuid::Uuid::parse_str(&path).ok().map(|id| id.to_string());
+     let assembled_reference = path
+@@ -208,6 +233,7 @@ pub async fn image_load(
+         ImageOpenOptions {
+             qcow_key,
+             raw_read_mode,
++            expected_identity,
+         },
+         &task,
+         generation,
+@@ -245,6 +271,7 @@ async fn load_image_runtime(
+     let ImageOpenOptions {
+         qcow_key,
+         raw_read_mode,
++        expected_identity,
+     } = options;
+     let token = task.token();
+     let context = state.image_load_context.lock().await;
+@@ -268,6 +295,7 @@ async fn load_image_runtime(
+             // Already loaded this session — still fold it into the active case
+             // (idempotent: evidence registration, fresh snapshots are reused).
+             let info = existing.info();
++            check_source_identity(&info, expected_identity.as_ref())?;
+             if let Err(error) =
+                 crate::app::workflows::snapshot::case_snapshot::register_and_snapshot(
+                     app, state, existing,
+@@ -353,7 +381,7 @@ async fn load_image_runtime(
+                     .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+             }) || std::fs::metadata(&path)
+                 .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+-            if missing || path.starts_with("assembled://") {
++            if expected_identity.is_none() && (missing || path.starts_with("assembled://")) {
+                 if let Some(indexed) =
+                     super::indexed::open_indexed_evidence(state, &image_id, &path).await?
+                 {
+@@ -364,6 +392,7 @@ async fn load_image_runtime(
+         }
+     };
+     let info = image.info();
++    check_source_identity(&info, expected_identity.as_ref())?;
+     tracing::info!(
+         "image_load opened id={} format={:?} size={} partitions={} elapsed={:.3?}",
+         info.id,
+@@ -397,6 +426,77 @@ async fn load_image_runtime(
+     Ok(info)
+ }
+ 
++// Check the reader's captured root before publishing it or starting a case snapshot.
++fn check_source_identity(
++    info: &ImageInfo,
++    expected: Option<&FolderSourceIdentity>,
++) -> Result<(), AppError> {
++    let Some(expected) = expected else {
++        return Ok(());
++    };
++    let matches = info.source_identity.as_ref().is_some_and(|actual| {
++        source_path_key(&actual.path) == source_path_key(&expected.path)
++            && actual.device == expected.device
++            && actual.file_id == expected.file_id
++    });
++    if matches {
++        Ok(())
++    } else {
++        Err(AppError::source_changed(
++            "SOURCE_CHANGED: 搜索重新打开的目录与登记身份不符",
++        ))
++    }
++}
++
++fn source_path_key(path: &str) -> String {
++    #[cfg(windows)]
++    {
++        let path = path.replace('/', "\\");
++        let path = if let Some(unc) = path.strip_prefix("\\\\?\\UNC\\") {
++            format!("\\\\{unc}")
++        } else {
++            path.strip_prefix("\\\\?\\").unwrap_or(&path).to_owned()
++        };
++        path.trim_end_matches('\\').to_lowercase()
++    }
++    #[cfg(not(windows))]
++    {
++        path.to_owned()
++    }
++}
++
+ #[cfg(test)]
+ #[path = "tests.rs"]
+ mod tests;
++
++#[cfg(test)]
++mod checked_source_tests {
++    use super::*;
++    #[test]
++    fn checked_source_rejects_other_root_before_publication() {
++        let root = tempfile::tempdir().unwrap();
++        let first = root.path().join("first");
++        let second = root.path().join("second");
++        std::fs::create_dir(&first).unwrap();
++        std::fs::create_dir(&second).unwrap();
++        let a = crate::core::evidence::image::DiskImage::open(&first).unwrap();
++        let b = crate::core::evidence::image::DiskImage::open(&second).unwrap();
++        let info = a.info();
++        let expected = info.source_identity.as_ref().unwrap();
++        check_source_identity(&info, Some(expected)).unwrap();
++        assert!(check_source_identity(&b.info(), Some(expected)).is_err());
++        assert_ne!(a.evidence_fingerprint(), b.evidence_fingerprint());
++    }
++    #[cfg(windows)]
++    #[test]
++    fn checked_source_normalizes_handle_path_prefixes() {
++        assert_eq!(
++            source_path_key(r"\\?\C:\Evidence"),
++            source_path_key("c:/evidence")
++        );
++        assert_eq!(
++            source_path_key(r"\\?\UNC\host\share"),
++            source_path_key(r"\\host\share")
++        );
++    }
++}
+diff --git a/src-tauri/src/app/workflows/snapshot/case_snapshot/registration.rs b/src-tauri/src/app/workflows/snapshot/case_snapshot/registration.rs
+index b039211..e89dfc1 100644
+--- a/src-tauri/src/app/workflows/snapshot/case_snapshot/registration.rs
++++ b/src-tauri/src/app/workflows/snapshot/case_snapshot/registration.rs
+@@ -219,7 +219,7 @@ pub(super) fn retire_outdated_backup_views(
+     case: &mut CaseState,
+     image: &EvidenceSession,
+ ) -> anyhow::Result<()> {
+-    if !image.has_expanded_backups() {
++    if !image.has_expanded_backups() && image.info().source_identity.is_none() {
+         return Ok(());
+     }
+     let fingerprint = image.evidence_fingerprint();
+@@ -231,7 +231,7 @@ pub(super) fn retire_outdated_backup_views(
+         .collect();
+     for volume_key in stale {
+         tracing::info!(
+-            "retiring outdated backup projection image={} volume={volume_key}",
++            "retiring outdated source projection image={} volume={volume_key}",
+             image.id
+         );
+         case.drop_volume(&image.id, &volume_key)?;
+diff --git a/src-tauri/src/cli/commands.toml b/src-tauri/src/cli/commands.toml
+index 828aaaa..5bb418f 100644
+--- a/src-tauri/src/cli/commands.toml
++++ b/src-tauri/src/cli/commands.toml
+@@ -60,6 +60,7 @@ dir = "案件目录"
+ key = "SQLCipher 等加密数据库的密钥（JSON）"
+ 
+ [groups]
++"searches sources" = "核验搜索来源身份"
+ "searches jobs" = "后台内容搜索任务"
+ "searches records" = "工作区内搜索历史及命中"
+ "files jobs" = "单文件后台哈希与导出任务"
+@@ -1899,6 +1900,18 @@ default = "0"
+ type = "number"
+ default = 50
+ 
++[[command]]
++path = "searches sources open"
++native = "checked-source"
++summary = "核验目录身份后打开搜索来源"
++category = "action"
++[command.params.path]
++type = "string"
++required = true
++[command.params.expectedIdentity]
++type = "json"
++required = true
++
+ [[command]]
+ path = "searches jobs create"
+ native = "search-job"
+diff --git a/src-tauri/src/cli/native.rs b/src-tauri/src/cli/native.rs
+index 9dd993f..c19a709 100644
+--- a/src-tauri/src/cli/native.rs
++++ b/src-tauri/src/cli/native.rs
+@@ -231,6 +231,7 @@ pub async fn run(
+         Some("files-get") => files_get(exec, &values, target).await,
+         Some("files-read") => files_read(exec, &values, target, text_output).await,
+         Some("files-job") => super::file_jobs::start(exec, &values, target).await,
++        Some("checked-source") => super::search_jobs::open_source(exec, &values).await,
+         Some("search-job") => super::search_jobs::start(exec, &values).await,
+         Some("search-records") => super::search_jobs::records(exec, &values).await,
+         Some("files-search") => {
+diff --git a/src-tauri/src/cli/search_jobs.rs b/src-tauri/src/cli/search_jobs.rs
+index 922548e..b5b5f43 100644
+--- a/src-tauri/src/cli/search_jobs.rs
++++ b/src-tauri/src/cli/search_jobs.rs
+@@ -114,3 +114,35 @@ pub(super) async fn start(exec: &Exec, values: &Map<String, Value>) -> Result<Ou
+     });
+     Ok(Output::json(json!({"searchId": search_id})))
+ }
++
++/// Open a directory only if the reader captured its registered identity.
++pub(super) async fn open_source(
++    exec: &Exec,
++    values: &Map<String, Value>,
++) -> Result<Output, CliError> {
++    let path = values
++        .get("path")
++        .and_then(Value::as_str)
++        .ok_or_else(|| CliError::invalid("missing path"))?
++        .to_owned();
++    let expected = serde_json::from_value(
++        values
++            .get("expectedIdentity")
++            .cloned()
++            .ok_or_else(|| CliError::invalid("missing expectedIdentity"))?,
++    )
++    .map_err(super::internal_error)?;
++    let info = crate::app::workflows::evidence::image_load_checked(
++        exec.host.clone(),
++        State::new(&exec.state),
++        path,
++        None,
++        None,
++        None,
++        crate::core::evidence::image::RawReadMode::default(),
++        Some(expected),
++    )
++    .await
++    .map_err(super::command_error)?;
++    super::json_output(info)
++}
+diff --git a/src-tauri/src/core/evidence/image/metadata.rs b/src-tauri/src/core/evidence/image/metadata.rs
+index a6b86db..f935df2 100644
+--- a/src-tauri/src/core/evidence/image/metadata.rs
++++ b/src-tauri/src/core/evidence/image/metadata.rs
+@@ -93,6 +93,14 @@ impl DiskImage {
+         hasher.update(self.path.to_string_lossy().as_bytes());
+         hasher.update([0]);
+         hasher.update(self.len().to_le_bytes());
++        if let Some(folder) = &self.folder {
++            let identity = folder.source_identity();
++            hasher.update(b"folder-root-identity-v1\0");
++            for value in [&identity.path, &identity.device, &identity.file_id] {
++                hasher.update(value.as_bytes());
++                hasher.update([0]);
++            }
++        }
+         if self.raw_read_mode() == RawReadMode::Force {
+             hasher.update(b"forced-raw-v1\0");
+         }

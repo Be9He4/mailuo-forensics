@@ -1,0 +1,86 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -133,6 +133,10 @@
+ 
+ fn main() {
+     let args: Vec<String> = std::env::args().collect();
++    if args.iter().skip(1).any(|a| a.starts_with("--verify-event") || ["--xpath", "--max", "--output"].contains(&a.as_str())) {
++        std::process::exit(match verify_event_file(&args) { Ok(()) => 0, Err(e) => { eprintln!("offline validation: {e}"); 2 } });
++    }
++
+     if args.len() > 1 {
+         attach_parent_console();
+     }
+@@ -284,3 +288,32 @@
+   assert_eq!(export_root_arg(&[]).unwrap(),None);
+  }
+ }
++
++fn verify_event_file(args: &[String]) -> Result<(), String> {
++    let mut values = std::collections::HashMap::new();
++    let allowed = ["--verify-event-file", "--xpath", "--max", "--output"];
++    let mut i=1;
++    while i<args.len() {
++        let key=&args[i];
++        if !allowed.contains(&key.as_str()) || i+1>=args.len() || values.insert(key.as_str(),args[i+1].as_str()).is_some() { return Err("invalid or duplicate arguments".into()); }
++        i+=2;
++    }
++    let get=|k:&str| values.get(k).copied().ok_or_else(||format!("missing {k}"));
++    let input=get("--verify-event-file")?; let xpath=get("--xpath")?;
++    // Structured XML can choose its own event source. File verification accepts XPath selectors only.
++    if !xpath.trim_start().starts_with('*') { return Err("offline query must be a file XPath selector".into()); }
++    let max=get("--max")?.parse::<usize>().map_err(|_|"invalid max")?;
++    if !(1..=50000).contains(&max) { return Err("max outside 1..50000".into()); }
++    let path=std::path::Path::new(input);
++    let stat=std::fs::symlink_metadata(path).map_err(|e|e.to_string())?;
++    if !stat.is_file() || stat.file_type().is_symlink() { return Err("input must be an ordinary EVTX file".into()); }
++    let output=get("--output")?;
++    let result=collect::eventlog::query_file(input,xpath,max);
++    let body=serde_json::json!({"kind":"offline-event-verification","diagnostic":result.diagnostic,"xml":result.xml,"parsedCount":result.events.len()});
++    use std::io::Write;
++    let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(output).map_err(|e|e.to_string())?;
++    file.write_all(serde_json::to_string(&body).map_err(|e|e.to_string())?.as_bytes()).map_err(|e|e.to_string())?;
++    file.sync_all().map_err(|e|e.to_string())?;
++    if !result.diagnostic.issues.is_empty() { return Err("query failed or returned partial data; inspect private diagnostics".into()); }
++    Ok(())
++}
+--- a/src/collect/eventlog.rs
++++ b/src/collect/eventlog.rs
+@@ -37,13 +37,18 @@
+ }
+ 
+ #[derive(Debug)]
+-pub struct QueryOutcome { pub events: Vec<RawEvent>, pub diagnostic: crate::model::EventQueryDiagnostic }
++pub struct QueryOutcome { pub events: Vec<RawEvent>, pub diagnostic: crate::model::EventQueryDiagnostic, pub xml: Vec<String> }
+ pub fn query(channel: &str, xpath: &str, max: usize) -> QueryOutcome {
++    query_target(channel, xpath, max, false)
++}
++pub fn query_file(path: &str, xpath: &str, max: usize) -> QueryOutcome { query_target(path, xpath, max, true) }
++fn query_target(channel: &str, xpath: &str, max: usize, file: bool) -> QueryOutcome {
++    let mut xml_records = Vec::new();
+     let mut diagnostic = crate::model::EventQueryDiagnostic { channel: channel.into(), xpath: xpath.into(), limit: max, ..Default::default() };
+     let mut out = Vec::new();
+     unsafe {
+         let wc = wide(channel); let wq = wide(xpath);
+-        match EvtQuery(None, PCWSTR(wc.as_ptr()), PCWSTR(wq.as_ptr()), EvtQueryChannelPath.0 | EvtQueryReverseDirection.0) {
++        match EvtQuery(None, PCWSTR(wc.as_ptr()), PCWSTR(wq.as_ptr()), (if file { EvtQueryFilePath.0 } else { EvtQueryChannelPath.0 }) | EvtQueryReverseDirection.0) {
+             Err(e) => diagnostic.issues.push(format!("query: {} ({:#x})", e.message(), e.code().0)),
+             Ok(h) => {
+                 let h = EvtHandle(h); let mut handles = [0isize;64]; let mut buf = vec![0u16;8192];
+@@ -68,6 +73,7 @@
+                             Err(e) => diagnostic.issues.push(format!("render: {} ({:#x})", e.message(),e.code().0)),
+                             Ok(()) => {
+                                 let xml=String::from_utf16_lossy(&buf[..(used as usize/2).min(buf.len())]);
++                                if file { xml_records.push(xml.trim_end_matches('\0').to_string()); }
+                                 match parse_xml(xml.trim_end_matches('\0')) { Some(e) => out.push(e), None => diagnostic.issues.push("parse: invalid event XML".into()) }
+                             }
+                         }
+@@ -78,7 +84,7 @@
+         }
+     }
+     diagnostic.returned_count=out.len();
+-    QueryOutcome { events: out, diagnostic }
++    QueryOutcome { events: out, diagnostic, xml: xml_records }
+ }
+ 
+ fn allowed_bits_host(url: &str) -> bool {

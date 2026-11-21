@@ -1,0 +1,361 @@
+{
+  "schemaVersion": "1.0.0",
+  "sources": [
+    {
+      "name": "LovelyCarve",
+      "repository": "https://github.com/LovelyTeams/LovelyCarve.git",
+      "commit": "cf727b2bb09002e2513762cf3989cd3bccf0d8f8",
+      "license": "AGPL-3.0-only",
+      "files": {
+        "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+        "src-tauri/Cargo.toml": "86e3a9f187a606e8c68d6569925024917c6efea258d99a504c56c170346fbbe8",
+        "src-tauri/Cargo.lock": "5ce90a0445684cee69fa3660bb19aabf223217f6b9d2872ca4f2ce5bf304fea4",
+        "src-tauri/src/lib.rs": "c5851d560bfa1d78c5b58918a62442dbc392650ec1a4d1c6b9ab6bf10276e1dd",
+        "src-tauri/src/cli/commands.toml": "59aed9b596c87b2c0fd9ca2fd709798b224094e7c543d76c41cdf75b127b4ac2",
+        "bun.lock": "e516b2addfe3b383354de5942db9c67557fcd8d440a2b79b8bbd3e33f92a5bbc"
+      },
+      "pluginsCommit": "fd742cdede791f8ec3f76e40bcd15a90ab7f6020"
+    },
+    {
+      "name": "LovelyWinInspect",
+      "repository": "https://github.com/LovelyTeams/LovelyWinInspect.git",
+      "commit": "525087c48a96967705936ed2de3c736385e69931",
+      "license": "AGPL-3.0-only",
+      "files": {
+        "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+        "README.md": "556a680f8b73383890920b64fe3a4a1dcab528d2ffaabf4404106b1e228141d4",
+        "Cargo.toml": "4b5cbea31274127aad41b58068897e632226878c38fb10e50a65591b998a5d35",
+        "Cargo.lock": "716307273ad5ae7ff4de956870cbfac15781e7e533cc2c472c6d5d78842a8e56"
+      }
+    }
+  ],
+  "verification": "source-inventory-only",
+  "localPatches": [
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-folder-boundary.patch",
+      "sha256": "22a6f7afe566d34b58403a89ac307b91b03dc35016c9376521cfb201576ddae2",
+      "files": {
+        "src-tauri/src/core/evidence/image.rs": {
+          "sha256Lf": "5b6e9f10332c3141cb6f6de26ca672679e138337c0d071547738fb532be489ec"
+        },
+        "src-tauri/src/core/evidence/image/metadata.rs": {
+          "sha256Lf": "e82e64debd6606369e93f4245b2dcccb0efb2980b75527a99137e87ab158ef5f"
+        },
+        "src-tauri/src/core/evidence/readers/folder_image.rs": {
+          "sha256Lf": "5a32fec319ad5cd40bf69f8afacd2f131f85a92e769cc67ba534201339bd54bc"
+        },
+        "src-tauri/src/core/evidence/readers/folder_image/ios.rs": {
+          "sha256Lf": "fa0c36f3fed8c6c406687e47b27e8e0e9d4ea92aebe89810c99b22b01384529c"
+        },
+        "src-tauri/src/core/evidence/readers/folder_image/ios_tests.rs": {
+          "sha256Lf": "d2c358461320ea828d4b8b2d359084543ac333eca160d27eac4120fb5cf40ec1"
+        },
+        "src-tauri/vendor/ios-backup/UPSTREAM.md": {
+          "sha256Lf": "f4cd21d6acf5235e263b0762c191e8451c6fa4b4ddb4eddaa706d91c9ffc81ea"
+        },
+        "src-tauri/vendor/ios-backup/core/src/backup/stream.rs": {
+          "sha256Lf": "9aa47d9928796c20d9bbb3552ad4dc79f41f262e4478bcf8e7aa533ad22dd7d0"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-file-jobs.patch",
+      "sha256": "776fecbf6c25cf5e3e4ad9c35c3b90f219e8aca2ea8f87f0ae26a780ff5a81b5",
+      "files": {
+        "src-tauri/src/cli.rs": {
+          "sha256Lf": "b810859ffab148706373f20b656d80d6f1fe7cd0670d64045848475ffb9cac38"
+        },
+        "src-tauri/src/cli/commands.toml": {
+          "sha256Lf": "9f8e2aa05983d20e710d5bfa7c01316b320d041b9b19b6497fb3ff0c3a67a990"
+        },
+        "src-tauri/src/cli/file_jobs.rs": {
+          "sha256Lf": "91a172ab255e82a5e5f7326d4adb626a6e98b89bfaade6ae31c77c36e8a45827"
+        },
+        "src-tauri/src/cli/native.rs": {
+          "sha256Lf": "50ef2c86d0a7e6fbb892f1fe3a77861774ef035f09389fc55a59aac57941d962"
+        },
+        "src-tauri/src/task_manager/resources.rs": {
+          "sha256Lf": "e63eace889e510825fdb9f840a6dbfb244f23a2d4001f2213a399d9ae4fea906"
+        },
+        "src-tauri/src/task_manager/types.rs": {
+          "sha256Lf": "d90f59b0d72d3ce9c2d6f1891425fd97c924da3163e1dea1d6ead1d12eb6d036"
+        },
+        "src-tauri/src/task_manager/view.rs": {
+          "sha256Lf": "2f0d7fb35a78c7882193b7afc411e0ff5cc9af75e052ebb0b6b8a68950c2eb65"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-search-jobs.patch",
+      "sha256": "8bd4e70b484311cfbc8fcd247d58f45def578db84be066f0fe2d1fc2b0c81336",
+      "files": {
+        "src-tauri/src/cli.rs": {
+          "sha256Lf": "4d27d178cbd3b7757752cbd239e0ed2382f0b037d31e95ace75fe46f524d5df4"
+        },
+        "src-tauri/src/cli/commands.toml": {
+          "sha256Lf": "10895ef98040cf2c2a26072082756bdf95f3db6f33a591128bb268440815a1b3"
+        },
+        "src-tauri/src/cli/native.rs": {
+          "sha256Lf": "3638cd6c340209e47b6a18768470dfae0145e334189a3d423ebc39fd7f8a1b66"
+        },
+        "src-tauri/src/commands/search/global_search.rs": {
+          "sha256Lf": "b5ff5483f4b35350814a79e930b177d9cf6870d50a2d7f1684d3b7e33fe41ac3"
+        },
+        "src-tauri/src/cli/search_jobs.rs": {
+          "sha256Lf": "ee516102bffdc511a755155407dbba181fe0029315a35474a56f397270744784"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-checked-open.patch",
+      "sha256": "3ab4a1ec411b5ffbce18830ebff573ffe6bd5475b8e1983b1c102126df75f4a6",
+      "files": {
+        "src-tauri/src/cli/commands.toml": {
+          "sha256Lf": "8ba894fbab4f821d1f4455ee25c637ae4122dcf689943cd91c3797666882947e"
+        },
+        "src-tauri/src/cli/native.rs": {
+          "sha256Lf": "b6e5feaf41320396a6005413bdb4d05a8f0346dc402294f9dcdd457ce1f1f3d4"
+        },
+        "src-tauri/src/cli/search_jobs.rs": {
+          "sha256Lf": "e6578065554750a2d9628658534f54488add6d42554e071a1249149e9c857543"
+        },
+        "src-tauri/src/core/evidence/image/metadata.rs": {
+          "sha256Lf": "77a1ada803f657f7e3ab1bfdbd3d7730c9c31d57c6ec3a54f303673319a29634"
+        },
+        "src-tauri/src/app/workflows/evidence.rs": {
+          "sha256Lf": "37bb3139c66c128ef6b1ee9f00fe28e52ceaee77df6f2e3914beeb56ad16122b"
+        },
+        "src-tauri/src/app/workflows/evidence/load.rs": {
+          "sha256Lf": "0448fb1071997557178d6837f7ee152b0736104a03015b3f138efd1ea98cd173"
+        },
+        "src-tauri/src/app/workflows/snapshot/case_snapshot/registration.rs": {
+          "sha256Lf": "94b1a5a98ec10c9f8c4af06f4e6f0472939f679f3c6511595ca324f014be60bf"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-search-repairs.patch",
+      "sha256": "552aca6eeafc6429b890e2786e0b4db53e0176b715f2ed44eaa0d616eb1150e0",
+      "files": {
+        "src-tauri/src/core/evidence/image/metadata.rs": {
+          "sha256Lf": "1ca401b267d51597d949af6567bcfc9cd70347d360370ae4716b40387eae52e8"
+        },
+        "src-tauri/src/core/evidence/readers/folder_image.rs": {
+          "sha256Lf": "e495912a05b1b00ae955aea0d7700a014d2ef5a168afb3f167ecf175c84d441d"
+        },
+        "src-tauri/src/core/evidence/readers/folder_image/ios.rs": {
+          "sha256Lf": "38e08f41c309039d8af2e6e71b6ed73515ab0f2f8c4e4ef0e694aa85bc9888b7"
+        },
+        "src-tauri/src/core/catalog/snapshot/volume_snapshot/build.rs": {
+          "sha256Lf": "d618aa81e4b70bd37ac29a2d0c0a905354745c351f4d4f69550cd832e41035cc"
+        },
+        "src-tauri/src/commands/filesystem/filesystem.rs": {
+          "sha256Lf": "31aab74b5fd91f66de74bfbdefcf99ad5fd10425930ff42290b184d662c82931"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-ios-unlock-jobs.patch",
+      "sha256": "0c14709e1e45689b49d3726c67b93b8f5c06da14ebcb6ab710205dad96a3208e",
+      "files": {
+        "src-tauri/src/cli.rs": {
+          "sha256Lf": "6997257f34d7a969a4edbda330e18c56ba969f748003d2ee7e532e536ac87c8c"
+        },
+        "src-tauri/src/cli/commands.toml": {
+          "sha256Lf": "d58a469875498587168511ecbc330a7ed32c1bc1fc200a0aab23908fd14fef15"
+        },
+        "src-tauri/src/cli/native.rs": {
+          "sha256Lf": "91e69b78f1b27e270c0d61e9f0311ca1be89b094bbbd131dc78264b4757f3675"
+        },
+        "src-tauri/src/task_manager/resources.rs": {
+          "sha256Lf": "746e4c23cc96d5a311fd4fceb901e493d811fcc1abc26abb98b9c460bc201a08"
+        },
+        "src-tauri/src/task_manager/types.rs": {
+          "sha256Lf": "a0ea2e38f0691290a48756858a0b4766061dbf072b0b24a98c2a7d93aa7241df"
+        },
+        "src-tauri/src/task_manager/view.rs": {
+          "sha256Lf": "ad128c20f40b63e651f26a28cb14329b9b1ace165f7e2fb9b0b27c28101467b9"
+        },
+        "src-tauri/src/core/evidence/image/open.rs": {
+          "sha256Lf": "f01fbe6e2da01e48a69d3f812ac758a9ea2680d9fd8dded9ae18fb46a9a6a90c"
+        },
+        "src-tauri/src/core/evidence/readers/folder_image/ios.rs": {
+          "sha256Lf": "98ba2b615b2e7f15a03267fb812001444fff538d07ae900da16e2c7ecd9bc886"
+        },
+        "src-tauri/src/core/evidence/readers/folder_image/ios_tests.rs": {
+          "sha256Lf": "aa4c97aa2cdbfd58024108944842a4eb9a614946759f8e7d45ff6d3d475eb817"
+        },
+        "src-tauri/src/app/workflows/evidence.rs": {
+          "sha256Lf": "8eb425706b0a31fea28937931d97faf625dcf37ae5d34622c3266e8c1fa3ecde"
+        },
+        "src-tauri/src/app/workflows/evidence/load.rs": {
+          "sha256Lf": "dfebeb9d24b065cc078b3dd90682a83022d752f1d212eadb5aa2ea5e7dee0b73"
+        },
+        "src-tauri/src/cli/ios_jobs.rs": {
+          "sha256Lf": "6f9c94c21d719a006a7121a7f1de387b0a5881662cafe2045c265b33b98516b2"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-bitlocker-jobs.patch",
+      "sha256": "96bdeff0a3d085bb3acd1efcafbe636163ed61c6cda6e7d2ea8c6857115f6e16",
+      "files": {
+        "src-tauri/src/cli.rs": {
+          "sha256Lf": "b6ce232df35faab192dbd1271d238f0c187161e43a26d5980da46144a41055a9"
+        },
+        "src-tauri/src/cli/bitlocker_jobs.rs": {
+          "sha256Lf": "5357a50bfdf56cc5decf2dd01d062ea012739aea61fa4647dc1941aae5c6918d"
+        },
+        "src-tauri/src/cli/commands.toml": {
+          "sha256Lf": "2e55948158fb92a89e9b8d1e07de20561161ec9f04694ef18de1b491b4f56003"
+        },
+        "src-tauri/src/cli/native.rs": {
+          "sha256Lf": "c5e0b040ce3552580426dfb9af2f916265144fb6619a442d3c1c97ce7bd3d2bb"
+        },
+        "src-tauri/src/core/catalog/snapshot/volume_snapshot/build.rs": {
+          "sha256Lf": "b338d2959a08def1d596ed3ea5d65f883aab3a24af92e38d3f8cbac14b0820d3"
+        },
+        "src-tauri/src/core/evidence/image/encryption.rs": {
+          "sha256Lf": "61fd7671d84e75b2ab51805eafebe6ddfd58923a224fb7e98160a65ef0a41bab"
+        },
+        "src-tauri/src/task_manager/resources.rs": {
+          "sha256Lf": "140f65ea47df1b60125a87451425a4bcf6e0afda628083960544929db6e12efc"
+        },
+        "src-tauri/src/task_manager/types.rs": {
+          "sha256Lf": "6143051c31239fcd5d360906c9748049957e417e99fc38c77e72593a7b3b4b16"
+        },
+        "src-tauri/src/task_manager/view.rs": {
+          "sha256Lf": "9b09b7fd183cc165a9ae4e151a1c6d2782ec9115ee1b2628b67092d389ec0539"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-bitlocker-vhdx.patch",
+      "sha256": "6e378a9bcbf0497b2b82432a2f2fcd3860647526bb57735d401bacccebe5eba6",
+      "files": {
+        "src-tauri/src/cli/bitlocker_jobs.rs": {
+          "sha256Lf": "efcaa15159eea5f7ccc0498e8a39c04c584751214f6220ca3afe23a77199f558"
+        },
+        "src-tauri/src/core/search/global_search/scan.rs": {
+          "sha256Lf": "c0de390d2514b59b761d8791a0baf38ca2b6bb63419f5d0c778f1c35707b6f6c"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-ntfs-4kn-repairs.patch",
+      "sha256": "621f8adde232a697a94e0d01a53b0b6139a9a9615c7d9582961e03a5f3fb4332",
+      "files": {
+        "src-tauri/src/core/filesystem/volumes/ntfs/directory.rs": {
+          "sha256Lf": "30acfa33ed25e84657c43266041aa84ec2b689b673aebf53fa3e2dbca2ce0a9f"
+        },
+        "src-tauri/src/core/catalog/filedb/filedb_file.rs": {
+          "sha256Lf": "4e09cd474cd73cadd488b63c86e92227d5be0a86aaf98046b6741502b7502fe9"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-store-stamp-snapshot.patch",
+      "sha256": "b95ce5c0e96435a3f2f222d91c90e515292c77a2dfed6bb07a42a69b80d3d6ce",
+      "files": {
+        "src-tauri/src/core/casework/evidence_db.rs": {
+          "sha256Lf": "28c4163492fa2c577afc1e5055234764b3487959ea04ce52e56c3194cb7d0141"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-logical-disk-hash-job.patch",
+      "sha256": "da513195b735f624367dc41380d70fe67d6b7160808a448eb02ebcf2597a5c2e",
+      "files": {
+        "src-tauri/src/cli.rs": {
+          "sha256Lf": "e6b7b8a682f8a9ae9099ae332f03206aa612bf39149c3fa8e330058f24bc50dc"
+        },
+        "src-tauri/src/cli/commands.toml": {
+          "sha256Lf": "f3df67ca432faa676ec025ac0d9003c5506bb19d020320071e059e318148cda8"
+        },
+        "src-tauri/src/cli/image_hash_jobs.rs": {
+          "sha256Lf": "6179813afe8b5408f244b687365ef6f6c10dbae9797b0444b48fbe66f78ae614"
+        },
+        "src-tauri/src/cli/native.rs": {
+          "sha256Lf": "760a885731db03ddff63bd326e2af11e7ee24654a8669b2b35d39ed139f57a0a"
+        },
+        "src-tauri/src/commands/evidence/hash.rs": {
+          "sha256Lf": "b2ff69be27ad9a76fb9662af9fae4bda92954d48b865773c99596b9b902a5fc8"
+        },
+        "src-tauri/src/task_manager/view.rs": {
+          "sha256Lf": "a4af867066fd94262de44cea6b96140877c8aacb2172edec2020e336816a4743"
+        }
+      }
+    },
+    {
+      "source": "LovelyWinInspect",
+      "path": "third-party/patches/wininspect-headless-exit-code.patch",
+      "sha256": "2170b14288ac883c586a28084cb7be6d4f1e63a104bcb41548fcbf3f32f6d798",
+      "files": {
+        "src/main.rs": {
+          "sha256Lf": "d8b4a8f04db110b23bdf0669f38760f250683328c4660b9ae0bcc418e0f3f10e"
+        }
+      }
+    },
+    {
+      "source": "LovelyWinInspect",
+      "path": "third-party/patches/wininspect-export-warnings.patch",
+      "sha256": "5572d824583d70f473feff37fd6ec8d42dad98624b9582d0844dc28ba842b083",
+      "files": {
+        "src/main.rs": {
+          "sha256Lf": "76582438e61ff23463b9d33d27078371284c7448ce1a930535a083475348dd26"
+        },
+        "src/report.rs": {
+          "sha256Lf": "29cb514270aff52a8808b2af5f436cbdba2bf5f15cd1982aee41eaccfa259747"
+        }
+      }
+    },
+    {
+      "source": "LovelyWinInspect",
+      "path": "third-party/patches/wininspect-export-root.patch",
+      "sha256": "f20f13d3bd95c3599c88c5f843c31a3e465e8f6a518c718dacf42681d2107dfe",
+      "files": {
+        "src/main.rs": {
+          "sha256Lf": "77e929cb58ea4e832d16cdba6b6c1c9c50123fc1cdbfdec2af8d6409d81e6f9b"
+        }
+      }
+    }
+  ],
+  "counts": {
+    "lcRegistered": 153,
+    "lcCliEntries": 174,
+    "lcNativeCli": 27,
+    "lcSuperseded": 7,
+    "wiPublicFunctions": 114
+  },
+  "localExtensions": [
+    {
+      "source": "LovelyCarve",
+      "commands": [
+        "files jobs create",
+        "ios-backups jobs create",
+        "searches records list",
+        "searches sources open",
+        "searches jobs create",
+        "bitlocker jobs create",
+        "images hash-jobs create"
+      ],
+      "baselineCliEntries": 174,
+      "patchedCliEntries": 181
+    }
+  ],
+  "collectorArtifact": {
+    "path": "third-party/LovelyWinInspect/target/release/LovelyWinInspect.exe",
+    "sha256": "79f55ea3339afbb23d909f4fb9e8d4e17e377812e403b112583c037e47b48c2f"
+  }
+}

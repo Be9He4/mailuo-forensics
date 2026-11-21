@@ -1,0 +1,725 @@
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import type {
+  CaseBookmark,
+  EvidenceRecord,
+  FilePage,
+  FileRecord,
+  Preview,
+  SearchLocation,
+} from '../../../../../packages/contracts/src/index';
+import { bridge, invoke } from '../../lib/bridge';
+import { useWorkspace } from '../../stores/workspace';
+import { useBatchSelection } from '../useBatchSelection';
+import type { DockTab } from './EvidenceDock.vue';
+
+export function useEvidenceWorkspace() {
+  const store = useWorkspace();
+  const selectedEvidence = ref('');
+  const detachTarget = ref('');
+  const dockTab = ref<DockTab>('search');
+  const dockOpen = ref(true);
+
+  const showTimeline = ref(false);
+  const showRecovery = ref(false);
+  const recoveryOpened = ref(false);
+  const released = ref(false);
+  const viewRevision = ref(0);
+  const selectedVolume = ref<string>();
+
+  const path = ref('');
+  const page = ref(0);
+  const listing = ref<FilePage | null>(null);
+  const selected = ref<FileRecord | null>(null);
+  const preview = ref<Preview | null>(null);
+  const match = ref<{ offset: string; length: string } | null>(null);
+  const searchEncoding = ref<'UTF-8' | 'UTF-16LE' | null>(null);
+
+  const filter = ref('');
+  const mode = ref('text');
+  const ancestors = ref<{ path: string; name: string }[]>([]);
+  const cursors = ref<(string | null)[]>([null]);
+  const busy = ref(false);
+  const error = ref('');
+  const notice = ref('');
+  const exportPath = ref('');
+  const batchExportRoot = ref('');
+
+  let generation = 0;
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function flashNotice(message: string) {
+    notice.value = message;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+      notice.value = '';
+    }, 3200);
+  }
+
+  const source = computed(() => store.evidence.find((item) => item.id === selectedEvidence.value));
+  const entries = computed(
+    () =>
+      listing.value?.items.filter((item) =>
+        item.name.toLowerCase().includes(filter.value.toLowerCase()),
+      ) ?? [],
+  );
+  const busyEvidenceIds = computed(() => {
+    const ids = new Set<string>();
+    for (const task of store.workspace?.tasks ?? []) {
+      if (task.evidenceId && (task.state === 'running' || task.state === 'cancelling')) {
+        ids.add(task.evidenceId);
+      }
+    }
+    return ids;
+  });
+  const nativeFileBusy = computed(() => busyEvidenceIds.value.has(selectedEvidence.value));
+  const searchBusy = computed(
+    () =>
+      store.workspace?.tasks.some(
+        (task) =>
+          task.evidenceId === selectedEvidence.value &&
+          task.searchId &&
+          ['running', 'cancelling'].includes(task.state),
+      ) ?? false,
+  );
+  const unlockBusy = computed(
+    () =>
+      store.workspace?.tasks.some(
+        (task) =>
+          task.evidenceId === selectedEvidence.value &&
+          task.unlock &&
+          ['running', 'cancelling'].includes(task.state),
+      ) ?? false,
+  );
+  const browseBusy = computed(() => busy.value || searchBusy.value || unlockBusy.value);
+
+  const { selectedFiles, selectionEpoch, clearBatchSelection, addSearchFile } = useBatchSelection(
+    () => [store.activeCaseId, selectedEvidence.value, selectedVolume.value, viewRevision.value],
+  );
+  const selectedNodeIds = computed(() => new Set(selectedFiles.value.keys()));
+  const displayDirectory = computed(() =>
+    source.value?.kind === 'native'
+      ? '/' + ancestors.value.map((item) => item.name).join('/')
+      : path.value || '/',
+  );
+  const pageFiles = computed(() =>
+    entries.value.filter((item) => item.kind === 'file' && item.readable),
+  );
+  const allPageSelected = computed(
+    () =>
+      pageFiles.value.length > 0 &&
+      pageFiles.value.every((item) => selectedFiles.value.has(item.path)),
+  );
+  const somePageSelected = computed(() =>
+    pageFiles.value.some((item) => selectedFiles.value.has(item.path)),
+  );
+  const hasNext = computed(() =>
+    Boolean(
+      listing.value &&
+        ('nextCursor' in listing.value
+          ? Boolean(listing.value.nextCursor)
+          : (page.value + 1) * 100 < (listing.value.total ?? 0)),
+    ),
+  );
+  const hex = computed(() => {
+    if (!preview.value) return '';
+    return (
+      preview.value.hex
+        .match(/.{1,32}/g)
+        ?.map(
+          (line, i) =>
+            `${(BigInt(preview.value!.offset) + BigInt(i * 16)).toString(16).padStart(8, '0')}  ${line.match(/.{2}/g)?.join(' ')}`,
+        )
+        .join('\n') ?? ''
+    );
+  });
+
+  async function detachEvidence() {
+    const evidenceId = detachTarget.value;
+    if (!evidenceId || !store.evidence.some((entry) => entry.id === evidenceId)) return;
+    const caseId = store.activeCaseId;
+    const result = await store.run<EvidenceRecord>({
+      operation: 'evidence.detach',
+      caseId,
+      evidenceId,
+    });
+    if (result && caseId === store.activeCaseId) {
+      detachTarget.value = '';
+      if (selectedEvidence.value === evidenceId)
+        selectedEvidence.value = store.evidence[0]?.id ?? '';
+    }
+  }
+
+  async function restoreEvidence(entry: EvidenceRecord) {
+    if (entry.caseId !== store.activeCaseId) return;
+    const restored = await store.run<EvidenceRecord>({
+      operation: entry.kind === 'native' ? 'evidence.addNative' : 'evidence.addDirectory',
+      caseId: entry.caseId,
+      path: entry.sourcePath,
+    });
+    if (restored && restored.caseId === store.activeCaseId) selectedEvidence.value = restored.id;
+  }
+
+  function viewChanged(volumeKey?: string) {
+    selectedVolume.value = volumeKey;
+    viewRevision.value++;
+    searchPrepared();
+  }
+  function indexReady(volumeKey: string) {
+    if (released.value || selectedVolume.value !== volumeKey) return;
+    clearBatchSelection();
+    page.value = 0;
+    cursors.value = [null];
+    void load();
+  }
+  function located(value: SearchLocation) {
+    generation++;
+    selected.value = value.node;
+    preview.value = value.preview;
+    match.value = { offset: value.matchOffset, length: value.matchLength };
+    searchEncoding.value = value.encoding ?? null;
+    mode.value = 'hex';
+  }
+  function timelineLocated(node: FileRecord, value?: Preview) {
+    if (node.kind === 'directory') {
+      void open(node);
+      return;
+    }
+    generation++;
+    selected.value = node;
+    preview.value = value ?? null;
+    match.value = null;
+    searchEncoding.value = null;
+    mode.value = 'hex';
+    void nextTick(() =>
+      document.querySelector('.preview-panel')?.scrollIntoView({ block: 'nearest' }),
+    );
+  }
+  function searchPrepared() {
+    clearBatchSelection();
+    path.value = '';
+    page.value = 0;
+    ancestors.value = [];
+    cursors.value = [null];
+    void load();
+  }
+
+  async function hashEvidence(scope: 'source-file' | 'logical-disk', evidenceId?: string) {
+    const id = evidenceId ?? selectedEvidence.value;
+    if (!id) return;
+    await store.run({ operation: 'evidence.hash', evidenceId: id, scope });
+  }
+
+  async function exportDirectory(dirPath?: string) {
+    const id = selectedEvidence.value;
+    const current = generation;
+    const directory = dirPath ?? path.value;
+    const destinationRoot = batchExportRoot.value || (await bridge.chooseDirectory());
+    if (!destinationRoot || current !== generation || id !== selectedEvidence.value) return;
+    batchExportRoot.value = destinationRoot;
+    await store.run({
+      operation: 'files.exportDirectory',
+      evidenceId: id,
+      path: directory,
+      destinationRoot,
+    });
+  }
+
+  async function hashFile(item: FileRecord) {
+    if (!selectedEvidence.value) return;
+    await store.run({
+      operation: 'files.hash',
+      evidenceId: selectedEvidence.value,
+      path: item.path,
+    });
+  }
+
+  async function exportFile(target?: FileRecord) {
+    const file = target ?? selected.value;
+    const id = selectedEvidence.value;
+    if (!file || !id) return;
+    const current = generation;
+    const reusePath = !target || file.path === selected.value?.path;
+    const destination =
+      (reusePath ? exportPath.value : '') || (await bridge.chooseExportFile(file.name));
+    if (!destination || current !== generation || id !== selectedEvidence.value) return;
+    if (reusePath) exportPath.value = destination;
+    await store.run({
+      operation: 'files.export',
+      evidenceId: id,
+      path: file.path,
+      destination,
+    });
+  }
+
+  async function bookmarkFile(item: FileRecord) {
+    const caseId = store.activeCaseId;
+    const evidenceId = selectedEvidence.value;
+    if (!caseId || !evidenceId) return;
+    error.value = '';
+    try {
+      await invoke<CaseBookmark>({
+        operation: 'bookmarks.save',
+        caseId,
+        evidenceId,
+        target: { kind: 'file', nodeId: item.path },
+        note: '',
+      });
+      if (caseId === store.activeCaseId && evidenceId === selectedEvidence.value) {
+        flashNotice(`已将「${item.name}」添加到案件书签，可在案件概览查看或编辑备注。`);
+      }
+    } catch (reason) {
+      if (caseId === store.activeCaseId && evidenceId === selectedEvidence.value) {
+        error.value = reason instanceof Error ? reason.message : String(reason);
+      }
+    }
+  }
+
+  async function copyText(value: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      flashNotice(`已复制${label}`);
+    } catch (reason) {
+      error.value = String(reason);
+    }
+  }
+
+  function removeBatchFile(nodeId: string) {
+    const next = new Map(selectedFiles.value);
+    next.delete(nodeId);
+    selectedFiles.value = next;
+  }
+  function toggleBatch(item: FileRecord) {
+    if (item.kind !== 'file' || !item.readable || nativeFileBusy.value || browseBusy.value) return;
+    if (selectedFiles.value.has(item.path)) {
+      removeBatchFile(item.path);
+      return;
+    }
+    const next = new Map(selectedFiles.value);
+    next.set(item.path, { name: item.name, directory: displayDirectory.value });
+    selectedFiles.value = next;
+  }
+  function selectBatchPage(checked: boolean) {
+    const next = new Map(selectedFiles.value);
+    for (const item of pageFiles.value) {
+      if (checked) next.set(item.path, { name: item.name, directory: displayDirectory.value });
+      else next.delete(item.path);
+    }
+    selectedFiles.value = next;
+  }
+  async function runBatch(exporting = false) {
+    const evidenceId = selectedEvidence.value;
+    const current = generation;
+    const selection = selectedFiles.value;
+    const paths = [...selection.keys()];
+    if (!paths.length) return;
+    const destinationRoot = exporting
+      ? batchExportRoot.value || (await bridge.chooseDirectory())
+      : undefined;
+    if (
+      current !== generation ||
+      evidenceId !== selectedEvidence.value ||
+      selection !== selectedFiles.value ||
+      (exporting && !destinationRoot)
+    )
+      return;
+    if (destinationRoot) batchExportRoot.value = destinationRoot;
+    await store.run(
+      exporting
+        ? { operation: 'files.batchExport', evidenceId, paths, destinationRoot: destinationRoot! }
+        : { operation: 'files.batchHash', evidenceId, paths },
+    );
+  }
+
+  async function load() {
+    match.value = null;
+    searchEncoding.value = null;
+    const current = ++generation;
+    selected.value = null;
+    preview.value = null;
+    listing.value = null;
+    error.value = '';
+    if (!selectedEvidence.value) {
+      listing.value = null;
+      return;
+    }
+    busy.value = true;
+    try {
+      const result = await invoke<FilePage>({
+        operation: 'files.list',
+        evidenceId: selectedEvidence.value,
+        path: path.value,
+        page: page.value,
+        pageSize: 100,
+        cursor: cursors.value[page.value] ?? null,
+      });
+      if (current === generation) {
+        listing.value = result;
+        cursors.value[page.value + 1] = result.nextCursor ?? null;
+        if (source.value?.kind === 'native' && !source.value.sourceFingerprint)
+          await store.refresh();
+      }
+    } catch (reason) {
+      if (current === generation) {
+        error.value = String(reason);
+        listing.value = null;
+      }
+    } finally {
+      if (current === generation) busy.value = false;
+    }
+  }
+
+  async function open(item: FileRecord, targetMode?: string) {
+    if (browseBusy.value) return;
+    match.value = null;
+    searchEncoding.value = null;
+    if (!item.readable) {
+      error.value = '此对象不可读取，符号链接不会跟随';
+      return;
+    }
+    if (item.kind === 'directory') {
+      ancestors.value.push({ path: path.value, name: item.name });
+      path.value = item.path;
+      page.value = 0;
+      cursors.value = [null];
+      await load();
+      return;
+    }
+    if (targetMode && selected.value?.path === item.path && preview.value) {
+      mode.value = targetMode;
+      return;
+    }
+    selected.value = item;
+    preview.value = null;
+    if (targetMode) mode.value = targetMode;
+    const current = ++generation;
+    try {
+      const result = await invoke<Preview>({
+        operation: 'files.preview',
+        evidenceId: selectedEvidence.value,
+        path: item.path,
+        offset: '0',
+        length: 16384,
+      });
+      if (current === generation) {
+        preview.value = result;
+        if (targetMode) mode.value = targetMode;
+        else if (!['sqlite', 'realm', 'rich', 'csv', 'props'].includes(mode.value))
+          mode.value = result.binary ? 'hex' : 'text';
+      }
+    } catch (reason) {
+      if (current === generation) error.value = String(reason);
+    }
+  }
+
+  function parent() {
+    if (browseBusy.value) return;
+    path.value = ancestors.value.pop()?.path ?? '';
+    page.value = 0;
+    cursors.value = [null];
+    void load();
+  }
+
+  function prevPage() {
+    page.value--;
+    void load();
+  }
+
+  function nextPage() {
+    page.value++;
+    void load();
+  }
+
+  async function onEvidenceAdded(record: EvidenceRecord) {
+    if (selectedEvidence.value === record.id) {
+      await load();
+      return;
+    }
+    selectedEvidence.value = record.id;
+  }
+
+  async function closeNative(targetId?: string) {
+    const id = targetId ?? selectedEvidence.value;
+    if (!id) return;
+    if (id !== selectedEvidence.value) {
+      try {
+        await invoke({ operation: 'evidence.closeNative', evidenceId: id });
+        flashNotice('已释放目标检材的原生会话');
+      } catch (reason) {
+        error.value = String(reason);
+      }
+      return;
+    }
+    clearBatchSelection();
+    const current = ++generation;
+    released.value = true;
+    selectedVolume.value = undefined;
+    busy.value = true;
+    error.value = '';
+    listing.value = null;
+    selected.value = null;
+    preview.value = null;
+    try {
+      await invoke({ operation: 'evidence.closeNative', evidenceId: id });
+      if (current !== generation || selectedEvidence.value !== id) return;
+      path.value = '';
+      page.value = 0;
+      ancestors.value = [];
+      cursors.value = [null];
+      listing.value = null;
+      selected.value = null;
+      preview.value = null;
+      error.value = '原生会话已释放，点击重新打开恢复浏览；检材登记保留。';
+    } catch (reason) {
+      if (current === generation && selectedEvidence.value === id) error.value = String(reason);
+    } finally {
+      if (current === generation && selectedEvidence.value === id) busy.value = false;
+    }
+  }
+
+  async function reopenNative(targetId?: string) {
+    const id = targetId ?? selectedEvidence.value;
+    if (!id) return;
+    if (id !== selectedEvidence.value) {
+      try {
+        await invoke({ operation: 'evidence.closeNative', evidenceId: id });
+        selectedEvidence.value = id;
+      } catch (reason) {
+        error.value = String(reason);
+      }
+      return;
+    }
+    clearBatchSelection();
+    const current = ++generation;
+    released.value = true;
+    selectedVolume.value = undefined;
+    path.value = '';
+    page.value = 0;
+    ancestors.value = [];
+    cursors.value = [null];
+    selected.value = null;
+    preview.value = null;
+    listing.value = null;
+    error.value = '';
+    busy.value = true;
+    try {
+      await invoke({ operation: 'evidence.closeNative', evidenceId: id });
+      if (current !== generation || selectedEvidence.value !== id) return;
+      released.value = false;
+      await load();
+    } catch (reason) {
+      if (current === generation) error.value = String(reason);
+    } finally {
+      if (current === generation) busy.value = false;
+    }
+  }
+
+  function toggleTimeline() {
+    showTimeline.value = !showTimeline.value;
+    if (showTimeline.value) {
+      dockOpen.value = true;
+      dockTab.value = 'timeline';
+    } else if (dockTab.value === 'timeline') {
+      dockTab.value = 'search';
+    }
+  }
+
+  function toggleRecovery() {
+    recoveryOpened.value = true;
+    showRecovery.value = !showRecovery.value;
+    if (showRecovery.value) {
+      dockOpen.value = true;
+      dockTab.value = 'recovery';
+    } else if (dockTab.value === 'recovery') {
+      dockTab.value = 'search';
+    }
+  }
+
+  async function openTimelineFor(id: string) {
+    if (id !== selectedEvidence.value) {
+      selectedEvidence.value = id;
+      await nextTick();
+      if (selectedEvidence.value !== id) return;
+    }
+    showTimeline.value = true;
+    dockOpen.value = true;
+    dockTab.value = 'timeline';
+  }
+
+  async function openRecoveryFor(id: string) {
+    if (id !== selectedEvidence.value) {
+      selectedEvidence.value = id;
+      await nextTick();
+      if (selectedEvidence.value !== id) return;
+    }
+    recoveryOpened.value = true;
+    showRecovery.value = true;
+    dockOpen.value = true;
+    dockTab.value = 'recovery';
+  }
+
+  function onBcpToggled(openState: boolean) {
+    if (openState) {
+      dockOpen.value = true;
+      dockTab.value = 'bcp';
+    } else if (dockTab.value === 'bcp') {
+      dockTab.value = 'search';
+    }
+  }
+
+  watch(
+    () => store.activeCaseId,
+    () => {
+      detachTarget.value = '';
+      showTimeline.value = false;
+      showRecovery.value = false;
+      dockTab.value = 'search';
+      selectedEvidence.value = store.evidence[0]?.id ?? '';
+      path.value = '';
+      page.value = 0;
+      ancestors.value = [];
+      cursors.value = [null];
+      void load();
+    },
+  );
+  watch(
+    () => store.selectedEvidenceId,
+    (id) => {
+      if (id && store.evidence.some((e) => e.id === id)) selectedEvidence.value = id;
+    },
+  );
+  watch(
+    () => store.quickSearch?.nonce,
+    () => {
+      if (store.quickSearch?.query) {
+        dockOpen.value = true;
+        dockTab.value = 'search';
+      }
+    },
+  );
+  watch(selectedEvidence, () => {
+    store.selectedEvidenceId = selectedEvidence.value;
+    selectedVolume.value = undefined;
+    released.value = false;
+    const isDirectory = source.value?.sourceFingerprint?.kind === 'directory';
+    const keepTimeline = dockTab.value === 'timeline' && showTimeline.value;
+    const keepRecovery = dockTab.value === 'recovery' && showRecovery.value && !isDirectory;
+    if (!keepTimeline && !keepRecovery) dockTab.value = 'search';
+    exportPath.value = '';
+    notice.value = '';
+    path.value = '';
+    page.value = 0;
+    ancestors.value = [];
+    cursors.value = [null];
+    const landing = store.bookmarkLocation;
+    store.bookmarkLocation = undefined;
+    const request = load();
+    const current = generation;
+    void request.then(async () => {
+      if (
+        !landing ||
+        current !== generation ||
+        landing.caseId !== store.activeCaseId ||
+        landing.evidenceId !== selectedEvidence.value
+      )
+        return;
+      selected.value = landing.node;
+      preview.value = landing.preview;
+      mode.value = landing.preview.binary ? 'hex' : 'text';
+      await nextTick();
+      if (current === generation)
+        document.querySelector('.preview-panel')?.scrollIntoView({ block: 'nearest' });
+    });
+  });
+
+  onMounted(() => {
+    const landing = store.bookmarkLocation;
+    selectedEvidence.value =
+      landing?.caseId === store.activeCaseId &&
+      store.evidence.some(({ id }) => id === landing.evidenceId)
+        ? landing.evidenceId
+        : store.selectedEvidenceId && store.evidence.some(({ id }) => id === store.selectedEvidenceId)
+          ? store.selectedEvidenceId
+          : (store.evidence[0]?.id ?? '');
+  });
+
+  onBeforeUnmount(() => {
+    clearTimeout(noticeTimer);
+    generation++;
+    selectionEpoch.value++;
+  });
+
+  return {
+    store,
+    selectedEvidence,
+    detachTarget,
+    dockTab,
+    dockOpen,
+    showTimeline,
+    showRecovery,
+    recoveryOpened,
+    released,
+    viewRevision,
+    selectedVolume,
+    path,
+    page,
+    listing,
+    selected,
+    preview,
+    match,
+    searchEncoding,
+    filter,
+    mode,
+    busy,
+    error,
+    notice,
+    exportPath,
+    batchExportRoot,
+    source,
+    entries,
+    busyEvidenceIds,
+    nativeFileBusy,
+    searchBusy,
+    unlockBusy,
+    browseBusy,
+    selectedFiles,
+    selectionEpoch,
+    selectedNodeIds,
+    displayDirectory,
+    pageFiles,
+    allPageSelected,
+    somePageSelected,
+    hasNext,
+    hex,
+    clearBatchSelection,
+    addSearchFile,
+    detachEvidence,
+    restoreEvidence,
+    viewChanged,
+    indexReady,
+    located,
+    timelineLocated,
+    searchPrepared,
+    hashEvidence,
+    exportDirectory,
+    hashFile,
+    exportFile,
+    bookmarkFile,
+    copyText,
+    removeBatchFile,
+    toggleBatch,
+    selectBatchPage,
+    runBatch,
+    open,
+    parent,
+    prevPage,
+    nextPage,
+    onEvidenceAdded,
+    closeNative,
+    reopenNative,
+    toggleTimeline,
+    toggleRecovery,
+    openTimelineFor,
+    openRecoveryFor,
+    onBcpToggled,
+  };
+}

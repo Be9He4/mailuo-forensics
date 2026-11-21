@@ -1,0 +1,572 @@
+[
+  {
+    "file": "src/actions.rs",
+    "symbol": "log_path",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "kill_process",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "clear_hidden",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "reveal_in_explorer",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "open_regedit",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "can_disable",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "disable_startup",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "stop_service",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "enable_service",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "enable_task",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "delete_task",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "blocked_ips",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "blockable_ip",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "block_ip",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "unblock_ip",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "quarantine_dir",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "quarantine_list",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "quarantine_file",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "restore_quarantine",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/actions.rs",
+    "symbol": "sha256",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/analysis.rs",
+    "symbol": "cmdline_flags",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/analysis.rs",
+    "symbol": "analyze",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/analysis.rs",
+    "symbol": "tactic_summary",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/accounts.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/accounts.rs",
+    "symbol": "password_policy",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/accounts.rs",
+    "symbol": "shares",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/artifacts_ext.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/artifacts_ext.rs",
+    "symbol": "shadow_copies",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/baseline.rs",
+    "symbol": "pass_if",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/baseline.rs",
+    "symbol": "run",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/baseline.rs",
+    "symbol": "is_admin_group",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/baseline_ext.rs",
+    "symbol": "extend",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/certs.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/eventlog.rs",
+    "symbol": "query",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/eventlog.rs",
+    "symbol": "logon_type_label",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/eventlog.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/eventlog.rs",
+    "symbol": "export_evtx",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/files.rs",
+    "symbol": "alt_streams",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/files.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/files.rs",
+    "symbol": "evidence_text_files",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "attr_text",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "attr_label",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "double_extension",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "list_dir",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "sub_dirs",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "drives",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "quick_locations",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "name_matches",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "search",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "load_preview",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "hex_line",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/fsbrowse.rs",
+    "symbol": "process_modules",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/host.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/lnk.rs",
+    "symbol": "parse",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/lnk.rs",
+    "symbol": "parse_file",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/mod.rs",
+    "symbol": "run_stage",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/network.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/network.rs",
+    "symbol": "adapters",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/network_ext.rs",
+    "symbol": "dns_cache",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/network_ext.rs",
+    "symbol": "annotate_domains",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/network_ext.rs",
+    "symbol": "neighbors",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/pe.rs",
+    "symbol": "entropy",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/pe.rs",
+    "symbol": "parse",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/persistence.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/persistence.rs",
+    "symbol": "item",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/persistence.rs",
+    "symbol": "assess_command",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/persistence.rs",
+    "symbol": "user_hives",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/persistence.rs",
+    "symbol": "walk",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/persistence_ext.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/process.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/process.rs",
+    "symbol": "is_elevated",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/process.rs",
+    "symbol": "enable_privilege",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/registry.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/sessions.rs",
+    "symbol": "collect",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/signature.rs",
+    "symbol": "check",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "wide",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "from_wide",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "filetime_to_local",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "filetime_ticks_to_local",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "unix_to_local",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "systime_to_local",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "parse_rfc3339_local",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "days_ago",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "run_hidden",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "run_powershell",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "read_text_any",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "decode_text",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "hive",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "reg_open",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "reg_value_to_string",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "key_str",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "key_dword",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "reg_str",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "reg_dword",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "reg_values",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "reg_subkeys",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "key_last_write",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "system_root",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "system_drive",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "expand_env",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "normalize_nt_path",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "exe_from_cmdline",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "resolve_exe",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "is_suspicious_dir",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "is_system_dir",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "file_times",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "user_profiles",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "sha256_file",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "is_private_ip",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/collect/util.rs",
+    "symbol": "is_private_ip_str",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/report.rs",
+    "symbol": "default_root",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/report.rs",
+    "symbol": "export",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/report.rs",
+    "symbol": "html",
+    "state": "inventoried"
+  },
+  {
+    "file": "src/report.rs",
+    "symbol": "noteworthy_persist",
+    "state": "inventoried"
+  }
+]

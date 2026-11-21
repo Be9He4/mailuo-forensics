@@ -1,0 +1,221 @@
+--- a/src/collect/eventlog.rs
++++ b/src/collect/eventlog.rs
+@@ -36,70 +36,67 @@
+     }
+ }
+ 
+-pub fn query(channel: &str, xpath: &str, max: usize) -> Result<Vec<RawEvent>, String> {
+-    let wc = wide(channel);
+-    let wq = wide(xpath);
++#[derive(Debug)]
++pub struct QueryOutcome { pub events: Vec<RawEvent>, pub diagnostic: crate::model::EventQueryDiagnostic }
++pub fn query(channel: &str, xpath: &str, max: usize) -> QueryOutcome {
++    let mut diagnostic = crate::model::EventQueryDiagnostic { channel: channel.into(), xpath: xpath.into(), limit: max, ..Default::default() };
+     let mut out = Vec::new();
+     unsafe {
+-        let h = EvtQuery(
+-            None,
+-            PCWSTR(wc.as_ptr()),
+-            PCWSTR(wq.as_ptr()),
+-            EvtQueryChannelPath.0 | EvtQueryReverseDirection.0,
+-        )
+-        .map_err(|e| format!("{channel}: {}", e.message()))?;
+-        let h = EvtHandle(h);
+-        let mut handles = [0isize; 64];
+-        let mut buf: Vec<u16> = vec![0; 8192];
+-        'outer: loop {
+-            let mut returned = 0u32;
+-            if EvtNext(h.0, &mut handles, 2000, 0, &mut returned).is_err() || returned == 0 {
+-                break;
+-            }
+-            for &raw in &handles[..returned as usize] {
+-                let ev = EvtHandle(EVT_HANDLE(raw));
+-                if out.len() >= max {
+-                    continue;
++        let wc = wide(channel); let wq = wide(xpath);
++        match EvtQuery(None, PCWSTR(wc.as_ptr()), PCWSTR(wq.as_ptr()), EvtQueryChannelPath.0 | EvtQueryReverseDirection.0) {
++            Err(e) => diagnostic.issues.push(format!("query: {} ({:#x})", e.message(), e.code().0)),
++            Ok(h) => {
++                let h = EvtHandle(h); let mut handles = [0isize;64]; let mut buf = vec![0u16;8192];
++                loop {
++                    let mut returned = 0;
++                    if let Err(e) = EvtNext(h.0, &mut handles, 2000, 0, &mut returned) {
++                        if (e.code().0 as u32 & 0xffff) == 259 { diagnostic.normal_end = true; }
++                        else { diagnostic.issues.push(format!("next: {} ({:#x})",e.message(),e.code().0)); }
++                        break;
++                    }
++                    if returned == 0 { diagnostic.issues.push("next: zero handles without explicit normal end".into()); break; }
++                    for &raw in &handles[..returned as usize] {
++                        let ev = EvtHandle(EVT_HANDLE(raw));
++                        if out.len() >= max { diagnostic.limit_reached = true; continue; }
++                        let mut used = 0; let mut props = 0;
++                        let mut result = EvtRender(None, ev.0, EvtRenderEventXml.0, (buf.len()*2) as u32, Some(buf.as_mut_ptr() as *mut c_void), &mut used, &mut props);
++                        if result.is_err() && used as usize > buf.len()*2 {
++                            buf.resize(used as usize/2+16,0);
++                            result = EvtRender(None,ev.0,EvtRenderEventXml.0,(buf.len()*2) as u32,Some(buf.as_mut_ptr() as *mut c_void),&mut used,&mut props);
++                        }
++                        match result {
++                            Err(e) => diagnostic.issues.push(format!("render: {} ({:#x})", e.message(),e.code().0)),
++                            Ok(()) => {
++                                let xml=String::from_utf16_lossy(&buf[..(used as usize/2).min(buf.len())]);
++                                match parse_xml(xml.trim_end_matches('\0')) { Some(e) => out.push(e), None => diagnostic.issues.push("parse: invalid event XML".into()) }
++                            }
++                        }
++                    }
++                    if out.len() >= max { diagnostic.limit_reached=true; break; }
+                 }
+-                let mut used = 0u32;
+-                let mut props = 0u32;
+-                let mut ok = EvtRender(
+-                    None,
+-                    ev.0,
+-                    EvtRenderEventXml.0,
+-                    (buf.len() * 2) as u32,
+-                    Some(buf.as_mut_ptr() as *mut c_void),
+-                    &mut used,
+-                    &mut props,
+-                )
+-                .is_ok();
+-                if !ok && used as usize > buf.len() * 2 {
+-                    buf = vec![0; used as usize / 2 + 16];
+-                    ok = EvtRender(
+-                        None,
+-                        ev.0,
+-                        EvtRenderEventXml.0,
+-                        (buf.len() * 2) as u32,
+-                        Some(buf.as_mut_ptr() as *mut c_void),
+-                        &mut used,
+-                        &mut props,
+-                    )
+-                    .is_ok();
+-                }
+-                if ok {
+-                    let n = (used as usize / 2).min(buf.len());
+-                    let xml = String::from_utf16_lossy(&buf[..n]);
+-                    if let Some(e) = parse_xml(xml.trim_end_matches('\0')) {
+-                        out.push(e);
+-                    }
+-                }
+-            }
+-            if out.len() >= max {
+-                break 'outer;
+-            }
+-        }
+-    }
+-    Ok(out)
++            }
++        }
++    }
++    diagnostic.returned_count=out.len();
++    QueryOutcome { events: out, diagnostic }
++}
++
++fn allowed_bits_host(url: &str) -> bool {
++    let lower=url.to_ascii_lowercase();
++    let rest=match lower.strip_prefix("https://").or_else(||lower.strip_prefix("http://")) { Some(v)=>v,None=>return false };
++    let authority=rest.split(['/', '?', '#']).next().unwrap_or("");
++    if authority.contains(['\\','%']) || authority.chars().any(char::is_whitespace) { return false; }
++    let hostport=authority.rsplit('@').next().unwrap_or("");
++    let mut parts=hostport.split(':'); let host=parts.next().unwrap_or("").trim_end_matches('.');
++    if let Some(port)=parts.next() { if port.is_empty() || port.parse::<u16>().is_err() || parts.next().is_some() { return false; } }
++    ["microsoft.com","windowsupdate.com","msedge.net","office.net","office.com","windows.com","live.com","bing.com","msn.com","delivery.mp.microsoft","azureedge.net","skype.com","onedrive.com"].iter().any(|d| host==*d || host.ends_with(&format!(".{d}")))
++}
++#[cfg(test)] mod candidate_tests {
++    use super::*;
++    #[test] fn bits_hosts() {
++        for u in ["https://microsoft.com/a", "HTTPS://SUB.MICROSOFT.COM:443/a", "https://onedrive.com/"] { assert!(allowed_bits_host(u),"{u}"); }
++        for u in ["https://microsoft.com.evil.test/", "https://evil.test/microsoft.com", "https://microsoft.com@evil.test/", "https://evil.test/?x=onedrive", "garbage", "https://microsoft.com:bad/", "https://microsoft.com\\@evil.test/"] { assert!(!allowed_bits_host(u),"{u}"); }
++    }
+ }
+ 
+ fn parse_xml(xml: &str) -> Option<RawEvent> {
+@@ -238,19 +235,19 @@
+ pub struct EventCollection {
+     pub events: Vec<EventRecord>,
+     pub errors: Vec<String>,
++    pub diagnostics: Vec<crate::model::EventQueryDiagnostic>,
+ }
+ 
+ pub fn collect(days: u32) -> EventCollection {
+     let mut events = Vec::new();
+     let mut errors = Vec::new();
+-    let run = |channel: &str, xpath: String, max: usize, errors: &mut Vec<String>| -> Vec<RawEvent> {
+-        match query(channel, &xpath, max) {
+-            Ok(v) => v,
+-            Err(e) => {
+-                errors.push(e);
+-                Vec::new()
+-            }
+-        }
++    let mut diagnostics = Vec::new();
++    let mut run = |channel: &str, xpath: String, max: usize, errors: &mut Vec<String>| -> Vec<RawEvent> {
++        let result = query(channel, &xpath, max);
++        errors.extend(result.diagnostic.issues.iter().map(|e| format!("{channel}: {e}")));
++        if result.diagnostic.limit_reached { errors.push(format!("{channel}: query limit reached; completeness unknown")); }
++        diagnostics.push(result.diagnostic);
++        result.events
+     };
+ 
+     // ---- 登录成功：只保留交互/网络/RDP/缓存登录，去除系统账户噪音
+@@ -723,10 +720,7 @@
+     // ---- BITS 下载
+     for e in run("Microsoft-Windows-Bits-Client/Operational", ids_xpath(&[59], days, ""), 1000, &mut errors) {
+         let url = e.get("url");
+-        let lower = url.to_ascii_lowercase();
+-        let benign = ["microsoft.com", "windowsupdate.com", "msedge.net", "office.net", "office.com", "windows.com", "live.com", "bing.com", "msn.com", "delivery.mp.microsoft", "azureedge.net", "skype.com", "onedrive"]
+-            .iter()
+-            .any(|d| lower.contains(d));
++        let benign = allowed_bits_host(&url);
+         if benign || url.is_empty() {
+             continue;
+         }
+@@ -734,7 +728,7 @@
+             time: e.time,
+             channel: "BITS".into(),
+             event_id: 59,
+-            title: "BITS 下载任务（非微软域名）".into(),
++            title: "BITS 下载任务（未命中内置允许列表）".into(),
+             detail: format!("任务: {} URL: {}", e.get("name"), url),
+             severity: Severity::Medium,
+             tactic: Some(Tactic::CommandAndControl),
+@@ -744,8 +738,8 @@
+ 
+     events.sort_by(|a, b| b.time.cmp(&a.time));
+     // 通道不存在/未启用的错误不算异常
+-    errors.retain(|e| !e.contains("15007") && !e.to_ascii_lowercase().contains("not found") && !e.contains("找不到"));
+-    EventCollection { events, errors }
++    // Candidate retains missing-channel errors with query identity.
++    EventCollection { events, errors, diagnostics }
+ }
+ 
+ fn task_command(xml: &str) -> Option<String> {
+--- a/src/model.rs
++++ b/src/model.rs
+@@ -618,6 +618,8 @@
+ }
+ 
+ #[derive(Clone, Debug, Default, Serialize, Deserialize)]
++pub struct EventQueryDiagnostic { pub channel: String, pub xpath: String, pub limit: usize, pub returned_count: usize, pub normal_end: bool, pub limit_reached: bool, pub issues: Vec<String> }
++#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+ pub struct ScanReport {
+     pub tool: String,
+     pub started: Option<Time>,
+@@ -635,6 +637,8 @@
+     pub group_members: Vec<GroupMember>,
+     pub sessions: Vec<SessionInfo>,
+     pub events: Vec<EventRecord>,
++    #[serde(default)]
++    pub event_query_diagnostics: Vec<EventQueryDiagnostic>,
+     /// 审计/日志配置缺口：存在时事件类结论可能不完整
+     pub log_gaps: Vec<String>,
+     pub files: Vec<FileArtifact>,
+--- a/src/collect/mod.rs
++++ b/src/collect/mod.rs
+@@ -67,6 +67,7 @@
+             let c = eventlog::collect(report.lookback_days);
+             report.errors.extend(c.errors.into_iter().map(|e| format!("日志: {e}")));
+             report.events = c.events;
++            report.event_query_diagnostics = c.diagnostics;
+             format!("关键事件 {} 条", report.events.len())
+         }
+         Stage::File => {

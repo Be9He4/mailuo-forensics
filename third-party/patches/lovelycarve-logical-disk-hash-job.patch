@@ -1,0 +1,301 @@
+diff --git a/src-tauri/src/cli.rs b/src-tauri/src/cli.rs
+--- a/src-tauri/src/cli.rs
++++ b/src-tauri/src/cli.rs
+@@ -17,6 +17,7 @@
+ mod file_jobs;
+ mod grep;
+ mod help;
++mod image_hash_jobs;
+ mod interactive;
+ mod ios_jobs;
+ mod native;
+diff --git a/src-tauri/src/cli/commands.toml b/src-tauri/src/cli/commands.toml
+--- a/src-tauri/src/cli/commands.toml
++++ b/src-tauri/src/cli/commands.toml
+@@ -60,6 +60,7 @@
+ key = "SQLCipher 等加密数据库的密钥（JSON）"
+ 
+ [groups]
++"images hash-jobs" = "整个原始逻辑磁盘的异步哈希任务"
+ "bitlocker jobs" = "后台 BitLocker 解锁任务"
+ "ios-backups jobs" = "后台 iOS 解锁任务"
+ "searches sources" = "核验搜索来源身份"
+@@ -2214,3 +2215,16 @@
+ [command.params.expectedFingerprint]
+ type = "json"
+ required = true
++
++
++[[command]]
++path = "images hash-jobs create"
++native = "image-hash-job"
++summary = "启动整个原始逻辑磁盘的严格 SHA-256 任务"
++category = "action"
++[command.params.imageId]
++type = "string"
++required = true
++[command.params.taskId]
++type = "string"
++required = true
+diff --git a/src-tauri/src/cli/image_hash_jobs.rs b/src-tauri/src/cli/image_hash_jobs.rs
+new file mode 100644
+--- /dev/null
++++ b/src-tauri/src/cli/image_hash_jobs.rs
+@@ -0,0 +1,167 @@
++//! Asynchronous SHA-256 of the original decoded logical disk, never a decrypted view.
++use super::{context::Exec, CliError, Output};
++use crate::{
++    app::{
++        access::loaded_image_app_error,
++        error::{AppError, ErrorCode},
++    },
++    commands::evidence::hash::{run_registered_hash, ImageHashResult},
++    core::{
++        common::hash::HashAlgo,
++        evidence::image::{ImageFormat, ReadFaultPolicy},
++    },
++    host::State,
++    task_manager::{TaskKind, TaskRegistration},
++};
++use serde_json::{json, Map, Value};
++use std::sync::Arc;
++
++pub(super) async fn start(exec: &Exec, values: &Map<String, Value>) -> Result<Output, CliError> {
++    let text = |key: &str| {
++        values
++            .get(key)
++            .and_then(Value::as_str)
++            .ok_or_else(|| CliError::invalid(format!("缺少 {key}")))
++    };
++    let image_id = text("imageId")?.to_owned();
++    let task_id = text("taskId")?.to_owned();
++    uuid::Uuid::parse_str(&task_id).map_err(super::internal_error)?;
++    let image = loaded_image_app_error(&State::new(&exec.state), &image_id)
++        .await
++        .map_err(super::command_error)?;
++    super::native::require_source(&image)?;
++    let info = image.info();
++    if !matches!(info.source_format, ImageFormat::Raw | ImageFormat::Vhdx)
++        || image.derived.is_some()
++    {
++        return Err(CliError::invalid("逻辑磁盘哈希仅接入原始 RAW／无父链 VHDX"));
++    }
++    let physical = std::fs::metadata(&image.path).map_err(super::internal_error)?;
++    if !physical.is_file() || info.on_disk_bytes != Some(physical.len()) {
++        return Err(CliError::invalid("本轮逻辑磁盘哈希不接入分段集或物理设备"));
++    }
++    let manager = exec.state.tasks.clone();
++    let task = Arc::new(
++        manager
++            .register_if_absent(task_id.clone(), TaskKind::ImageHash, Some(image_id.clone()))
++            .ok_or_else(|| CliError::invalid("任务 ID 已存在"))?,
++    );
++    task.update(|view| view.subject = vec!["SHA-256".into(), "original logical disk".into()]);
++    let total = image.len();
++    let state = Arc::clone(&exec.state);
++    let host = exec.host.clone();
++    let worker_task = Arc::clone(&task);
++    let worker_id = task_id.clone();
++    tokio::spawn(async move {
++        // Keep an outer registration so even an unexpected async panic has a terminal state.
++        let result = tokio::spawn(async move {
++            run_registered_hash(
++                host,
++                State::new(&state),
++                image_id,
++                image,
++                vec![HashAlgo::Sha256],
++                worker_id,
++                ReadFaultPolicy::Strict,
++                &worker_task,
++            )
++            .await
++        })
++        .await
++        .map_err(|error| AppError::task_panicked("logical_disk_hash", error))
++        .and_then(|result| result);
++        publish(&task, total, result);
++    });
++    Ok(Output::json(
++        json!({"taskId":task_id,"logicalBytes":total.to_string()}),
++    ))
++}
++
++fn publish(task: &TaskRegistration, total: u64, result: Result<ImageHashResult, AppError>) {
++    let result = result.and_then(|result| {
++        if result.read_faults.read_faults_detected || result.read_faults.synthetic_bytes != 0 {
++            return Err(AppError::new(
++                ErrorCode::CorruptData,
++                "逻辑磁盘存在读取故障，未发布完整哈希",
++            ));
++        }
++        let sha256 = result
++            .hashes
++            .sha256
++            .ok_or_else(|| AppError::new(ErrorCode::Internal, "SHA-256 结果缺失"))?;
++        Ok(json!({"sha256":sha256,"bytes":total.to_string(),"readFaults":result.read_faults}))
++    });
++    task.update(|view| match &result {
++        Ok(value) => view.image_hash_result = Some(value.clone()),
++        Err(error) => view.image_hash_error = Some(json!(error)),
++    });
++    task.finish_with(&result);
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::{
++        core::{common::hash::MultiHashOutput, evidence::image::ReadFaultReport},
++        task_manager::TaskManager,
++    };
++    #[test]
++    fn logical_hash_job_publishes_result_before_success() {
++        let manager = TaskManager::default();
++        let task = manager.register("logical-test", TaskKind::ImageHash, None);
++        publish(
++            &task,
++            17,
++            Ok(ImageHashResult {
++                hashes: MultiHashOutput {
++                    sha256: Some("ab".repeat(32)),
++                    ..Default::default()
++                },
++                read_faults: ReadFaultReport::default(),
++            }),
++        );
++        drop(task);
++        let snapshot = serde_json::to_value(manager.finished().last().unwrap()).unwrap();
++        assert_eq!(snapshot["outcome"]["state"], "succeeded");
++        assert_eq!(snapshot["view"]["imageHashResult"]["bytes"], "17");
++    }
++    #[test]
++    fn logical_hash_job_fault_or_cancel_has_no_success_digest() {
++        let manager = TaskManager::default();
++        for (id, error) in [
++            ("cancel", AppError::cancelled("cancelled")),
++            (
++                "audit",
++                AppError::new(ErrorCode::Io, "audit persistence failed"),
++            ),
++        ] {
++            let task = manager.register(id, TaskKind::ImageHash, None);
++            publish(&task, 17, Err(error));
++            drop(task);
++            let snapshot = serde_json::to_value(manager.finished().last().unwrap()).unwrap();
++            assert_ne!(snapshot["outcome"]["state"], "succeeded");
++            assert!(snapshot["view"].get("imageHashResult").is_none());
++            assert!(snapshot["view"].get("imageHashError").is_some());
++        }
++        let task = manager.register("fault", TaskKind::ImageHash, None);
++        publish(
++            &task,
++            17,
++            Ok(ImageHashResult {
++                hashes: MultiHashOutput {
++                    sha256: Some("ab".repeat(32)),
++                    ..Default::default()
++                },
++                read_faults: ReadFaultReport {
++                    synthetic_bytes: 1,
++                    read_faults_detected: true,
++                    ..Default::default()
++                },
++            }),
++        );
++        drop(task);
++        let snapshot = serde_json::to_value(manager.finished().last().unwrap()).unwrap();
++        assert_eq!(snapshot["outcome"]["state"], "failed");
++        assert!(snapshot["view"].get("imageHashResult").is_none());
++    }
++}
+diff --git a/src-tauri/src/cli/native.rs b/src-tauri/src/cli/native.rs
+--- a/src-tauri/src/cli/native.rs
++++ b/src-tauri/src/cli/native.rs
+@@ -230,6 +230,7 @@
+         Some("files-tree-list") => files_tree_list(exec, &values, target).await,
+         Some("files-get") => files_get(exec, &values, target).await,
+         Some("files-read") => files_read(exec, &values, target, text_output).await,
++        Some("image-hash-job") => super::image_hash_jobs::start(exec, &values).await,
+         Some("files-job") => super::file_jobs::start(exec, &values, target).await,
+         Some("bitlocker-unlock-job") => super::bitlocker_jobs::start(exec, &values).await,
+         Some("ios-unlock-job") => super::ios_jobs::start(exec, &values).await,
+diff --git a/src-tauri/src/commands/evidence/hash.rs b/src-tauri/src/commands/evidence/hash.rs
+--- a/src-tauri/src/commands/evidence/hash.rs
++++ b/src-tauri/src/commands/evidence/hash.rs
+@@ -20,7 +20,7 @@
+ use crate::core::common::hash::{HashAlgo, Md5, MultiHashOutput};
+ use crate::core::evidence::image::{ReadFaultPolicy, ReadFaultReport};
+ use crate::state::AppState;
+-use crate::task_manager::{TaskKind, TaskProgressUnit};
++use crate::task_manager::{TaskKind, TaskProgressUnit, TaskRegistration};
+ use {
+     crate::app::access::image_read_fault_report,
+     crate::app::access::loaded_image_app_error,
+@@ -89,6 +89,32 @@
+             })
+             .collect();
+     });
++    let hashed = run_registered_hash(
++        app,
++        state,
++        image_id,
++        image,
++        algorithms,
++        task_id,
++        read_fault_policy,
++        &task,
++    )
++    .await;
++    task.finish_with(&hashed);
++    hashed
++}
++
++/// Shared byte pipeline; the caller publishes any task result before finishing the task.
++pub(crate) async fn run_registered_hash(
++    app: AppHandle,
++    state: State<'_, AppState>,
++    image_id: String,
++    image: Arc<crate::core::filesystem::evidence_session::EvidenceSession>,
++    algorithms: Vec<HashAlgo>,
++    task_id: String,
++    read_fault_policy: ReadFaultPolicy,
++    task: &TaskRegistration,
++) -> Result<ImageHashResult, AppError> {
+     let resource_permit = state.tasks.acquire_resources(&task).await?;
+     let token = task.token();
+ 
+@@ -147,6 +173,9 @@
+     let hashed = async {
+         let outcome = outcome.map_err(|err| AppError::task_panicked("image_hash_compute", err))?;
+         let read_faults = image_read_fault_report(&state, &image_id, &image).await;
++        if let Ok(report) = &read_faults {
++            task.update(|view| view.image_hash_faults = Some(serde_json::json!(report)));
++        }
+         let hashes = match outcome {
+             Ok(hashes) => hashes,
+             Err(error) => {
+@@ -170,7 +199,6 @@
+             crate::app::workflows::task_center::count_read_faults(view, &hashed.read_faults);
+         });
+     }
+-    task.finish_with(&hashed);
+     hashed
+ }
+ 
+diff --git a/src-tauri/src/task_manager/view.rs b/src-tauri/src/task_manager/view.rs
+--- a/src-tauri/src/task_manager/view.rs
++++ b/src-tauri/src/task_manager/view.rs
+@@ -145,6 +145,12 @@
+ #[serde(rename_all = "camelCase")]
+ pub struct TaskView {
+     #[serde(skip_serializing_if = "Option::is_none")]
++    pub image_hash_result: Option<serde_json::Value>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub image_hash_error: Option<serde_json::Value>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub image_hash_faults: Option<serde_json::Value>,
++    #[serde(skip_serializing_if = "Option::is_none")]
+     pub unlock_result: Option<serde_json::Value>,
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub file_result: Option<serde_json::Value>,

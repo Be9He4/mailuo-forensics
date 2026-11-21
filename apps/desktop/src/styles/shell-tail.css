@@ -1,0 +1,163 @@
+.statusbar {
+  height: 24px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 0 12px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  background: var(--pane);
+  user-select: none;
+}
+
+.statusbar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.statusbar-readonly {
+  color: var(--ok);
+}
+
+.status-divider {
+  width: 1px;
+  height: 12px;
+  background: var(--line);
+  flex-shrink: 0;
+}
+
+.statusbar-task-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.statusbar-task-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 340px;
+}
+
+.statusbar-meter {
+  width: 64px;
+  height: 4px;
+  background: var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.statusbar-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.statusbar-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.statusbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.statusbar button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.status-version {
+  font: 400 var(--fs-xs) var(--mono);
+  color: var(--text-3);
+}
+
+.running-count {
+  background: var(--accent-wash);
+  color: var(--accent);
+  padding: 0 5px;
+  border-radius: 3px;
+  font: 600 var(--fs-xs) var(--mono);
+}
+
+.case-picker {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 280px;
+  max-width: 380px;
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--pane);
+  padding: 4px;
+  box-shadow: var(--shadow-popup);
+  z-index: 50;
+}
+
+.case-picker-label {
+  padding: 6px 8px 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.case-picker button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.case-picker button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.case-picker .case-option {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.case-picker .case-option[aria-current='true'] {
+  background: var(--selected);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.case-option-id {
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.case-picker-divider {
+  height: 1px;
+  background: var(--line-soft);
+  margin: 4px 0;
+}

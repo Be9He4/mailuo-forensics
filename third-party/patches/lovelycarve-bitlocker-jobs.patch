@@ -1,0 +1,400 @@
+diff --git a/src-tauri/src/cli.rs b/src-tauri/src/cli.rs
+--- a/src-tauri/src/cli.rs
++++ b/src-tauri/src/cli.rs
+@@ -7,6 +7,7 @@
+ //! on stderr, `cli search`, `docs search` and `schema` for discovery, and
+ //! `--dry-run`, `--body` and `--force` on every command.
+ mod argv;
++mod bitlocker_jobs;
+ mod browsing;
+ mod catalog;
+ mod complete;
+@@ -14,10 +15,10 @@
+ mod docs;
+ mod dotenv;
+ mod file_jobs;
+-mod ios_jobs;
+ mod grep;
+ mod help;
+ mod interactive;
++mod ios_jobs;
+ mod native;
+ mod navigation;
+ #[cfg(test)]
+diff --git a/src-tauri/src/cli/bitlocker_jobs.rs b/src-tauri/src/cli/bitlocker_jobs.rs
+new file mode 100644
+--- /dev/null
++++ b/src-tauri/src/cli/bitlocker_jobs.rs
+@@ -0,0 +1,166 @@
++//! Recovery-password jobs publish a prepared volume only into the current session.
++use super::{context::Exec, CliError, Output};
++use crate::{
++    app::{
++        access::loaded_image_app_error, error::AppError,
++        workflows::snapshot::case_snapshot::snapshot_unlocked_volume,
++    },
++    core::evidence::{
++        crypto::{bde_image::BdeUnlockKey, bitlocker::UnlockObserver},
++        image::ImageFormat,
++    },
++    host::State,
++    task_manager::{TaskKind, TaskOutcome},
++};
++use serde_json::{json, Map, Value};
++use std::{
++    path::Path,
++    sync::{atomic::AtomicBool, Arc},
++    time::UNIX_EPOCH,
++};
++
++#[derive(serde::Deserialize)]
++#[serde(rename_all = "camelCase")]
++struct Fingerprint {
++    size: String,
++    mtime_ns: String,
++    device: String,
++    file_id: String,
++}
++
++fn check_source(path: &Path, expected: &Fingerprint) -> Result<(), AppError> {
++    let check = || -> anyhow::Result<()> {
++        let file = std::fs::File::open(path)?;
++        let meta = file.metadata()?;
++        #[cfg(windows)]
++        let (device, id) = {
++            use std::os::windows::io::AsRawHandle;
++            use winapi::um::fileapi::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
++            let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
++            if unsafe { GetFileInformationByHandle(file.as_raw_handle().cast(), info.as_mut_ptr()) }
++                == 0
++            {
++                return Err(std::io::Error::last_os_error().into());
++            }
++            let info = unsafe { info.assume_init() };
++            (
++                u64::from(info.dwVolumeSerialNumber),
++                (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
++            )
++        };
++        #[cfg(unix)]
++        let (device, id) = {
++            use std::os::unix::fs::MetadataExt;
++            (meta.dev(), meta.ino())
++        };
++        anyhow::ensure!(
++            meta.len().to_string() == expected.size
++                && meta
++                    .modified()?
++                    .duration_since(UNIX_EPOCH)?
++                    .as_nanos()
++                    .to_string()
++                    == expected.mtime_ns
++                && device.to_string() == expected.device
++                && id.to_string() == expected.file_id,
++            "metadata changed"
++        );
++        Ok(())
++    };
++    check().map_err(|_| {
++        AppError::source_changed("SOURCE_CHANGED: BitLocker source fingerprint changed")
++    })
++}
++
++pub(super) async fn start(exec: &Exec, values: &Map<String, Value>) -> Result<Output, CliError> {
++    let text = |key: &str| {
++        values
++            .get(key)
++            .and_then(Value::as_str)
++            .map(str::to_owned)
++            .ok_or_else(|| CliError::invalid(format!("missing {key}")))
++    };
++    let image_id = text("imageId")?;
++    let id = text("taskId")?;
++    uuid::Uuid::parse_str(&id).map_err(super::internal_error)?;
++    let partition = values
++        .get("partitionId")
++        .and_then(Value::as_u64)
++        .and_then(|n| u8::try_from(n).ok())
++        .ok_or_else(|| CliError::invalid("invalid partitionId"))?;
++    let credential = zeroize::Zeroizing::new(text("recoveryPassword")?);
++    if credential.is_empty() {
++        return Err(CliError::invalid("recovery password required"));
++    }
++    let expected: Fingerprint = serde_json::from_value(
++        values
++            .get("expectedFingerprint")
++            .cloned()
++            .ok_or_else(|| CliError::invalid("missing expectedFingerprint"))?,
++    )
++    .map_err(super::internal_error)?;
++    let source = loaded_image_app_error(&State::new(&exec.state), &image_id)
++        .await
++        .map_err(super::command_error)?;
++    if source.info().source_format != ImageFormat::Raw {
++        return Err(CliError::invalid("this job requires a RAW file image"));
++    }
++    source
++        .bitlocker_status(partition)
++        .map_err(super::internal_error)?;
++    check_source(&source.path, &expected).map_err(super::command_error)?;
++    let task = Arc::new(
++        exec.state
++            .tasks
++            .register_if_absent(
++                id.clone(),
++                TaskKind::BitlockerUnlockJob,
++                Some(image_id.clone()),
++            )
++            .ok_or_else(|| CliError::invalid("task ID exists"))?,
++    );
++    let generation = *exec.state.image_load_context.lock().await;
++    let state = Arc::clone(&exec.state);
++    let host = exec.host.clone();
++    tokio::spawn(async move {
++        let result: Result<(), AppError> = async {
++            let permit = state.tasks.acquire_resources(&task).await?;
++            let token = task.token();
++            let worker_source = Arc::clone(&source);
++            let worker_token = token.clone();
++            let prepared = tokio::task::spawn_blocking(move || {
++                let _permit = permit;
++                // The fixed KDF has cancellation checkpoints around derivation.
++                let cancelled = AtomicBool::new(worker_token.is_cancelled());
++                let observer = UnlockObserver { progress: &|_, _| {}, cancel: &cancelled };
++                worker_source.prepare_bitlocker_key(partition, BdeUnlockKey::RecoveryPassword(&credential), &observer)
++            }).await.map_err(|e| AppError::task_panicked("BitLocker unlock", e))?;
++            if token.is_cancelled() { return Err(AppError::cancelled("BitLocker 解锁已取消")); }
++            let prepared = prepared.map_err(|_| AppError::invalid_input("BitLocker 解锁失败，请检查恢复密码及卷元数据"))?;
++            check_source(&source.path, &expected)?;
++            let gate = state.image_load_context.lock().await;
++            let images = state.images.lock().await;
++            if *gate != generation || token.is_cancelled() { return Err(AppError::cancelled("BitLocker 解锁已取消或案件已切换")); }
++            if !images.get(&image_id).is_some_and(|current| Arc::ptr_eq(current, &source)) {
++                return Err(AppError::source_changed("BitLocker 原始会话已释放"));
++            }
++            let key = format!("part:{partition}");
++            // Locked/old snapshots may share the unchanged ciphertext fingerprint.
++            if let Some(case) = state.active_case.lock().await.as_mut() {
++                case.drop_volume(&image_id, &key).map_err(AppError::from_anyhow)?;
++            }
++            let status = source.commit_bitlocker_key(partition, prepared).map_err(AppError::from_anyhow)?;
++            state.flat_walk_cache.lock().invalidate(&image_id, &key);
++            snapshot_unlocked_volume(&host, &State::new(&state), Arc::clone(&source), key.clone()).await;
++            task.update(|v| v.unlock_result = Some(json!({"imageId":image_id,"partitionId":partition,"volumeKey":key,"status":super::wire::Camel(status)})));
++            task.finish(TaskOutcome::Succeeded);
++            drop(images);
++            drop(gate);
++            Ok(())
++        }.await;
++        if let Err(error) = result {
++            task.finish_with(&Err::<(), AppError>(error));
++        }
++    });
++    Ok(Output::json(json!({"taskId":id})))
++}
+diff --git a/src-tauri/src/cli/commands.toml b/src-tauri/src/cli/commands.toml
+--- a/src-tauri/src/cli/commands.toml
++++ b/src-tauri/src/cli/commands.toml
+@@ -60,6 +60,7 @@
+ key = "SQLCipher 等加密数据库的密钥（JSON）"
+ 
+ [groups]
++"bitlocker jobs" = "后台 BitLocker 解锁任务"
+ "ios-backups jobs" = "后台 iOS 解锁任务"
+ "searches sources" = "核验搜索来源身份"
+ "searches jobs" = "后台内容搜索任务"
+@@ -2191,3 +2192,25 @@
+ [[superseded]]
+ ipc = "carve_latest_scan"
+ by = "carve scans list"
++
++[[command]]
++path = "bitlocker jobs create"
++native = "bitlocker-unlock-job"
++summary = "启动可取消的 RAW BitLocker 恢复密码解锁"
++category = "action"
++secret = ["recoveryPassword"]
++[command.params.imageId]
++type = "string"
++required = true
++[command.params.partitionId]
++type = "number"
++required = true
++[command.params.taskId]
++type = "string"
++required = true
++[command.params.recoveryPassword]
++type = "string"
++required = true
++[command.params.expectedFingerprint]
++type = "json"
++required = true
+diff --git a/src-tauri/src/cli/native.rs b/src-tauri/src/cli/native.rs
+--- a/src-tauri/src/cli/native.rs
++++ b/src-tauri/src/cli/native.rs
+@@ -231,6 +231,7 @@
+         Some("files-get") => files_get(exec, &values, target).await,
+         Some("files-read") => files_read(exec, &values, target, text_output).await,
+         Some("files-job") => super::file_jobs::start(exec, &values, target).await,
++        Some("bitlocker-unlock-job") => super::bitlocker_jobs::start(exec, &values).await,
+         Some("ios-unlock-job") => super::ios_jobs::start(exec, &values).await,
+         Some("checked-source") => super::search_jobs::open_source(exec, &values).await,
+         Some("search-job") => super::search_jobs::start(exec, &values).await,
+diff --git a/src-tauri/src/core/catalog/snapshot/volume_snapshot/build.rs b/src-tauri/src/core/catalog/snapshot/volume_snapshot/build.rs
+--- a/src-tauri/src/core/catalog/snapshot/volume_snapshot/build.rs
++++ b/src-tauri/src/core/catalog/snapshot/volume_snapshot/build.rs
+@@ -49,6 +49,14 @@
+                     cancel,
+                     on_progress,
+                 );
++            }
++            Err(err)
++                if image.partitions.iter().any(|partition| {
++                    partition.kind == crate::core::evidence::image::PartitionKind::Bitlocker
++                        && volume_key == format!("part:{}", partition.id)
++                }) =>
++            {
++                return Err(err.context("BitLocker 已解锁，但 NTFS 文件系统无法读取"));
+             }
+             Err(err) => {
+                 tracing::warn!(
+diff --git a/src-tauri/src/core/evidence/image/encryption.rs b/src-tauri/src/core/evidence/image/encryption.rs
+--- a/src-tauri/src/core/evidence/image/encryption.rs
++++ b/src-tauri/src/core/evidence/image/encryption.rs
+@@ -74,18 +74,28 @@
+         key: BdeUnlockKey<'_>,
+         observer: &bitlocker::UnlockObserver<'_>,
+     ) -> anyhow::Result<BitlockerStatus> {
+-        let partition = self
+-            .partitions
+-            .iter()
+-            .find(|p| p.id == partition_id)
+-            .ok_or_else(|| anyhow!("partition not found: {partition_id}"))?
+-            .clone();
+-        if partition.kind != PartitionKind::Bitlocker {
+-            anyhow::bail!("partition {partition_id} is not BitLocker");
+-        }
+         if self.bitlocker_unlocked(partition_id).is_some() {
+             return self.bitlocker_status(partition_id);
+         }
++        let prepared = self.prepare_bitlocker_key(partition_id, key, observer)?;
++        self.commit_bitlocker_key(partition_id, prepared)
++    }
++
++    pub(crate) fn prepare_bitlocker_key(
++        self: &Arc<Self>,
++        partition_id: u8,
++        key: BdeUnlockKey<'_>,
++        observer: &bitlocker::UnlockObserver<'_>,
++    ) -> anyhow::Result<UnlockedVolume> {
++        let partition = self
++            .partitions
++            .iter()
++            .find(|p| p.id == partition_id)
++            .ok_or_else(|| anyhow!("partition not found: {partition_id}"))?;
++        anyhow::ensure!(
++            partition.kind == PartitionKind::Bitlocker,
++            "partition is not BitLocker"
++        );
+         let location = bitlocker::BitLockerLocation {
+             partition_id: Some(partition_id),
+             offset: partition
+@@ -97,7 +107,14 @@
+                 .checked_mul(self.sector_size as u64)
+                 .context("BitLocker partition size overflow")?,
+         };
+-        let unlocked = bitlocker::unlock_location(self, location, key, observer)?;
++        bitlocker::unlock_location(self, location, key, observer)
++    }
++
++    pub(crate) fn commit_bitlocker_key(
++        &self,
++        partition_id: u8,
++        unlocked: UnlockedVolume,
++    ) -> anyhow::Result<BitlockerStatus> {
+         let unlocked = Arc::new(unlocked);
+         self.unlocked_bde
+             .lock()
+@@ -170,3 +187,49 @@
+         Ok((status, recovery))
+     }
+ }
++
++#[cfg(test)]
++mod bitlocker_job_tests {
++    use super::*;
++    #[test]
++    #[ignore = "requires MAILUO_BDE_FIXTURE generated by scripts/synthetic-bitlocker.py"]
++    fn prepared_volume_matches_complete_ntfs_before_commit() {
++        let path = std::env::var_os("MAILUO_BDE_FIXTURE").expect("synthetic fixture path");
++        let image = Arc::new(DiskImage::open(path).unwrap());
++        let p = image
++            .partitions
++            .iter()
++            .find(|p| p.kind == PartitionKind::Bitlocker)
++            .unwrap()
++            .id;
++        let cancelled = std::sync::atomic::AtomicBool::new(true);
++        let recovery = ["111111"; 8].join("-");
++        let observer = bitlocker::UnlockObserver {
++            progress: &|_, _| {},
++            cancel: &cancelled,
++        };
++        assert!(image
++            .prepare_bitlocker_key(p, BdeUnlockKey::RecoveryPassword(&recovery), &observer)
++            .is_err());
++        assert!(image.bitlocker_status(p).unwrap().locked);
++        let prepared = image
++            .prepare_bitlocker_key(
++                p,
++                BdeUnlockKey::RecoveryPassword(&recovery),
++                &bitlocker::UnlockObserver::noop(),
++            )
++            .unwrap();
++        assert!(image.bitlocker_status(p).unwrap().locked);
++        let oracle = std::fs::read(
++            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/ntfs/testdata/testfs1"),
++        )
++        .unwrap();
++        let plaintext = bitlocker::read_plaintext_exact(&prepared, 0, oracle.len()).unwrap();
++        assert_eq!(plaintext, oracle);
++        assert_eq!(
++            bitlocker::read_plaintext_exact(&prepared, 509, 1031).unwrap(),
++            oracle[509..1540]
++        );
++        assert!(!image.commit_bitlocker_key(p, prepared).unwrap().locked);
++    }
++}
+diff --git a/src-tauri/src/task_manager/resources.rs b/src-tauri/src/task_manager/resources.rs
+--- a/src-tauri/src/task_manager/resources.rs
++++ b/src-tauri/src/task_manager/resources.rs
+@@ -145,6 +145,7 @@
+             Self::GlobalSearch
+             | Self::IosBackupAudit
+             | Self::IosBackupUnlock
++            | Self::BitlockerUnlockJob
+             | Self::IosBackupUnlockJob
+             | Self::FilevaultInspect => TaskResourceProfile::background_random_io_cpu(),
+             Self::QrScan => TaskResourceProfile::background_random_io_cpu(),
+diff --git a/src-tauri/src/task_manager/types.rs b/src-tauri/src/task_manager/types.rs
+--- a/src-tauri/src/task_manager/types.rs
++++ b/src-tauri/src/task_manager/types.rs
+@@ -32,6 +32,7 @@
+     BitlockerExport,
+     BitlockerScan,
+     BitlockerUnlock,
++    BitlockerUnlockJob,
+     EncryptedVolumeUnlock,
+     FilevaultInspect,
+     CarveRecovery,
+diff --git a/src-tauri/src/task_manager/view.rs b/src-tauri/src/task_manager/view.rs
+--- a/src-tauri/src/task_manager/view.rs
++++ b/src-tauri/src/task_manager/view.rs
+@@ -35,6 +35,7 @@
+             | Self::ImageExport
+             | Self::ImageHash
+             | Self::ImageLoad
++            | Self::BitlockerUnlockJob
+             | Self::IosBackupUnlockJob
+             | Self::SessionSnapshot
+             | Self::VolumeSnapshot => TaskListing::Session,

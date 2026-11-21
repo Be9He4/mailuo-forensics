@@ -1,0 +1,137 @@
+[
+  {
+    "path": "schema",
+    "summary": "查看命令的后端请求结构",
+    "state": "inventoried"
+  },
+  {
+    "path": "complete",
+    "summary": "生成并处理 shell 补全",
+    "state": "inventoried"
+  },
+  {
+    "path": "tools",
+    "summary": "输出 MCP 工具定义",
+    "state": "inventoried"
+  },
+  {
+    "path": "session",
+    "summary": "以 JSONL 在一个进程内连续执行命令",
+    "state": "inventoried"
+  },
+  {
+    "path": "shell",
+    "summary": "交互式终端",
+    "state": "inventoried"
+  },
+  {
+    "path": "cli search",
+    "summary": "按意图搜索全部命令",
+    "state": "inventoried"
+  },
+  {
+    "path": "docs search",
+    "summary": "搜索随程序附带的使用文档",
+    "state": "inventoried"
+  },
+  {
+    "path": "docs list",
+    "summary": "列出内置文档页面",
+    "state": "inventoried"
+  },
+  {
+    "path": "docs get",
+    "summary": "阅读一页内置文档",
+    "state": "inventoried"
+  },
+  {
+    "path": "sessions open",
+    "summary": "启动命名常驻会话",
+    "state": "inventoried"
+  },
+  {
+    "path": "sessions attach",
+    "summary": "进入常驻会话的普通命令终端",
+    "state": "inventoried"
+  },
+  {
+    "path": "sessions get",
+    "summary": "查看常驻会话及当前检材",
+    "state": "inventoried"
+  },
+  {
+    "path": "sessions list",
+    "summary": "列出本机当前用户的常驻会话",
+    "state": "inventoried"
+  },
+  {
+    "path": "sessions close",
+    "summary": "关闭常驻会话并释放检材",
+    "state": "inventoried"
+  },
+  {
+    "path": "sessions serve",
+    "summary": "运行常驻会话服务",
+    "state": "inventoried"
+  },
+  {
+    "path": "context use",
+    "summary": "选择当前检材并回到检材根目录",
+    "state": "inventoried"
+  },
+  {
+    "path": "context get",
+    "summary": "查看会话上下文",
+    "state": "inventoried"
+  },
+  {
+    "path": "context set",
+    "summary": "切换当前检材或镜像内目录",
+    "state": "inventoried"
+  },
+  {
+    "path": "timezones get",
+    "summary": "查看有效显示时区、来源及自动识别结果",
+    "state": "inventoried"
+  },
+  {
+    "path": "timezones set",
+    "summary": "保存文件时间的显示时区",
+    "state": "inventoried"
+  },
+  {
+    "path": "files tree list",
+    "summary": "列出目录内容",
+    "state": "inventoried"
+  },
+  {
+    "path": "files get",
+    "summary": "查看文件节点属性",
+    "state": "inventoried"
+  },
+  {
+    "path": "files read",
+    "summary": "读取文件内容",
+    "state": "inventoried"
+  },
+  {
+    "path": "files search",
+    "summary": "在文件内容中搜索关键词或正则",
+    "state": "inventoried"
+  },
+  {
+    "path": "files strings list",
+    "summary": "提取文件中的可打印字符串",
+    "state": "inventoried"
+  },
+  {
+    "path": "system get",
+    "summary": "查看版本、构建功能与会话协议",
+    "state": "inventoried"
+  },
+  {
+    "path": "tasks wait",
+    "summary": "等待后台任务与插件任务结束",
+    "state": "inventoried"
+  }
+]

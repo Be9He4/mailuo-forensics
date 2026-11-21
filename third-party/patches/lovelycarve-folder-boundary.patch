@@ -1,0 +1,578 @@
+diff --git a/src-tauri/src/core/evidence/image.rs b/src-tauri/src/core/evidence/image.rs
+index 1ac3998..2436f85 100644
+--- a/src-tauri/src/core/evidence/image.rs
++++ b/src-tauri/src/core/evidence/image.rs
+@@ -147,6 +147,9 @@ struct SourceFileSnapshot {
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize)]
+ pub struct ImageInfo {
++    /// Actual opened folder object, not the requested path. Present only for folder sources.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub source_identity: Option<crate::core::evidence::readers::folder_image::FolderSourceIdentity>,
+     /// Session-only RAW compatibility policy; never inferred from source bytes.
+     #[serde(default)]
+     pub raw_read_mode: RawReadMode,
+diff --git a/src-tauri/src/core/evidence/image/metadata.rs b/src-tauri/src/core/evidence/image/metadata.rs
+index 4b05c89..a6b86db 100644
+--- a/src-tauri/src/core/evidence/image/metadata.rs
++++ b/src-tauri/src/core/evidence/image/metadata.rs
+@@ -15,6 +15,10 @@ impl DiskImage {
+ 
+     pub fn info(&self) -> ImageInfo {
+         ImageInfo {
++            source_identity: self
++                .folder
++                .as_ref()
++                .map(|folder| folder.source_identity().clone()),
+             raw_read_mode: self.raw_read_mode(),
+             unlocked_partitions: Vec::new(),
+             index_only: self.is_index_only(),
+diff --git a/src-tauri/src/core/evidence/readers/folder_image.rs b/src-tauri/src/core/evidence/readers/folder_image.rs
+index f4ff2cb..e09a196 100644
+--- a/src-tauri/src/core/evidence/readers/folder_image.rs
++++ b/src-tauri/src/core/evidence/readers/folder_image.rs
+@@ -71,9 +71,43 @@ enum FolderEntrySource {
+     },
+ }
+ 
++#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub struct FolderSourceIdentity {
++    pub path: String,
++    pub device: String,
++    pub file_id: String,
++}
++
++#[cfg(windows)]
++fn opened_path(file: &fs::File) -> Result<PathBuf> {
++    use std::ffi::OsString;
++    use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
++    use winapi::um::fileapi::GetFinalPathNameByHandleW;
++    let mut buffer = vec![0u16; 32_768];
++    // The live File owns the handle; the buffer is writable for its full length.
++    let length = unsafe {
++        GetFinalPathNameByHandleW(
++            file.as_raw_handle().cast(),
++            buffer.as_mut_ptr(),
++            buffer.len() as u32,
++            0,
++        )
++    } as usize;
++    if length == 0 {
++        return Err(std::io::Error::last_os_error()).context("resolve opened folder target");
++    }
++    if length >= buffer.len() {
++        bail!("opened folder target exceeds Windows path limit");
++    }
++    Ok(PathBuf::from(OsString::from_wide(&buffer[..length])))
++}
++
+ #[derive(Debug)]
+ pub struct FolderImage {
+     root: PathBuf,
++    source_identity: FolderSourceIdentity,
++    _root_handle: fs::File,
+     label: String,
+     entries: BTreeMap<String, FolderEntry>,
+     total_size: u64,
+@@ -82,6 +116,66 @@ pub struct FolderImage {
+ }
+ 
+ impl FolderImage {
++    fn open_root(path: &Path) -> Result<(PathBuf, FolderSourceIdentity, fs::File)> {
++        #[cfg(windows)]
++        let file = {
++            use std::os::windows::fs::OpenOptionsExt;
++            use winapi::um::winnt::{FILE_SHARE_READ, FILE_SHARE_WRITE};
++            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
++            // Metadata access only. Retain the directory object; release permits rename/delete again.
++            fs::OpenOptions::new()
++                .access_mode(0)
++                .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
++                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
++                .open(path)?
++        };
++        #[cfg(not(windows))]
++        let file = fs::File::open(path)?;
++        if !file.metadata()?.is_dir() {
++            bail!("not a directory: {}", path.display());
++        }
++        #[cfg(windows)]
++        let root = opened_path(&file)?;
++        #[cfg(target_os = "linux")]
++        let root = {
++            use std::os::fd::AsRawFd;
++            fs::canonicalize(format!("/proc/self/fd/{}", file.as_raw_fd()))?
++        };
++        #[cfg(all(not(windows), not(target_os = "linux")))]
++        let root = path.canonicalize()?;
++        #[cfg(windows)]
++        let (device, file_id) = {
++            use std::os::windows::io::AsRawHandle;
++            use winapi::um::fileapi::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
++            let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
++            // The OS initializes the structure on success; File keeps the handle valid.
++            if unsafe { GetFileInformationByHandle(file.as_raw_handle().cast(), info.as_mut_ptr()) }
++                == 0
++            {
++                return Err(std::io::Error::last_os_error()).context("read opened folder identity");
++            }
++            let info = unsafe { info.assume_init() };
++            (
++                u64::from(info.dwVolumeSerialNumber),
++                (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
++            )
++        };
++        #[cfg(unix)]
++        let (device, file_id) = {
++            use std::os::unix::fs::MetadataExt;
++            let metadata = file.metadata()?;
++            (metadata.dev(), metadata.ino())
++        };
++        let identity = FolderSourceIdentity {
++            path: root.to_string_lossy().into_owned(),
++            device: device.to_string(),
++            file_id: file_id.to_string(),
++        };
++        Ok((root, identity, file))
++    }
++    pub fn source_identity(&self) -> &FolderSourceIdentity {
++        &self.source_identity
++    }
+     pub(crate) fn backup_archives(&self) -> &[TarImage] {
+         &self.bak_archives
+     }
+@@ -94,7 +188,7 @@ impl FolderImage {
+     }
+ 
+     fn open_host(path: impl AsRef<Path>) -> Result<Self> {
+-        let root = path.as_ref().to_path_buf();
++        let (root, source_identity, root_handle) = Self::open_root(path.as_ref())?;
+         let meta =
+             fs::metadata(&root).with_context(|| format!("stat folder root: {}", root.display()))?;
+         if !meta.is_dir() {
+@@ -217,6 +311,8 @@ impl FolderImage {
+         let bak_archives = index_bak_files(&mut entries, &mut total_size, bak_files)?;
+         Ok(Self {
+             root,
++            source_identity,
++            _root_handle: root_handle,
+             label,
+             entries,
+             total_size,
+@@ -271,9 +367,28 @@ impl FolderImage {
+         out
+     }
+ 
+-    /// Reads up to `max_bytes` from a regular file inside the folder
+-    /// source. Symlinks read the on-disk target (the OS resolves the link);
+-    /// directories error out.
++    /// Open once, validate the actual target, and read through that same handle.
++    fn open_host_file(&self, path: &Path, rel: &str) -> Result<fs::File> {
++        let file = fs::File::open(path).with_context(|| format!("open file: {rel}"))?;
++        Self::validate_host_file(&self.root, &file, path, rel)?;
++        Ok(file)
++    }
++
++    fn validate_host_file(root: &Path, _file: &fs::File, _path: &Path, rel: &str) -> Result<()> {
++        #[cfg(windows)]
++        let target = opened_path(_file)?;
++        #[cfg(not(windows))]
++        let target = _path.canonicalize()?;
++
++        let target_key = crate::core::casework::case::evidence_path_key(&target.to_string_lossy());
++        let root_key = crate::core::casework::case::evidence_path_key(&root.to_string_lossy());
++        if !Path::new(&target_key).starts_with(Path::new(&root_key)) {
++            bail!("SOURCE_OUTSIDE_ROOT: folder file target is outside evidence root: {rel}");
++        }
++        Ok(())
++    }
++
++    /// Reads up to `max_bytes` from a file whose opened target remains inside the root.
+     pub fn read(&self, rel: &str, max_bytes: usize) -> Result<Vec<u8>> {
+         let entry = self
+             .lookup(rel)
+@@ -285,7 +400,7 @@ impl FolderImage {
+         match entry.source.as_ref() {
+             Some(FolderEntrySource::Ios(index)) => self.read_ios(*index, max_bytes),
+             Some(FolderEntrySource::Host(path)) => {
+-                let mut file = fs::File::open(path).with_context(|| format!("open file: {rel}"))?;
++                let mut file = self.open_host_file(path, rel)?;
+                 let want = max_bytes.min(entry.size as usize);
+                 let mut buf = vec![0u8; want];
+                 let mut filled = 0;
+@@ -325,7 +440,7 @@ impl FolderImage {
+         match entry.source.as_ref() {
+             Some(FolderEntrySource::Ios(index)) => self.stream_ios(*index, chunk_size, visitor),
+             Some(FolderEntrySource::Host(path)) => {
+-                let mut file = fs::File::open(path).with_context(|| format!("open file: {rel}"))?;
++                let mut file = self.open_host_file(path, rel)?;
+                 let chunk = chunk_size.max(64 * 1024);
+                 let mut buf = vec![0u8; chunk];
+                 let mut total = 0u64;
+@@ -513,6 +628,56 @@ mod tests {
+         assert!(image.lookup("/x/").is_some());
+     }
+ 
++    #[test]
++    fn ios_control_files_read_and_stream_against_saved_root() {
++        let root =
++            Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/ios-backup/tests/data/plain-backup");
++        let expected = fs::read(root.join("Manifest.db")).unwrap();
++        let image = FolderImage::open(&root).unwrap();
++        assert_eq!(image.root_path(), root.canonicalize().unwrap());
++        assert_eq!(
++            image.read("__backup/Manifest.db", expected.len()).unwrap(),
++            expected
++        );
++        let mut streamed = Vec::new();
++        image
++            .stream_file("__backup/Manifest.db", 64 * 1024, |bytes| {
++                streamed.extend_from_slice(bytes);
++                Ok(())
++            })
++            .unwrap();
++        assert_eq!(streamed, expected);
++    }
++
++    #[test]
++    fn rejects_host_targets_outside_root_for_reads_and_streams() {
++        let tmp = tempfile::tempdir().unwrap();
++        let root = tmp.path().join("evidence");
++        let outside = tmp.path().join("evidence-other");
++        create_dir(&root).unwrap();
++        create_dir(&outside).unwrap();
++        write(root.join("known.txt"), b"inside").unwrap();
++        write(outside.join("known.txt"), b"outside").unwrap();
++        let mut image = FolderImage::open(&root).unwrap();
++        image.entries.get_mut("known.txt").unwrap().source =
++            Some(FolderEntrySource::Host(outside.join("known.txt")));
++        assert!(image
++            .read("known.txt", 64)
++            .unwrap_err()
++            .to_string()
++            .contains("SOURCE_OUTSIDE_ROOT"));
++        let mut delivered = 0;
++        let result = image.stream_file("known.txt", 64, |bytes| {
++            delivered += bytes.len();
++            Ok(())
++        });
++        assert!(result
++            .unwrap_err()
++            .to_string()
++            .contains("SOURCE_OUTSIDE_ROOT"));
++        assert_eq!(delivered, 0);
++    }
++
+     #[test]
+     fn records_directory_symlink_without_descending() {
+         let tmp = tempfile::tempdir().unwrap();
+diff --git a/src-tauri/src/core/evidence/readers/folder_image/ios.rs b/src-tauri/src/core/evidence/readers/folder_image/ios.rs
+index c0ffc16..7a9d441 100644
+--- a/src-tauri/src/core/evidence/readers/folder_image/ios.rs
++++ b/src-tauri/src/core/evidence/readers/folder_image/ios.rs
+@@ -74,7 +74,7 @@ impl FolderImage {
+         if cancel.is_cancelled() {
+             bail!("iOS backup unlock cancelled");
+         }
+-        let root = backup.root().to_path_buf();
++        let (root, source_identity, root_handle) = Self::open_root(backup.root())?;
+         let mut info = backup_info(
+             backup.metadata(),
+             false,
+@@ -149,7 +149,21 @@ impl FolderImage {
+                 bail!("iOS 清单存在重复或冲突路径：{rel}");
+             }
+             let size = if file.kind.has_content() {
+-                match backup.content_size(file) {
++                let size = if let Some(size) = file.size {
++                    Ok(size)
++                } else if let Some(path) = backup.blob_path(file) {
++                    match fs::File::open(&path) {
++                        Ok(mut handle) => {
++                            // Boundary failures must not become an unresolved size of zero.
++                            Self::validate_host_file(&root, &handle, &path, &rel)?;
++                            backup.content_size_from_file(file, &mut handle)
++                        }
++                        Err(error) => Err(error),
++                    }
++                } else {
++                    Err(std::io::Error::other("unsafe iOS file ID"))
++                };
++                match size {
+                     Ok(size) => size,
+                     Err(error) => {
+                         info.unresolved_sizes += 1;
+@@ -189,6 +203,8 @@ impl FolderImage {
+                 .clone()
+                 .unwrap_or_else(|| "iOS 备份".into()),
+             root,
++            source_identity,
++            _root_handle: root_handle,
+             entries,
+             total_size,
+             bak_archives: Vec::new(),
+@@ -227,7 +243,9 @@ impl FolderImage {
+             .files()
+             .get(index)
+             .context("iOS file index out of range")?;
+-        Ok(reader.read_range(file, 0, max_bytes)?)
++        let path = reader.blob_path(file).context("unsafe iOS file ID")?;
++        let mut handle = self.open_host_file(&path, &file.relative_path)?;
++        Ok(reader.read_range_from_file(file, &mut handle, 0, max_bytes)?)
+     }
+ 
+     /// Direct reads for reconstructed backup files. Other folder entries keep
+@@ -242,7 +260,14 @@ impl FolderImage {
+             .files()
+             .get(*index)
+             .context("iOS file index out of range")?;
+-        Ok(Some(reader.read_range(file, offset, length)?))
++        let path = reader.blob_path(file).context("unsafe iOS file ID")?;
++        let mut handle = self.open_host_file(&path, rel)?;
++        Ok(Some(reader.read_range_from_file(
++            file,
++            &mut handle,
++            offset,
++            length,
++        )?))
+     }
+ 
+     pub(super) fn stream_ios<F>(
+@@ -259,10 +284,14 @@ impl FolderImage {
+             .files()
+             .get(index)
+             .context("iOS file index out of range")?;
+-        Ok(reader.stream(file, chunk_size, |chunk| {
+-            visitor(chunk).map_err(std::io::Error::other)?;
+-            Ok(true)
+-        })?)
++        let path = reader.blob_path(file).context("unsafe iOS file ID")?;
++        let mut handle = self.open_host_file(&path, &file.relative_path)?;
++        Ok(
++            reader.stream_from_file(file, &mut handle, chunk_size, |chunk| {
++                visitor(chunk).map_err(std::io::Error::other)?;
++                Ok(true)
++            })?,
++        )
+     }
+ }
+ 
+diff --git a/src-tauri/src/core/evidence/readers/folder_image/ios_tests.rs b/src-tauri/src/core/evidence/readers/folder_image/ios_tests.rs
+index f6bd80d..edcdde5 100644
+--- a/src-tauri/src/core/evidence/readers/folder_image/ios_tests.rs
++++ b/src-tauri/src/core/evidence/readers/folder_image/ios_tests.rs
+@@ -16,6 +16,112 @@ fn fixture(name: &str) -> PathBuf {
+         .join(name)
+ }
+ 
++fn copy_fixture(source: &Path, target: &Path) {
++    fs::create_dir_all(target).unwrap();
++    for entry in fs::read_dir(source).unwrap() {
++        let entry = entry.unwrap();
++        let destination = target.join(entry.file_name());
++        if entry.file_type().unwrap().is_dir() {
++            copy_fixture(&entry.path(), &destination);
++        } else {
++            fs::copy(entry.path(), destination).unwrap();
++        }
++    }
++}
++
++#[test]
++fn ios_validated_handle_reads_original_blob_after_path_replacement() {
++    use ios_backup_core::{Backup, Credentials};
++    for name in [
++        "plain-backup",
++        "encrypted-backup",
++        "no-size-backup",
++        "no-size-encrypted",
++    ] {
++        let temporary = tempfile::tempdir().unwrap();
++        copy_fixture(&fixture(name), temporary.path());
++        let folder = FolderImage::open_ios(
++            temporary.path(),
++            Password::new("test-password-1234"),
++            &CancellationToken::new(),
++        )
++        .unwrap();
++        let backup = Backup::open_with(
++            temporary.path(),
++            &Credentials::password(Password::new("test-password-1234")),
++        )
++        .unwrap();
++        let entry = backup
++            .find("HomeDomain", "Library/Preferences/com.apple.example.plist")
++            .unwrap();
++        let path = backup.blob_path(entry).unwrap();
++        let mut handle = folder.open_host_file(&path, &entry.relative_path).unwrap();
++        fs::rename(&path, path.with_extension("saved")).unwrap();
++        fs::write(&path, b"LEAK").unwrap();
++        assert_eq!(
++            backup.content_size_from_file(entry, &mut handle).unwrap(),
++            4
++        );
++        assert_eq!(
++            backup
++                .read_range_from_file(entry, &mut handle, 1, 2)
++                .unwrap(),
++            b"in"
++        );
++        let mut streamed = Vec::new();
++        let count = backup
++            .stream_from_file(entry, &mut handle, 64 * 1024, |chunk| {
++                streamed.extend_from_slice(chunk);
++                Ok(true)
++            })
++            .unwrap();
++        assert_eq!((streamed, count), (b"tiny".to_vec(), 4));
++    }
++}
++
++#[test]
++fn ios_handle_ranges_and_streams_match_independent_plaintext() {
++    for (name, oracle) in [
++        ("plain-backup", "plain-backup"),
++        ("encrypted-backup", "plain-backup"),
++        ("no-size-backup", "plain-backup"),
++        ("no-size-encrypted", "plain-backup"),
++        ("streaming-encrypted", "streaming-plain"),
++    ] {
++        let folder = FolderImage::open_ios(
++            &fixture(name),
++            Password::new("test-password-1234"),
++            &CancellationToken::new(),
++        )
++        .unwrap();
++        let plain = ios_backup_core::Backup::open(&fixture(oracle)).unwrap();
++        for entry in plain.files().iter().filter(|file| file.kind.has_content()) {
++            let expected = fs::read(plain.blob_path(entry).unwrap()).unwrap();
++            let rel = format!("{}/{}", entry.domain, entry.relative_path);
++            assert_eq!(folder.read(&rel, usize::MAX).unwrap(), expected);
++            for offset in [1, 15, 17, 65535] {
++                let start = offset.min(expected.len());
++                let end = (start + 257).min(expected.len());
++                assert_eq!(
++                    folder
++                        .read_ios_range(&rel, offset as u64, 257)
++                        .unwrap()
++                        .unwrap(),
++                    expected[start..end]
++                );
++            }
++            let mut streamed = Vec::new();
++            let count = folder
++                .stream_file(&rel, 64 * 1024, |chunk| {
++                    streamed.extend_from_slice(chunk);
++                    Ok(())
++                })
++                .unwrap();
++            assert_eq!((streamed, count), (expected.clone(), expected.len() as u64));
++        }
++    }
++}
++
+ #[test]
+ fn ios_tree_reconstructs_domains_parents_and_prefix_reads() {
+     let folder = FolderImage::open(fixture("plain-backup")).unwrap();
+diff --git a/src-tauri/vendor/ios-backup/UPSTREAM.md b/src-tauri/vendor/ios-backup/UPSTREAM.md
+index 88a49ae..a9361e8 100644
+--- a/src-tauri/vendor/ios-backup/UPSTREAM.md
++++ b/src-tauri/vendor/ios-backup/UPSTREAM.md
+@@ -9,6 +9,7 @@ Local changes:
+ - Share LovelyCarve's vendored `sqlite-core` and enable report serialization.
+ - Add cancellation polling to the auditor; cancelled work never returns a partial report.
+ - Add bounded plaintext streaming and CBC range reads in `core/src/backup/stream.rs`, reject short blobs for known manifest sizes, and recover absent sizes from the final encrypted block.
++- Allow size, range and stream operations to consume the caller's already opened file, so folder evidence can validate its final handle target once and read that same file without reopening the path.
+ - Replace the `sqlite3` executable dependency in the unreadable-row test with a committed synthetic database generated using Python's standard `sqlite3`. Its schema and two rows match the original test exactly.
+ 
+ The encrypted fixtures are upstream synthetic test data, not user evidence.
+diff --git a/src-tauri/vendor/ios-backup/core/src/backup/stream.rs b/src-tauri/vendor/ios-backup/core/src/backup/stream.rs
+index a898e32..37e13d5 100644
+--- a/src-tauri/vendor/ios-backup/core/src/backup/stream.rs
++++ b/src-tauri/vendor/ios-backup/core/src/backup/stream.rs
+@@ -40,6 +40,18 @@ impl Backup {
+             .blob_path(entry)
+             .ok_or_else(|| io::Error::other("unsafe iOS file ID"))?;
+         let mut file = std::fs::File::open(path)?;
++        self.content_size_from_file(entry, &mut file)
++    }
++
++    /// Resolve size through an already opened blob, without resolving its path again.
++    pub fn content_size_from_file(
++        &self,
++        entry: &BackupFile,
++        file: &mut std::fs::File,
++    ) -> io::Result<u64> {
++        if let Some(size) = entry.size {
++            return Ok(size);
++        }
+         let size = file.metadata()?.len();
+         if !self.is_encrypted() || size == 0 {
+             return Ok(size);
+@@ -83,11 +95,25 @@ impl Backup {
+         if !entry.kind.has_content() {
+             return Err(io::Error::other("iOS entry has no file content"));
+         }
+-        let size = self.content_size(entry)?;
+         let path = self
+             .blob_path(entry)
+             .ok_or_else(|| io::Error::other("unsafe iOS file ID"))?;
+         let mut file = std::fs::File::open(path)?;
++        self.read_range_from_file(entry, &mut file, offset, length)
++    }
++
++    /// Read through the caller's opened and validated blob; never reopen its path.
++    pub fn read_range_from_file(
++        &self,
++        entry: &BackupFile,
++        file: &mut std::fs::File,
++        offset: u64,
++        length: usize,
++    ) -> io::Result<Vec<u8>> {
++        if !entry.kind.has_content() {
++            return Err(io::Error::other("iOS entry has no file content"));
++        }
++        let size = self.content_size_from_file(entry, file)?;
+         let blob_size = file.metadata()?.len();
+         if size > blob_size {
+             return Err(io::Error::new(
+@@ -136,9 +162,25 @@ impl Backup {
+     /// Stream file plaintext in bounded chunks. Return `false` from the visitor
+     /// to stop after a prefix. Known manifest sizes reject truncated blobs;
+     /// unknown sizes use the same padding policy as [`Self::read`].
+-    pub fn stream<F>(
++    pub fn stream<F>(&self, entry: &BackupFile, chunk_size: usize, visitor: F) -> io::Result<u64>
++    where
++        F: FnMut(&[u8]) -> io::Result<bool>,
++    {
++        if !entry.kind.has_content() {
++            return Err(io::Error::other("iOS entry has no file content"));
++        }
++        let path = self
++            .blob_path(entry)
++            .ok_or_else(|| io::Error::other("unsafe iOS file ID"))?;
++        let mut file = std::fs::File::open(path)?;
++        self.stream_from_file(entry, &mut file, chunk_size, visitor)
++    }
++
++    /// Stream from the start of the caller's opened and validated blob.
++    pub fn stream_from_file<F>(
+         &self,
+         entry: &BackupFile,
++        file: &mut std::fs::File,
+         chunk_size: usize,
+         mut visitor: F,
+     ) -> io::Result<u64>
+@@ -148,10 +190,7 @@ impl Backup {
+         if !entry.kind.has_content() {
+             return Err(io::Error::other("iOS entry has no file content"));
+         }
+-        let path = self
+-            .blob_path(entry)
+-            .ok_or_else(|| io::Error::other("unsafe iOS file ID"))?;
+-        let mut file = std::fs::File::open(path)?;
++        file.rewind()?;
+         let blob_size = file.metadata()?.len();
+         if entry.size.is_some_and(|size| size > blob_size) {
+             return Err(io::Error::new(

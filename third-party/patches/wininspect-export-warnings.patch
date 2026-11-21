@@ -1,0 +1,97 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -21,17 +21,22 @@
+     let out = args.get(pos + 1).cloned().unwrap_or_else(|| "lovelywininspect.json".into());
+     let days = days_arg(args).unwrap_or(30);
+     let report = fallback::collect_all(days, |stage, summary, ms| println!("[{}] {} ({} ms)", stage.label(), summary, ms));
++    let mut export_failed = false;
+     if args.iter().any(|a| a == "--export") {
+         let opts = report::ExportOptions { evtx: args.iter().any(|a| a == "--evtx"), ..Default::default() };
+         match report::export(&report, opts, None) {
+             Ok(r) => println!("证据已导出到 {}（{} 个文件）", r.dir.display(), r.files.len()),
+-            Err(e) => eprintln!("导出失败: {e}"),
+-        }
+-    }
+-    Some(match write_json(&report, &out) {
+-        Ok(()) => { println!("已写入 {out}"); 0 },
++            Err(e) => { export_failed = true; eprintln!("导出失败: {e}"); },
++        }
++    }
++    Some(finish_json(&report, &out, export_failed))
++}
++
++fn finish_json(report: &impl serde::Serialize, out: &str, export_failed: bool) -> i32 {
++    match write_json(report, out) {
++        Ok(()) => { println!("已写入 {out}"); if export_failed { 1 } else { 0 } },
+         Err(error) => { eprintln!("{error}"); 1 },
+-    })
++    }
+ }
+ 
+ fn write_json(report: &impl serde::Serialize, out: impl AsRef<std::path::Path>) -> Result<(), String> {
+@@ -230,6 +235,9 @@
+             let parsed: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+             assert_eq!(parsed["tool"], "synthetic-only");
+         }
++        let retained = dir.join("export-failed-report.json");
++        assert_eq!(finish_json(&report, retained.to_str().unwrap(), true), 1);
++        assert!(retained.is_file());
+         assert!(write_json(&report, &dir).unwrap_err().contains("写入失败"));
+         assert!(write_json(&report, dir.join("missing/report.json")).is_err());
+         std::fs::remove_dir_all(&dir).unwrap();
+--- a/src/report.rs
++++ b/src/report.rs
+@@ -141,6 +141,8 @@
+         let _ = std::fs::write(ev.join("processes.txt"), with_bom(&ps));
+     }
+ 
++    write_export_warnings(&dir, &warnings)?;
++
+     // 清单与哈希
+     let mut listed = Vec::new();
+     collect_files(&dir, &dir, &mut listed);
+@@ -155,7 +157,8 @@
+         let _ = writeln!(manifest, "{rel}\t{size}\t{hash}");
+         out_files.push((rel.clone(), *size));
+     }
+-    let _ = std::fs::write(dir.join("manifest_sha256.txt"), with_bom(&manifest));
++    std::fs::write(dir.join("manifest_sha256.txt"), with_bom(&manifest))
++        .map_err(|e| format!("写入清单失败: {e}"))?;
+     Ok(ExportResult { dir, files: out_files, warnings })
+ }
+ 
+@@ -450,3 +453,34 @@
+         _ => true,
+     }
+ }
++
++// Persist only warnings actually reported by this exporter; absence in older packages is unknown.
++fn write_export_warnings(dir: &Path, warnings: &[String]) -> Result<(), String> {
++    let value = serde_json::json!({"warnings": warnings});
++    let bytes = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
++    std::fs::write(dir.join("export_warnings.json"), bytes)
++        .map_err(|e| format!("写入导出警告失败: {e}"))
++}
++
++#[cfg(test)]
++mod package_tests {
++    use super::*;
++    #[test]
++    fn synthetic_export_lists_warning_file_with_exact_hash() {
++        let temp = std::env::temp_dir().canonicalize().unwrap();
++        let root = temp.join(format!("mailuo-package-unit-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
++        std::fs::create_dir(&root).unwrap();
++        assert_eq!(root.parent(), Some(temp.as_path()));
++        let report = ScanReport { tool: "synthetic-only".into(), ..Default::default() };
++        let result = export(&report, ExportOptions {json:true,html:true,csv:true,evtx:false,evidence:false}, Some(&root)).unwrap();
++        let warnings: serde_json::Value = serde_json::from_slice(&std::fs::read(result.dir.join("export_warnings.json")).unwrap()).unwrap();
++        assert_eq!(warnings["warnings"], serde_json::json!([]));
++        let manifest = std::fs::read_to_string(result.dir.join("manifest_sha256.txt")).unwrap();
++        let hash = util::sha256_file(&result.dir.join("export_warnings.json"), u64::MAX);
++        assert!(manifest.lines().any(|line| line.starts_with("export_warnings.json\t") && line.ends_with(&hash)));
++        write_export_warnings(&result.dir, &["synthetic warning".into()]).unwrap();
++        assert!(std::fs::read_to_string(result.dir.join("export_warnings.json")).unwrap().contains("synthetic warning"));
++        assert!(write_export_warnings(&root.join("missing"), &[]).is_err());
++        std::fs::remove_dir_all(root).unwrap();
++    }
++}

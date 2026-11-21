@@ -1,0 +1,37 @@
+[
+  {
+    "path": "files jobs create",
+    "summary": "启动单文件 SHA-256 或核验导出任务",
+    "state": "local-extension"
+  },
+  {
+    "path": "ios-backups jobs create",
+    "summary": "启动可轮询及取消的 iOS 备份解锁",
+    "state": "local-extension"
+  },
+  {
+    "path": "searches records list",
+    "summary": "读取案件搜索记录，无需打开源检材",
+    "state": "local-extension"
+  },
+  {
+    "path": "searches sources open",
+    "summary": "核验目录身份后打开搜索来源",
+    "state": "local-extension"
+  },
+  {
+    "path": "searches jobs create",
+    "summary": "启动可轮询及取消的内容搜索",
+    "state": "local-extension"
+  },
+  {
+    "path": "bitlocker jobs create",
+    "summary": "启动可取消的 RAW BitLocker 恢复密码解锁",
+    "state": "local-extension"
+  },
+  {
+    "path": "images hash-jobs create",
+    "summary": "启动整个原始逻辑磁盘的严格 SHA-256 任务",
+    "state": "local-extension"
+  }
+]

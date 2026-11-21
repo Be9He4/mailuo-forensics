@@ -1,0 +1,360 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { ArrowLeft, ChevronRight, File, FileCode2, Folder, Search } from '@lucide/vue';
+import type {
+  EvidenceRecord,
+  FilePage,
+  FileRecord,
+} from '../../../../../packages/contracts/src/index';
+import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
+import FileModifiedTime from '../FileModifiedTime.vue';
+import IosUnlockPanel from '../IosUnlockPanel.vue';
+import BitlockerPanel from '../BitlockerPanel.vue';
+import SelectionBar from './SelectionBar.vue';
+import UiCallout from '../../ui/UiCallout.vue';
+import UiDataTable from '../../ui/UiDataTable.vue';
+import UiMenu from '../../ui/UiMenu.vue';
+import { buildFileRowMenuItems, type FileRowMenuAction } from './context-menu';
+
+const props = defineProps<{
+  source?: EvidenceRecord;
+  selectedEvidence: string;
+  path: string;
+  displayDirectory: string;
+  filter: string;
+  listing: FilePage | null;
+  entries: FileRecord[];
+  selected: FileRecord | null;
+  page: number;
+  hasNext: boolean;
+  tzLabel: string;
+  busy: boolean;
+  browseBusy: boolean;
+  nativeFileBusy: boolean;
+  unlockBusy: boolean;
+  searchBusy: boolean;
+  released: boolean;
+  loading: boolean;
+  error: string;
+  notice: string;
+  selectedFiles: ReadonlyMap<string, { name: string; directory: string }>;
+  batchExportRoot: string;
+  allPageSelected: boolean;
+  somePageSelected: boolean;
+  pageFileCount: number;
+}>();
+
+const emit = defineEmits<{
+  'update:filter': [value: string];
+  'update:batchExportRoot': [value: string];
+  parent: [];
+  open: [item: FileRecord, targetMode?: string];
+  hashEvidence: [scope: 'source-file' | 'logical-disk'];
+  exportDirectory: [dirPath?: string];
+  viewChanged: [volumeKey?: string];
+  indexReady: [volumeKey: string];
+  selectVolume: [volumeKey: string | undefined];
+  selectBatchPage: [checked: boolean];
+  toggleBatch: [item: FileRecord];
+  clearBatch: [];
+  runBatch: [exporting: boolean];
+  removeBatchFile: [nodeId: string];
+  prevPage: [];
+  nextPage: [];
+  hashFile: [item: FileRecord];
+  exportFile: [item: FileRecord];
+  bookmarkFile: [item: FileRecord];
+  copyText: [value: string, label: string];
+}>();
+
+const menuRef = ref<InstanceType<typeof UiMenu> | null>(null);
+const menuTarget = ref<FileRecord | null>(null);
+
+const menuItems = computed(() => {
+  if (!menuTarget.value) return [];
+  return buildFileRowMenuItems(menuTarget.value, {
+    isNative: props.source?.kind === 'native',
+    released: props.released,
+    browseBusy: props.browseBusy,
+    nativeFileBusy: props.nativeFileBusy,
+    loading: props.loading,
+    inBatch: props.selectedFiles.has(menuTarget.value.path),
+  });
+});
+
+function openContextMenu(event: MouseEvent, item: FileRecord) {
+  menuTarget.value = item;
+  void menuRef.value?.openAt(event.clientX, event.clientY, {
+    source: event.currentTarget as HTMLElement | null,
+    fromKeyboard: false,
+  });
+}
+
+function onRowKeydown(event: KeyboardEvent, item: FileRecord) {
+  if (event.key === 'Enter') {
+    emit('open', item);
+    return;
+  }
+  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault();
+    const targetEl = event.currentTarget as HTMLElement | null;
+    const rect = targetEl?.getBoundingClientRect();
+    menuTarget.value = item;
+    void menuRef.value?.openAt(rect ? rect.left + 28 : 48, rect ? rect.bottom - 2 : 48, {
+      source: targetEl,
+      fromKeyboard: true,
+    });
+  }
+}
+
+function handleMenuAction(actionId: string) {
+  const item = menuTarget.value;
+  if (!item) return;
+  const action = actionId as FileRowMenuAction;
+  switch (action) {
+    case 'open':
+    case 'preview':
+      emit('open', item);
+      break;
+    case 'hex':
+      emit('open', item, 'hex');
+      break;
+    case 'props':
+      emit('open', item, 'props');
+      break;
+    case 'export-dir':
+      emit('exportDirectory', item.path);
+      break;
+    case 'toggle-batch':
+      emit('toggleBatch', item);
+      break;
+    case 'hash-file':
+      emit('hashFile', item);
+      break;
+    case 'export-file':
+      emit('exportFile', item);
+      break;
+    case 'bookmark':
+      emit('bookmarkFile', item);
+      break;
+    case 'copy-name':
+      emit('copyText', item.name, '名称');
+      break;
+    case 'copy-path':
+      emit('copyText', item.path, '节点 / 路径');
+      break;
+  }
+}
+</script>
+
+<template>
+  <div class="browser-content">
+    <div class="browser-toolbar">
+      <button
+        class="icon-button"
+        :disabled="!path || browseBusy"
+        @click="emit('parent')"
+        aria-label="上级目录"
+        title="上级目录"
+      >
+        <ArrowLeft :size="15" />
+      </button>
+      <div class="path-breadcrumb">
+        <Folder :size="14" />
+        <span>{{ source?.name ?? '选择检材' }}</span>
+        <ChevronRight :size="13" />
+        <span class="mono" :title="displayDirectory">{{ displayDirectory }}</span>
+      </div>
+      <div class="table-search">
+        <Search :size="13" />
+        <input
+          :value="filter"
+          placeholder="筛选当前页"
+          aria-label="筛选当前页"
+          @input="emit('update:filter', ($event.target as HTMLInputElement).value)"
+        />
+      </div>
+    </div>
+
+    <div v-if="source?.kind === 'native'" class="browser-toolbar subtoolbar">
+      <button
+        class="button small"
+        :disabled="
+          nativeFileBusy || browseBusy || loading || source.sourceFingerprint?.kind !== 'file'
+        "
+        @click="emit('hashEvidence', 'source-file')"
+      >
+        源文件 SHA-256
+      </button>
+      <button
+        class="button small"
+        :disabled="
+          nativeFileBusy || browseBusy || loading || source.sourceFingerprint?.kind !== 'file'
+        "
+        @click="emit('hashEvidence', 'logical-disk')"
+      >
+        逻辑磁盘 SHA-256
+      </button>
+      <span class="muted">逻辑磁盘：整个原始磁盘；加密分区保留密文</span>
+      <button
+        class="button small"
+        style="margin-left: auto"
+        :disabled="browseBusy || nativeFileBusy || loading || released"
+        @click="emit('exportDirectory')"
+      >
+        导出当前目录
+      </button>
+    </div>
+
+    <template v-if="source?.kind === 'native' && !released">
+      <IosUnlockPanel
+        :evidence-id="selectedEvidence"
+        :busy="busy"
+        @changed="emit('viewChanged')"
+      />
+      <BitlockerPanel
+        :evidence-id="selectedEvidence"
+        :busy="busy"
+        @index-ready="emit('indexReady', $event)"
+        @scope="emit('selectVolume', $event)"
+        @changed="emit('viewChanged', $event)"
+      />
+    </template>
+
+    <div
+      v-if="error || notice || unlockBusy || searchBusy || listing?.truncated"
+      class="center-alerts"
+    >
+      <div v-if="error" class="inline-error" role="alert">{{ error }}</div>
+      <UiCallout v-if="notice" tone="ok" role="status">{{ notice }}</UiCallout>
+      <UiCallout v-if="unlockBusy" tone="info">
+        正在解锁 iOS 备份，暂时暂停浏览；可切换检材或取消任务。
+      </UiCallout>
+      <UiCallout v-if="searchBusy" tone="info">
+        正在刷新目录或搜索，暂时暂停浏览；可切换检材或取消任务。
+      </UiCallout>
+      <UiCallout v-if="listing?.truncated" tone="warn">
+        引擎标记当前目录结果不完整；不能据此判断其他文件不存在。
+      </UiCallout>
+    </div>
+
+    <UiDataTable :bordered="false" wrap-class="file-table-wrap">
+      <template #head>
+        <tr>
+          <th>
+            <input
+              v-if="source?.kind === 'native'"
+              type="checkbox"
+              aria-label="全选当前页文件"
+              :checked="allPageSelected"
+              :indeterminate="somePageSelected && !allPageSelected"
+              :disabled="browseBusy || nativeFileBusy || loading || !pageFileCount"
+              @change="emit('selectBatchPage', ($event.target as HTMLInputElement).checked)"
+            />名称
+          </th>
+          <th style="width: 72px">类型</th>
+          <th style="width: 96px" class="align-right">大小</th>
+          <th style="width: 170px">修改时间 ({{ tzLabel }})</th>
+        </tr>
+      </template>
+      <template #body>
+        <tr
+          v-for="item in entries"
+          :key="item.path"
+          :class="{
+            selected: selected?.path === item.path,
+            'deleted-entry': item.deleted,
+            'context-target': menuTarget?.path === item.path,
+          }"
+          @click="emit('open', item)"
+          @contextmenu.prevent="openContextMenu($event, item)"
+          :aria-disabled="browseBusy"
+          :tabindex="browseBusy ? -1 : 0"
+          @keydown="onRowKeydown($event, item)"
+        >
+          <td :aria-label="item.deleted ? item.name + ' 已删除' : item.name">
+            <input
+              v-if="source?.kind === 'native' && item.kind === 'file'"
+              type="checkbox"
+              :aria-label="'勾选 ' + item.name"
+              :checked="selectedFiles.has(item.path)"
+              :disabled="!item.readable || browseBusy || nativeFileBusy || loading"
+              @click.stop
+              @keydown.stop
+              @change="emit('toggleBatch', item)"
+            />
+            <Folder v-if="item.kind === 'directory'" :size="15" class="folder-color" />
+            <FileCode2 v-else-if="/\.(json|md|ts|rs|txt)$/.test(item.name)" :size="15" />
+            <File v-else :size="15" />
+            <span>{{ item.name }}</span>
+            <span v-if="item.deleted" class="badge error" style="margin-left: 6px">已删除</span>
+          </td>
+          <td>
+            {{
+              {
+                directory: '文件夹',
+                file: '文件',
+                symlink: '符号链接',
+                other: '其他',
+              }[item.kind]
+            }}
+          </td>
+          <td class="num" :title="item.kind === 'file' ? formatExactBytes(item.size) : undefined">
+            {{ item.kind === 'file' ? formatBytesDisplay(item.size) : '—' }}
+          </td>
+          <td class="mono"><FileModifiedTime :file="item" compact /></td>
+        </tr>
+      </template>
+      <template #empty>
+        <div v-if="!entries.length" class="table-empty">
+          {{
+            busy
+              ? '正在读取目录…'
+              : selectedEvidence
+                ? '当前目录没有可显示的条目'
+                : '登记文件夹或原生检材后开始浏览'
+          }}
+        </div>
+      </template>
+    </UiDataTable>
+
+    <SelectionBar
+      v-if="source?.kind === 'native' && !released"
+      :selected-files="selectedFiles"
+      :batch-export-root="batchExportRoot"
+      :browse-busy="browseBusy"
+      :native-file-busy="nativeFileBusy"
+      :loading="loading"
+      @update:batch-export-root="emit('update:batchExportRoot', $event)"
+      @clear="emit('clearBatch')"
+      @run-batch="emit('runBatch', $event)"
+      @remove-file="emit('removeBatchFile', $event)"
+    />
+
+    <div class="table-footer">
+      <span class="mono">
+        {{ listing ? (listing.total ?? '总数未知') : '—' }} 项 · 第 {{ page + 1 }} 页
+      </span>
+      <details v-if="listing?.engine" class="native-details" style="margin-right: auto">
+        <summary>原生引擎与检材打开结果</summary>
+        <pre class="mono">{{ JSON.stringify(listing.engine, null, 2) }}</pre>
+      </details>
+      <div class="table-footer-actions">
+        <button class="button small" :disabled="!page || browseBusy" @click="emit('prevPage')">
+          上一页
+        </button>
+        <button class="button small" :disabled="!hasNext || browseBusy" @click="emit('nextPage')">
+          下一页
+        </button>
+      </div>
+    </div>
+
+    <UiMenu
+      ref="menuRef"
+      :items="menuItems"
+      :aria-label="menuTarget ? `${menuTarget.name} 操作菜单` : '文件操作菜单'"
+      @select="handleMenuAction"
+      @close="menuTarget = null"
+    />
+  </div>
+</template>

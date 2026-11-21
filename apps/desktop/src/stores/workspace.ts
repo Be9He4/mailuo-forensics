@@ -1,0 +1,91 @@
+import { defineStore } from 'pinia';
+import { ref, computed } from 'vue';
+import type {
+  AppRequest,
+  BookmarkLocation,
+  CaseRecord,
+  Workspace,
+} from '../../../../packages/contracts/src/index';
+import { invoke } from '../lib/bridge';
+
+export const useWorkspace = defineStore('workspace', () => {
+  const workspace = ref<Workspace | null>(null);
+  const activeCaseId = ref('');
+  const selectedEvidenceId = ref('');
+  const page = ref('overview');
+  const error = ref('');
+  const loading = ref(false);
+  const bookmarkLocation = ref<BookmarkLocation>();
+  const quickSearch = ref<{ query: string; nonce: number }>();
+
+  const activeCase = computed(() =>
+    workspace.value?.cases.find((item) => item.id === activeCaseId.value),
+  );
+  const evidence = computed(
+    () =>
+      workspace.value?.evidence.filter(
+        (item) => item.caseId === activeCaseId.value && !item.detachedAt,
+      ) ?? [],
+  );
+  const detachedEvidence = computed(
+    () =>
+      workspace.value?.evidence.filter(
+        (item) => item.caseId === activeCaseId.value && item.detachedAt,
+      ) ?? [],
+  );
+  const acquisitions = computed(
+    () => workspace.value?.acquisitions.filter((item) => item.caseId === activeCaseId.value) ?? [],
+  );
+
+  async function refresh() {
+    const result = await invoke<Workspace>({ operation: 'workspace.get' });
+    workspace.value = result;
+    if (!result.cases.some((item) => item.id === activeCaseId.value))
+      activeCaseId.value = result.cases.find((item) => !item.archivedAt)?.id ?? '';
+  }
+
+  async function run<T>(request: AppRequest): Promise<T | undefined> {
+    loading.value = true;
+    error.value = '';
+    try {
+      const result = await invoke<T>(request);
+      await refresh();
+      return result;
+    } catch (reason) {
+      error.value = reason instanceof Error ? reason.message : String(reason);
+      return undefined;
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  async function createCase(name: string) {
+    const result = await run<CaseRecord>({ operation: 'cases.create', name });
+    if (result) activeCaseId.value = result.id;
+    return result;
+  }
+
+  function openEvidence(evidenceId: string) {
+    selectedEvidenceId.value = evidenceId;
+    page.value = 'evidence';
+  }
+
+  return {
+    workspace,
+    activeCaseId,
+    selectedEvidenceId,
+    activeCase,
+    page,
+    evidence,
+    detachedEvidence,
+    acquisitions,
+    error,
+    loading,
+    bookmarkLocation,
+    quickSearch,
+    refresh,
+    run,
+    createCase,
+    openEvidence,
+  };
+});

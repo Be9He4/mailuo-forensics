@@ -1,0 +1,102 @@
+.task-drawer {
+  flex-shrink: 0;
+  max-height: 260px;
+  display: flex;
+  flex-direction: column;
+  background: var(--pane);
+  border-top: 1px solid var(--line);
+}
+
+.task-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--pane-2);
+}
+
+.task-drawer-header h3 {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-drawer-header h3 span {
+  font: 400 var(--fs-xs) var(--mono);
+  color: var(--text-3);
+}
+
+.task-drawer-body {
+  overflow: auto;
+  padding: 4px 12px 8px;
+}
+
+.task-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.task-row:last-child {
+  border-bottom: 0;
+}
+
+.task-row > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.task-row > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-row strong {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  display: block;
+}
+
+.task-row small {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  margin-top: 2px;
+  line-height: 1.45;
+}
+
+.task-error {
+  color: var(--error) !important;
+}
+
+.task-progress-bar {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line);
+  margin-top: 4px;
+  overflow: hidden;
+  max-width: 280px;
+}
+
+.task-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.case-select {
+  margin-top: 6px;
+  background: var(--pane);
+  color: var(--text-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 6px;
+  width: 100%;
+  font-size: var(--fs-sm);
+}

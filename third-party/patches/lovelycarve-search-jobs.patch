@@ -1,0 +1,254 @@
+diff --git a/src-tauri/src/cli.rs b/src-tauri/src/cli.rs
+index 6fed94b..bc9d74a 100644
+--- a/src-tauri/src/cli.rs
++++ b/src-tauri/src/cli.rs
+@@ -29,6 +29,7 @@ mod resident;
+ mod runtime;
+ mod schema;
+ mod search;
++mod search_jobs;
+ mod session;
+ mod shell;
+ mod strings;
+diff --git a/src-tauri/src/cli/commands.toml b/src-tauri/src/cli/commands.toml
+index 34952eb..828aaaa 100644
+--- a/src-tauri/src/cli/commands.toml
++++ b/src-tauri/src/cli/commands.toml
+@@ -60,6 +60,8 @@ dir = "案件目录"
+ key = "SQLCipher 等加密数据库的密钥（JSON）"
+ 
+ [groups]
++"searches jobs" = "后台内容搜索任务"
++"searches records" = "工作区内搜索历史及命中"
+ "files jobs" = "单文件后台哈希与导出任务"
+ "analysis" = "插件分析结果：结果树、记录、详情与运行审计"
+ "analysis records" = "分析记录"
+@@ -1877,6 +1879,41 @@ description = "RAID 几何参数 JSON：member_image_ids（按列序，空字符
+ 
+ # ── searches ────────────────────────────────────────────────────────────────
+ 
++[[command]]
++path = "searches records list"
++native = "search-records"
++summary = "读取案件搜索记录，无需打开源检材"
++category = "read"
++concurrent = true
++[command.params.evidenceKey]
++type = "string"
++required = true
++[command.params.afterSeq]
++type = "string"
++[command.params.searchId]
++type = "string"
++[command.params.skip]
++type = "string"
++default = "0"
++[command.params.limit]
++type = "number"
++default = 50
++
++[[command]]
++path = "searches jobs create"
++native = "search-job"
++summary = "启动可轮询及取消的内容搜索"
++category = "action"
++[command.params.imageId]
++type = "string"
++required = true
++[command.params.searchId]
++type = "string"
++required = true
++[command.params.options]
++type = "json"
++required = true
++
+ [[command]]
+ path = "searches create"
+ ipc = "global_search_start"
+diff --git a/src-tauri/src/cli/native.rs b/src-tauri/src/cli/native.rs
+index 7187067..9dd993f 100644
+--- a/src-tauri/src/cli/native.rs
++++ b/src-tauri/src/cli/native.rs
+@@ -231,6 +231,8 @@ pub async fn run(
+         Some("files-get") => files_get(exec, &values, target).await,
+         Some("files-read") => files_read(exec, &values, target, text_output).await,
+         Some("files-job") => super::file_jobs::start(exec, &values, target).await,
++        Some("search-job") => super::search_jobs::start(exec, &values).await,
++        Some("search-records") => super::search_jobs::records(exec, &values).await,
+         Some("files-search") => {
+             // Without the source bytes every file would fail to read and the
+             // search would still "succeed" with no hits.
+diff --git a/src-tauri/src/cli/search_jobs.rs b/src-tauri/src/cli/search_jobs.rs
+new file mode 100644
+index 0000000..922548e
+--- /dev/null
++++ b/src-tauri/src/cli/search_jobs.rs
+@@ -0,0 +1,116 @@
++//! Start the existing search engine without blocking the JSONL request queue.
++use crate::commands::search::global_search::{global_search_history_list, global_search_hits_page};
++
++pub(super) async fn records(exec: &Exec, values: &Map<String, Value>) -> Result<Output, CliError> {
++    let image = values
++        .get("evidenceKey")
++        .and_then(Value::as_str)
++        .ok_or_else(|| CliError::invalid("missing evidenceKey"))?
++        .to_owned();
++    if let Some(id) = values.get("searchId").and_then(Value::as_str) {
++        let skip = values
++            .get("skip")
++            .and_then(Value::as_str)
++            .unwrap_or("0")
++            .parse::<u64>()
++            .map_err(super::internal_error)?;
++        let limit = values
++            .get("limit")
++            .and_then(Value::as_u64)
++            .unwrap_or(50)
++            .clamp(1, 100);
++        let after = values
++            .get("afterSeq")
++            .and_then(Value::as_str)
++            .map(str::parse::<u64>)
++            .transpose()
++            .map_err(super::internal_error)?;
++        let page = global_search_hits_page(
++            State::new(&exec.state),
++            image,
++            id.to_owned(),
++            Some(skip),
++            Some(limit),
++            None,
++            None,
++            after,
++        )
++        .await
++        .map_err(super::command_error)?;
++        super::json_output(page)
++    } else {
++        super::json_output(
++            global_search_history_list(State::new(&exec.state), image, None)
++                .await
++                .map_err(super::command_error)?,
++        )
++    }
++}
++use super::{context::Exec, CliError, Output};
++use crate::{
++    commands::search::global_search::global_search_registered,
++    core::search::global_search::GlobalSearchOptions,
++    host::State,
++    task_manager::{TaskKind, TaskOutcome},
++};
++use serde_json::{json, Map, Value};
++use std::sync::Arc;
++
++pub(super) async fn start(exec: &Exec, values: &Map<String, Value>) -> Result<Output, CliError> {
++    let text = |key: &str| {
++        values
++            .get(key)
++            .and_then(Value::as_str)
++            .map(str::to_owned)
++            .ok_or_else(|| CliError::invalid(format!("missing {key}")))
++    };
++    let image_id = text("imageId")?;
++    let search_id = text("searchId")?;
++    uuid::Uuid::parse_str(&search_id).map_err(super::internal_error)?;
++    let options: GlobalSearchOptions = serde_json::from_value(
++        values
++            .get("options")
++            .cloned()
++            .ok_or_else(|| CliError::invalid("missing options"))?,
++    )
++    .map_err(super::internal_error)?;
++    if exec.state.tasks.status(&search_id).is_some() {
++        return Err(CliError::invalid("search ID exists"));
++    }
++    let task = Arc::new(exec.state.tasks.register(
++        search_id.clone(),
++        TaskKind::GlobalSearch,
++        Some(image_id.clone()),
++    ));
++    let state = Arc::clone(&exec.state);
++    let host = exec.host.clone();
++    let id = search_id.clone();
++    tokio::spawn(async move {
++        match global_search_registered(
++            host,
++            State::new(&state),
++            image_id,
++            id,
++            options,
++            Some(Arc::clone(&task)),
++        )
++        .await
++        {
++            Ok(summary) => {
++                task.update(|view| {
++                    view.file_result = serde_json::to_value(super::wire::Camel(summary)).ok()
++                });
++            }
++            Err(error) => {
++                task.finish(if task.token().is_cancelled() {
++                    TaskOutcome::Cancelled
++                } else {
++                    TaskOutcome::Failed {
++                        error: error.message,
++                    }
++                });
++            }
++        }
++    });
++    Ok(Output::json(json!({"searchId": search_id})))
++}
+diff --git a/src-tauri/src/commands/search/global_search.rs b/src-tauri/src/commands/search/global_search.rs
+index 4a00210..8642531 100644
+--- a/src-tauri/src/commands/search/global_search.rs
++++ b/src-tauri/src/commands/search/global_search.rs
+@@ -26,7 +26,9 @@ use crate::core::search::global_search_store::{
+ };
+ use crate::core::search::keyword::keyword_search::MatcherSet;
+ use crate::state::{AppState, GlobalSearchRunState};
+-use crate::task_manager::{TaskCount, TaskFlag, TaskKind, TaskOutcome, TaskProgressUnit};
++use crate::task_manager::{
++    TaskCount, TaskFlag, TaskKind, TaskOutcome, TaskProgressUnit, TaskRegistration,
++};
+ use {crate::app::access::loaded_image_app_error, crate::commands::quote_csv_field};
+ 
+ /// 进度事件（前端按 `search_id`/`image_id` 过滤）。
+@@ -86,6 +88,17 @@ pub async fn global_search_start(
+     image_id: String,
+     search_id: String,
+     options: GlobalSearchOptions,
++) -> Result<GlobalSearchSummary, AppError> {
++    global_search_registered(app, state, image_id, search_id, options, None).await
++}
++
++pub(crate) async fn global_search_registered(
++    app: AppHandle,
++    state: State<'_, AppState>,
++    image_id: String,
++    search_id: String,
++    options: GlobalSearchOptions,
++    registered: Option<Arc<TaskRegistration>>,
+ ) -> Result<GlobalSearchSummary, AppError> {
+     let keywords = normalize_patterns(&options.keys);
+     let regexes = normalize_patterns(&options.regexes);
+@@ -101,11 +114,13 @@ pub async fn global_search_start(
+         .map_err(AppError::invalid_input)?;
+ 
+     // 注册取消令牌在任何 await 之前（早到的取消不能落进注册间隙）。
+-    let task = state.tasks.register(
+-        search_id.clone(),
+-        TaskKind::GlobalSearch,
+-        Some(image_id.clone()),
+-    );
++    let task = registered.unwrap_or_else(|| {
++        Arc::new(state.tasks.register(
++            search_id.clone(),
++            TaskKind::GlobalSearch,
++            Some(image_id.clone()),
++        ))
++    });
+     task.update(|view| view.subject = patterns.clone());
+     let resource_permit = state.tasks.acquire_resources(&task).await?;
+     let token = task.token();

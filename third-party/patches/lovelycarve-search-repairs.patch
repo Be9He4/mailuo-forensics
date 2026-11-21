@@ -1,0 +1,248 @@
+diff --git a/src-tauri/src/commands/filesystem/filesystem.rs b/src-tauri/src/commands/filesystem/filesystem.rs
+index 4e11ece..2b63ad0 100644
+--- a/src-tauri/src/commands/filesystem/filesystem.rs
++++ b/src-tauri/src/commands/filesystem/filesystem.rs
+@@ -142,6 +142,25 @@ pub async fn fs_children_page(
+     cursor: Option<String>,
+     page_size: Option<usize>,
+     query: Option<crate::core::catalog::directory_query::DirectoryQuery>,
++) -> Result<FsNodePage, AppError> {
++    let image = loaded_image_app_error(&state, &image_id).await?;
++    let source_truncated = image
++        .folder
++        .as_ref()
++        .is_some_and(|folder| folder.is_truncated());
++    let mut page =
++        fs_children_page_inner(state, image_id, parent_id, cursor, page_size, query).await?;
++    page.truncated |= source_truncated;
++    Ok(page)
++}
++
++async fn fs_children_page_inner(
++    state: State<'_, AppState>,
++    image_id: String,
++    parent_id: String,
++    cursor: Option<String>,
++    page_size: Option<usize>,
++    query: Option<crate::core::catalog::directory_query::DirectoryQuery>,
+ ) -> Result<FsNodePage, AppError> {
+     let image = loaded_image_app_error(&state, &image_id).await?;
+     prepare_remote_partition(&state, &image, &parent_id).await?;
+diff --git a/src-tauri/src/core/catalog/snapshot/volume_snapshot/build.rs b/src-tauri/src/core/catalog/snapshot/volume_snapshot/build.rs
+index aaecf3d..e2b9f15 100644
+--- a/src-tauri/src/core/catalog/snapshot/volume_snapshot/build.rs
++++ b/src-tauri/src/core/catalog/snapshot/volume_snapshot/build.rs
+@@ -167,7 +167,10 @@ pub fn build_volume_snapshot(
+     let mut walker = FsSession::new(image);
+     let mut stack: Vec<(String, String)> = vec![(volume_key.to_string(), String::new())];
+     let mut entry_count: u64 = 0;
+-    let mut truncated = false;
++    let mut truncated = image
++        .folder
++        .as_ref()
++        .is_some_and(|folder| folder.is_truncated());
+     // Guard against directory cycles (corrupt parent refs, hard-linked dirs):
+     // never expand the same node id twice. Seeded with the root.
+     let mut visited: HashSet<String> = HashSet::new();
+diff --git a/src-tauri/src/core/evidence/image/metadata.rs b/src-tauri/src/core/evidence/image/metadata.rs
+index f935df2..8af101a 100644
+--- a/src-tauri/src/core/evidence/image/metadata.rs
++++ b/src-tauri/src/core/evidence/image/metadata.rs
+@@ -95,7 +95,8 @@ impl DiskImage {
+         hasher.update(self.len().to_le_bytes());
+         if let Some(folder) = &self.folder {
+             let identity = folder.source_identity();
+-            hasher.update(b"folder-root-identity-v1\0");
++            hasher.update(b"folder-root-identity-v2\0");
++            hasher.update([u8::from(folder.is_truncated())]);
+             for value in [&identity.path, &identity.device, &identity.file_id] {
+                 hasher.update(value.as_bytes());
+                 hasher.update([0]);
+diff --git a/src-tauri/src/core/evidence/readers/folder_image.rs b/src-tauri/src/core/evidence/readers/folder_image.rs
+index e09a196..cefadb5 100644
+--- a/src-tauri/src/core/evidence/readers/folder_image.rs
++++ b/src-tauri/src/core/evidence/readers/folder_image.rs
+@@ -111,6 +111,7 @@ pub struct FolderImage {
+     label: String,
+     entries: BTreeMap<String, FolderEntry>,
+     total_size: u64,
++    truncated: bool,
+     bak_archives: Vec<TarImage>,
+     ios_backup: Option<ios::IosBackup>,
+ }
+@@ -176,6 +177,9 @@ impl FolderImage {
+     pub fn source_identity(&self) -> &FolderSourceIdentity {
+         &self.source_identity
+     }
++    pub fn is_truncated(&self) -> bool {
++        self.truncated
++    }
+     pub(crate) fn backup_archives(&self) -> &[TarImage] {
+         &self.bak_archives
+     }
+@@ -188,6 +192,10 @@ impl FolderImage {
+     }
+ 
+     fn open_host(path: impl AsRef<Path>) -> Result<Self> {
++        Self::open_host_with_limit(path.as_ref(), MAX_ENTRIES)
++    }
++
++    fn open_host_with_limit(path: &Path, max_entries: usize) -> Result<Self> {
+         let (root, source_identity, root_handle) = Self::open_root(path.as_ref())?;
+         let meta =
+             fs::metadata(&root).with_context(|| format!("stat folder root: {}", root.display()))?;
+@@ -200,6 +208,7 @@ impl FolderImage {
+             .unwrap_or_else(|| root.display().to_string());
+         let mut entries = BTreeMap::new();
+         let mut total_size = 0u64;
++        let mut truncated = false;
+         entries.insert(
+             String::new(),
+             FolderEntry {
+@@ -219,7 +228,8 @@ impl FolderImage {
+         let mut stack: Vec<(PathBuf, String)> = vec![(root.clone(), String::new())];
+         let mut bak_files: Vec<(String, PathBuf, u64)> = Vec::new();
+         while let Some((dir, prefix)) = stack.pop() {
+-            if entries.len() >= MAX_ENTRIES {
++            if entries.len() >= max_entries {
++                truncated = true;
+                 tracing::warn!(
+                     "folder scan stopped at {} entries (cap reached) under {}",
+                     entries.len(),
+@@ -235,7 +245,8 @@ impl FolderImage {
+                 }
+             };
+             for entry in read_dir.flatten() {
+-                if entries.len() >= MAX_ENTRIES {
++                if entries.len() >= max_entries {
++                    truncated = true;
+                     break;
+                 }
+                 let name = entry.file_name().to_string_lossy().into_owned();
+@@ -308,7 +319,13 @@ impl FolderImage {
+                 }
+             }
+         }
+-        let bak_archives = index_bak_files(&mut entries, &mut total_size, bak_files)?;
++        let bak_archives = index_bak_files(
++            &mut entries,
++            &mut total_size,
++            bak_files,
++            max_entries,
++            &mut truncated,
++        )?;
+         Ok(Self {
+             root,
+             source_identity,
+@@ -316,6 +333,7 @@ impl FolderImage {
+             label,
+             entries,
+             total_size,
++            truncated,
+             bak_archives,
+             ios_backup: None,
+         })
+@@ -476,10 +494,12 @@ fn index_bak_files(
+     entries: &mut BTreeMap<String, FolderEntry>,
+     total_size: &mut u64,
+     bak_files: Vec<(String, PathBuf, u64)>,
++    max_entries: usize,
++    truncated: &mut bool,
+ ) -> Result<Vec<TarImage>> {
+     let mut archives = Vec::new();
+     for (rel, path, bak_size) in bak_files {
+-        if entries.len() >= MAX_ENTRIES {
++        if *truncated && entries.len() >= max_entries {
+             break;
+         }
+         let label = rel.rsplit('/').next().unwrap_or(&rel).to_string();
+@@ -489,7 +509,15 @@ fn index_bak_files(
+                 *total_size = total_size.saturating_sub(bak_size);
+                 *total_size = total_size.saturating_add(archive.total_size());
+                 entries.insert(rel.clone(), bak_root_entry(&rel, &path, archive_index));
+-                index_bak_archive_entries(entries, &mut archives, archive, archive_index, &rel);
++                index_bak_archive_entries(
++                    entries,
++                    &mut archives,
++                    archive,
++                    archive_index,
++                    &rel,
++                    max_entries,
++                    truncated,
++                );
+                 tracing::info!(
+                     "mi-bak: indexed {} under {} (entries={})",
+                     path.display(),
+@@ -511,11 +539,17 @@ fn index_bak_archive_entries(
+     archive: TarImage,
+     archive_index: usize,
+     root_rel: &str,
++    max_entries: usize,
++    truncated: &mut bool,
+ ) {
+     for tar_entry in archive.entries() {
+-        if tar_entry.rel_path.is_empty() || entries.len() >= MAX_ENTRIES {
++        if tar_entry.rel_path.is_empty() {
+             continue;
+         }
++        if entries.len() >= max_entries {
++            *truncated = true;
++            break;
++        }
+         let rel = format!("{root_rel}/{}", tar_entry.rel_path);
+         entries.insert(
+             rel.clone(),
+@@ -589,6 +623,41 @@ mod tests {
+         std::os::windows::fs::symlink_dir(target, link)
+     }
+ 
++    #[test]
++    fn folder_limit_reports_only_actual_omissions() {
++        let tmp = tempfile::tempdir().unwrap();
++        for name in ["a", "b", "c"] {
++            write(tmp.path().join(name), b"x").unwrap();
++        }
++        for (limit, expected) in [(5, false), (4, false), (3, true)] {
++            let image = FolderImage::open_host_with_limit(tmp.path(), limit).unwrap();
++            assert_eq!(image.is_truncated(), expected, "limit={limit}");
++        }
++    }
++
++    #[test]
++    fn folder_limit_includes_backup_projection_omissions() {
++        let tmp = tempfile::tempdir().unwrap();
++        let mut bytes = b"ANDROID BACKUP\n5\n0\nnone\n".to_vec();
++        {
++            let mut builder = tar::Builder::new(&mut bytes);
++            for name in ["a", "b"] {
++                let mut header = tar::Header::new_gnu();
++                header.set_size(1);
++                header.set_mode(0o644);
++                header.set_cksum();
++                builder.append_data(&mut header, name, &b"x"[..]).unwrap();
++            }
++            builder.finish().unwrap();
++        }
++        write(tmp.path().join("synthetic.ab"), bytes).unwrap();
++        for (limit, expected) in [(5, false), (4, false), (3, true), (2, true)] {
++            let image = FolderImage::open_host_with_limit(tmp.path(), limit).unwrap();
++            assert_eq!(image.is_truncated(), expected, "limit={limit}");
++            assert!(image.lookup("synthetic.ab").unwrap().is_backup_root());
++        }
++    }
++
+     #[test]
+     fn walks_nested_folder() {
+         let tmp = tempfile::tempdir().expect("tempdir");
+diff --git a/src-tauri/src/core/evidence/readers/folder_image/ios.rs b/src-tauri/src/core/evidence/readers/folder_image/ios.rs
+index 7a9d441..b904b93 100644
+--- a/src-tauri/src/core/evidence/readers/folder_image/ios.rs
++++ b/src-tauri/src/core/evidence/readers/folder_image/ios.rs
+@@ -207,6 +207,7 @@ impl FolderImage {
+             _root_handle: root_handle,
+             entries,
+             total_size,
++            truncated: false,
+             bak_archives: Vec::new(),
+             ios_backup: Some(IosBackup {
+                 info,

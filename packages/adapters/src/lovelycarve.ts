@@ -1,0 +1,174 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
+import { randomUUID } from 'node:crypto';
+import { AppError } from '@domain/errors';
+import { parseLosslessJson, stringifyLosslessJson } from '@domain/json';
+
+type Pending = {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
+};
+const maxLineBytes = 16 * 1024 * 1024;
+/** Fixed-baseline CLI protocol v3. Calls are serialized; a timed-out session is invalidated. */
+export class LovelyCarveSession {
+  private process?: ChildProcessWithoutNullStreams;
+  private pending = new Map<string, Pending>();
+  private queue: Promise<unknown> = Promise.resolve();
+  private buffer = '';
+  private readonly decoder = new StringDecoder('utf8');
+  private diagnostics = '';
+  private invalid = false;
+  private protocolVerified = false;
+  constructor(
+    private readonly executable: string,
+    private readonly options: {
+      prefixArgs?: string[];
+      timeoutMs?: number;
+      cwd?: string;
+      requireV3?: boolean;
+    } = {},
+  ) {}
+  request(
+    command: string,
+    args: Record<string, unknown> = {},
+    timeoutMs?: number,
+  ): Promise<unknown> {
+    const result = this.queue.then(async () => {
+      if (!this.options.requireV3) return this.send(command, args, timeoutMs);
+      if (command === 'system get') return this.describe(args);
+      if (!this.protocolVerified) await this.describe({});
+      return this.send(command, args, timeoutMs);
+    });
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+  private async describe(args: Record<string, unknown>): Promise<unknown> {
+    const descriptor = (await this.send('system get', args)) as {
+      session?: { protocol?: unknown; protocolVersion?: unknown };
+    } | null;
+    if (descriptor?.session?.protocol !== 'jsonl' || descriptor.session.protocolVersion !== 3) {
+      const error = new AppError('ENGINE_PROTOCOL_VERSION', '原生引擎必须声明 JSONL 协议版本 3');
+      this.invalidate(error.code, error.message);
+      throw error;
+    }
+    this.protocolVerified = true;
+    return descriptor;
+  }
+  private start(): ChildProcessWithoutNullStreams {
+    if (this.invalid) throw new AppError('ENGINE_SESSION_CLOSED', '引擎会话已失效，请重新建立会话');
+    if (this.process) return this.process;
+    const child = spawn(
+      this.executable,
+      [...(this.options.prefixArgs ?? []), 'session', '--jobs', '1'],
+      { shell: false, windowsHide: true, cwd: this.options.cwd, stdio: 'pipe' },
+    );
+    this.process = child;
+    child.stdout.on('data', (chunk: Buffer) => this.consume(this.decoder.write(chunk)));
+    child.stderr.on('data', (chunk: Buffer) => {
+      this.diagnostics = (this.diagnostics + chunk.toString('utf8')).slice(-16_384);
+    });
+    child.on('error', (error) => this.fail(new AppError('ENGINE_START', error.message)));
+    child.on('close', (code, signal) =>
+      this.fail(
+        new AppError(
+          'ENGINE_EXIT',
+          `引擎退出（${code ?? signal ?? 'unknown'}）${this.diagnostics ? '：' + this.diagnostics.slice(-600) : ''}`,
+        ),
+      ),
+    );
+    child.stdin.on('error', (error) => this.fail(new AppError('ENGINE_STDIN', error.message)));
+    return child;
+  }
+  private consume(chunk: string): void {
+    this.buffer += chunk;
+    while (this.buffer.includes('\n')) {
+      const end = this.buffer.indexOf('\n');
+      const line = this.buffer.slice(0, end);
+      this.buffer = this.buffer.slice(end + 1);
+      if (Buffer.byteLength(line) > maxLineBytes) {
+        this.invalidate('ENGINE_PROTOCOL', '引擎响应超过行长度限制');
+        return;
+      }
+      if (!line.trim()) continue;
+      let response: Record<string, unknown>;
+      try {
+        response = parseLosslessJson(line) as Record<string, unknown>;
+      } catch {
+        this.invalidate('ENGINE_PROTOCOL', '引擎 stdout 包含非 JSON 响应');
+        return;
+      }
+      if (!response || typeof response !== 'object' || typeof response.id !== 'string') {
+        this.invalidate('ENGINE_PROTOCOL', '引擎响应缺少请求标识');
+        return;
+      }
+      const entry = this.pending.get(response.id);
+      if (!entry) {
+        this.invalidate('ENGINE_PROTOCOL', '引擎返回未知请求标识');
+        return;
+      }
+      clearTimeout(entry.timer);
+      this.pending.delete(response.id);
+      if ('error' in response) {
+        const error = response.error as { code?: string; message?: string };
+        entry.reject(new AppError(error?.code ?? 'ENGINE_ERROR', error?.message ?? '引擎返回错误'));
+      } else if ('result' in response) entry.resolve(response.result);
+      else {
+        entry.reject(new AppError('ENGINE_PROTOCOL', '引擎响应缺少结果'));
+        this.invalidate('ENGINE_PROTOCOL', '引擎响应缺少结果');
+        return;
+      }
+    }
+    if (Buffer.byteLength(this.buffer) > maxLineBytes)
+      this.invalidate('ENGINE_PROTOCOL', '引擎响应超过行长度限制');
+  }
+  private async send(
+    command: string,
+    args: Record<string, unknown>,
+    timeoutMs?: number,
+  ): Promise<unknown> {
+    const id = randomUUID();
+    const body = stringifyLosslessJson({ id, command, args });
+    if (Buffer.byteLength(body) > maxLineBytes)
+      throw new AppError('REQUEST_SIZE', '请求超过协议上限');
+    const child = this.start();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => this.invalidate('ENGINE_TIMEOUT', '引擎响应超时，会话已关闭以防止状态错位'),
+        timeoutMs ?? this.options.timeoutMs ?? 30_000,
+      );
+      this.pending.set(id, { resolve, reject, timer });
+      child.stdin.write(body + '\n', (error) => {
+        if (error) this.fail(new AppError('ENGINE_STDIN', error.message));
+      });
+    });
+  }
+  private fail(error: Error): void {
+    this.invalid = true;
+    for (const entry of this.pending.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(error);
+    }
+    this.pending.clear();
+  }
+  private invalidate(code: string, message: string): void {
+    this.fail(new AppError(code, message));
+    this.process?.kill();
+  }
+  async close(): Promise<void> {
+    this.fail(new AppError('ENGINE_SESSION_CLOSED', '会话已关闭'));
+    const child = this.process;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+      }, 10_000);
+      timer.unref();
+      child.once('close', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      child.stdin.end();
+    });
+  }
+}

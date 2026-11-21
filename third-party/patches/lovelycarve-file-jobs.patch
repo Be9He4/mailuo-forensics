@@ -1,0 +1,623 @@
+diff --git a/src-tauri/src/cli.rs b/src-tauri/src/cli.rs
+index 8493da1..6fed94b 100644
+--- a/src-tauri/src/cli.rs
++++ b/src-tauri/src/cli.rs
+@@ -13,6 +13,7 @@ mod complete;
+ mod context;
+ mod docs;
+ mod dotenv;
++mod file_jobs;
+ mod grep;
+ mod help;
+ mod interactive;
+diff --git a/src-tauri/src/cli/commands.toml b/src-tauri/src/cli/commands.toml
+index 1885646..34952eb 100644
+--- a/src-tauri/src/cli/commands.toml
++++ b/src-tauri/src/cli/commands.toml
+@@ -60,6 +60,7 @@ dir = "案件目录"
+ key = "SQLCipher 等加密数据库的密钥（JSON）"
+ 
+ [groups]
++"files jobs" = "单文件后台哈希与导出任务"
+ "analysis" = "插件分析结果：结果树、记录、详情与运行审计"
+ "analysis records" = "分析记录"
+ "analysis runs" = "分析运行"
+@@ -1062,6 +1063,31 @@ type = "array"
+ values = ["md5", "sha1", "sha256", "sm3"]
+ description = "哈希算法，可列出多个"
+ 
++[[command]]
++path = "files jobs create"
++native = "files-job"
++summary = "启动单文件 SHA-256 或核验导出任务"
++category = "action"
++args = ["path"]
++target = "nodeId"
++[command.params.mode]
++type = "string"
++required = true
++values = ["hash", "export"]
++[command.params.taskId]
++type = "string"
++required = true
++[command.params.expectedSize]
++type = "string"
++required = true
++[command.params.destination]
++type = "string"
++[command.params.expectedParent]
++type = "json"
++description = "导出父目录身份：path、device、fileId（十进制字符串）"
++[command.params.path]
++type = "string"
++
+ [[command]]
+ path = "files identify"
+ ipc = "fs_identify_type"
+diff --git a/src-tauri/src/cli/file_jobs.rs b/src-tauri/src/cli/file_jobs.rs
+new file mode 100644
+index 0000000..e0d9627
+--- /dev/null
++++ b/src-tauri/src/cli/file_jobs.rs
+@@ -0,0 +1,502 @@
++//! Small asynchronous file jobs over the existing task manager and readers.
++use std::io::{Read, Seek, Write};
++use std::path::{Path, PathBuf};
++use std::sync::Arc;
++
++use anyhow::{bail, Context as _};
++use serde_json::{json, Map, Value};
++
++use super::{
++    context::{Exec, Target},
++    CliError, Output,
++};
++use crate::core::{
++    common::{
++        export::write_new,
++        hash::{HashAlgo, MultiHasher},
++    },
++    filesystem::{evidence_session::EvidenceSession, tree::fs_tree::FsSession},
++};
++use crate::task_manager::{TaskAmount, TaskKind, TaskOutcome, TaskProgressUnit, TaskRegistration};
++
++#[derive(Clone, serde::Deserialize)]
++#[serde(rename_all = "camelCase")]
++struct OutputParent {
++    path: PathBuf,
++    device: String,
++    file_id: String,
++}
++
++// Keep each component of the canonical host path in place through publication.
++// Only this new CLI task uses the guard; upstream export entry points are unchanged.
++struct OutputDirectory {
++    _handles: Vec<std::fs::File>,
++}
++
++fn path_key(path: &Path) -> String {
++    let value = path.to_string_lossy().into_owned();
++    #[cfg(windows)]
++    {
++        let value = value
++            .strip_prefix(r"\\?\UNC\")
++            .map(|tail| format!(r"\\{tail}"))
++            .unwrap_or_else(|| value.strip_prefix(r"\\?\").unwrap_or(&value).to_owned());
++        value.replace('/', "\\").to_lowercase()
++    }
++    #[cfg(not(windows))]
++    {
++        value
++    }
++}
++
++fn opened_directory(path: &Path) -> anyhow::Result<(std::fs::File, OutputParent)> {
++    #[cfg(windows)]
++    let file = {
++        use std::os::windows::fs::OpenOptionsExt;
++        use winapi::um::winnt::{FILE_SHARE_READ, FILE_SHARE_WRITE};
++        std::fs::OpenOptions::new()
++            .access_mode(0)
++            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
++            .custom_flags(0x0200_0000)
++            .open(path)?
++    };
++    #[cfg(not(windows))]
++    let file = std::fs::File::open(path)?;
++    anyhow::ensure!(file.metadata()?.is_dir(), "not a directory");
++    #[cfg(windows)]
++    let (actual, device, file_id) = {
++        use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
++        use winapi::um::fileapi::{
++            GetFileInformationByHandle, GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION,
++        };
++        let mut buffer = vec![0u16; 32_768];
++        let length = unsafe {
++            GetFinalPathNameByHandleW(
++                file.as_raw_handle().cast(),
++                buffer.as_mut_ptr(),
++                buffer.len() as u32,
++                0,
++            )
++        } as usize;
++        if length == 0 {
++            return Err(std::io::Error::last_os_error().into());
++        }
++        anyhow::ensure!(length < buffer.len(), "output directory path too long");
++        let actual = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length]));
++        let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
++        if unsafe { GetFileInformationByHandle(file.as_raw_handle().cast(), info.as_mut_ptr()) }
++            == 0
++        {
++            return Err(std::io::Error::last_os_error().into());
++        }
++        let info = unsafe { info.assume_init() };
++        (
++            actual,
++            u64::from(info.dwVolumeSerialNumber),
++            (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
++        )
++    };
++    #[cfg(unix)]
++    let (actual, device, file_id) = {
++        use std::os::unix::fs::MetadataExt;
++        let metadata = file.metadata()?;
++        (path.canonicalize()?, metadata.dev(), metadata.ino())
++    };
++    Ok((
++        file,
++        OutputParent {
++            path: actual,
++            device: device.to_string(),
++            file_id: file_id.to_string(),
++        },
++    ))
++}
++
++impl OutputDirectory {
++    fn hold(destination: &Path, expected: &OutputParent) -> anyhow::Result<Self> {
++        let hold = || -> anyhow::Result<Self> {
++            anyhow::ensure!(
++                expected.path.is_absolute()
++                    && destination
++                        .parent()
++                        .is_some_and(|parent| path_key(parent) == path_key(&expected.path)),
++                "unexpected output parent"
++            );
++            let mut handles = Vec::new();
++            let mut actual = None;
++            for path in expected
++                .path
++                .ancestors()
++                .collect::<Vec<_>>()
++                .into_iter()
++                .rev()
++            {
++                let (file, identity) = opened_directory(path)?;
++                anyhow::ensure!(
++                    path_key(path) == path_key(&identity.path),
++                    "output path component redirected"
++                );
++                handles.push(file);
++                actual = Some(identity);
++            }
++            let actual = actual.context("missing output parent")?;
++            anyhow::ensure!(
++                actual.device == expected.device && actual.file_id == expected.file_id,
++                "output directory identity changed"
++            );
++            Ok(Self { _handles: handles })
++        };
++        hold().context("EXPORT_TARGET_CHANGED: output directory changed or cannot be held")
++    }
++}
++
++pub(super) async fn start(
++    exec: &Exec,
++    values: &Map<String, Value>,
++    target: Option<Target>,
++) -> Result<Output, CliError> {
++    let text = |key: &str| {
++        values
++            .get(key)
++            .and_then(Value::as_str)
++            .ok_or_else(|| CliError::invalid(format!("缺少 {key}")))
++    };
++    let image_id = text("imageId")?.to_owned();
++    let task_id = text("taskId")?.to_owned();
++    uuid::Uuid::parse_str(&task_id).map_err(super::internal_error)?;
++    let mode = text("mode")?.to_owned();
++    if mode != "hash" && mode != "export" {
++        return Err(CliError::invalid("mode 必须为 hash 或 export"));
++    }
++    let expected: u64 = text("expectedSize")?
++        .parse()
++        .map_err(super::internal_error)?;
++    let destination = if mode == "export" {
++        Some(PathBuf::from(text("destination")?))
++    } else {
++        None
++    };
++    let expected_parent = if destination.is_some() {
++        Some(
++            serde_json::from_value::<OutputParent>(
++                values
++                    .get("expectedParent")
++                    .cloned()
++                    .ok_or_else(|| CliError::invalid("导出需要 expectedParent"))?,
++            )
++            .map_err(super::internal_error)?,
++        )
++    } else {
++        None
++    };
++    let node = target
++        .ok_or_else(|| CliError::invalid("需要文件节点"))?
++        .node_id;
++    let image = exec
++        .state
++        .images
++        .lock()
++        .await
++        .get(&image_id)
++        .cloned()
++        .ok_or_else(|| CliError::invalid("检材已关闭"))?;
++    super::native::require_source(&image)?;
++    let manager = exec.state.tasks.clone();
++    if manager.status(&task_id).is_some() {
++        return Err(CliError::invalid("任务 ID 已存在"));
++    }
++    let task = Arc::new(manager.register(task_id.clone(), TaskKind::FileOperation, Some(image_id)));
++    task.update(|view| view.subject = vec![mode.clone(), node.clone()]);
++    tokio::spawn(async move {
++        let permit = match manager.acquire_resources(&task).await {
++            Ok(permit) => permit,
++            Err(error) => {
++                task.finish(if task.token().is_cancelled() {
++                    TaskOutcome::Cancelled
++                } else {
++                    TaskOutcome::Failed {
++                        error: error.message(),
++                    }
++                });
++                return;
++            }
++        };
++        // Keep a registration on this side too, so a worker panic has a terminal outcome.
++        let worker_task = Arc::clone(&task);
++        let result = tokio::task::spawn_blocking(move || {
++            let _permit = permit;
++            run(
++                &image,
++                &node,
++                expected,
++                destination,
++                expected_parent,
++                &worker_task,
++            )
++        })
++        .await;
++        match result {
++            Ok(Ok(result)) => {
++                task.update(|view| view.file_result = Some(result));
++                task.finish(TaskOutcome::Succeeded);
++            }
++            Ok(Err(error)) => task.finish(if task.token().is_cancelled() {
++                TaskOutcome::Cancelled
++            } else {
++                TaskOutcome::Failed {
++                    error: format!("{error:#}"),
++                }
++            }),
++            Err(error) => task.finish(TaskOutcome::Failed {
++                error: error.to_string(),
++            }),
++        }
++    });
++    Ok(Output::json(json!({"taskId": task_id})))
++}
++
++fn tick(task: &TaskRegistration, stage: &str, done: u64, total: u64) {
++    task.update(|view| {
++        view.file_stage = Some(stage.to_owned());
++        view.progress = Some(TaskAmount {
++            unit: TaskProgressUnit::Bytes,
++            done,
++            total: Some(total),
++        });
++    });
++}
++
++fn check_cancel(task: &TaskRegistration) -> anyhow::Result<()> {
++    if task.token().is_cancelled() {
++        bail!("file job cancelled");
++    }
++    Ok(())
++}
++
++fn run(
++    image: &Arc<EvidenceSession>,
++    node: &str,
++    expected: u64,
++    destination: Option<PathBuf>,
++    expected_parent: Option<OutputParent>,
++    task: &TaskRegistration,
++) -> anyhow::Result<Value> {
++    check_cancel(task)?;
++    let _output_directory = destination
++        .as_ref()
++        .map(|path| {
++            OutputDirectory::hold(
++                path,
++                expected_parent
++                    .as_ref()
++                    .context("export requires parent identity")?,
++            )
++        })
++        .transpose()?;
++    let mut session = FsSession::new(image);
++    if session.file_stat(node)?.size != expected {
++        bail!("SOURCE_CHANGED: node size changed; enumerate again");
++    }
++    let mut copy = |mut output: Option<&mut std::fs::File>| -> anyhow::Result<Value> {
++        let mut hasher = MultiHasher::new(&[HashAlgo::Sha256]);
++        let mut done = 0u64;
++        tick(task, "reading", 0, expected);
++        let (read, faults) = image.collect_read_faults(|| {
++            session.stream_file(node, 1024 * 1024, |chunk| {
++                check_cancel(task)?;
++                if let Some(file) = output.as_deref_mut() {
++                    file.write_all(chunk)?;
++                }
++                hasher.update(chunk);
++                done = done
++                    .checked_add(chunk.len() as u64)
++                    .context("file byte count overflow")?;
++                tick(task, "reading", done, expected);
++                Ok(())
++            })
++        });
++        let count = read?;
++        if count != expected || done != expected {
++            bail!("SHORT_READ: expected {expected}, read {count}");
++        }
++        if faults.read_faults_detected || faults.synthetic_bytes != 0 {
++            bail!("READ_FAULT: {}", serde_json::to_string(&faults)?);
++        }
++        image.validate_source_file_stable()?;
++        check_cancel(task)?;
++        let sha256 = hasher.finalize().sha256.context("missing SHA-256")?;
++        let mut verified = false;
++        if let Some(file) = output {
++            file.flush()?;
++            file.sync_all()?;
++            file.rewind()?;
++            let mut verify = MultiHasher::new(&[HashAlgo::Sha256]);
++            let mut buffer = vec![0u8; 1024 * 1024];
++            let mut read = 0u64;
++            tick(task, "verifying", 0, expected);
++            loop {
++                check_cancel(task)?;
++                let count = file.read(&mut buffer)?;
++                if count == 0 {
++                    break;
++                }
++                verify.update(&buffer[..count]);
++                read += count as u64;
++                tick(task, "verifying", read, expected);
++            }
++            if read != expected || verify.finalize().sha256.as_deref() != Some(&sha256) {
++                bail!("EXPORT_MISMATCH: output differs from source bytes");
++            }
++            verified = true;
++        }
++        check_cancel(task)?;
++        Ok(
++            json!({"sha256":sha256,"bytes":count.to_string(),"outputVerified":verified,"readFaults":faults}),
++        )
++    };
++    match destination {
++        Some(destination) => {
++            let mut result = write_new(&destination, |file| copy(Some(file)))?;
++            // Publication is the commit point; a later cancellation cannot undo it.
++            result["destination"] = json!(destination);
++            Ok(result)
++        }
++        None => copy(None),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::task_manager::TaskManager;
++
++    #[test]
++    fn file_jobs_replaced_output_parent_is_rejected_before_staging() {
++        let temp = tempfile::tempdir().unwrap();
++        let parent = temp.path().join("output");
++        std::fs::create_dir(&parent).unwrap();
++        let (_, expected) = opened_directory(&parent).unwrap();
++        std::fs::rename(&parent, temp.path().join("original")).unwrap();
++        std::fs::create_dir(&parent).unwrap();
++        let error = OutputDirectory::hold(&parent.join("out.bin"), &expected)
++            .err()
++            .unwrap();
++        assert!(format!("{error:#}").contains("EXPORT_TARGET_CHANGED"));
++        assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 0);
++        std::fs::rename(&parent, temp.path().join("released")).unwrap();
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn file_jobs_export_pins_parent_and_ancestor_then_releases_them() {
++        use std::sync::atomic::{AtomicUsize, Ordering};
++        let temp = tempfile::tempdir().unwrap();
++        let source = temp.path().join("source");
++        let ancestor = temp.path().join("top");
++        let parent = ancestor.join("output");
++        std::fs::create_dir(&source).unwrap();
++        std::fs::create_dir_all(&parent).unwrap();
++        std::fs::write(source.join("known.txt"), b"tiny").unwrap();
++        let image = Arc::new(EvidenceSession::open(&source).unwrap());
++        let manager = TaskManager::default();
++        let attempts = Arc::new(AtomicUsize::new(0));
++        let observed = Arc::clone(&attempts);
++        let swap_parent = parent.clone();
++        let swap_ancestor = ancestor.clone();
++        manager.set_event_sink(move |event| {
++            if event.task.view.file_stage.as_deref() == Some("reading")
++                && event
++                    .task
++                    .view
++                    .progress
++                    .as_ref()
++                    .is_some_and(|p| p.done == 0)
++            {
++                assert!(
++                    std::fs::rename(&swap_parent, swap_parent.with_file_name("swapped")).is_err()
++                );
++                assert!(std::fs::rename(
++                    &swap_ancestor,
++                    swap_ancestor.with_file_name("swapped-top")
++                )
++                .is_err());
++                observed.fetch_add(1, Ordering::SeqCst);
++            }
++        });
++        let (_, expected) = opened_directory(&parent).unwrap();
++        let task = manager.register("pins", TaskKind::FileOperation, Some(image.id.clone()));
++        let output = parent.join("out.bin");
++        let node = format!("folder:{}", hex::encode("known.txt"));
++        let result = run(
++            &image,
++            &node,
++            4,
++            Some(output.clone()),
++            Some(expected),
++            &task,
++        )
++        .unwrap();
++        assert_eq!(result["outputVerified"], true);
++        assert_eq!(std::fs::read(output).unwrap(), b"tiny");
++        assert_eq!(attempts.load(Ordering::SeqCst), 1);
++        std::fs::rename(&parent, ancestor.join("released")).unwrap();
++        std::fs::rename(&ancestor, temp.path().join("released-top")).unwrap();
++    }
++
++    #[test]
++    fn file_jobs_short_read_does_not_publish() {
++        let temp = tempfile::tempdir().unwrap();
++        let source = temp.path().join("source");
++        std::fs::create_dir(&source).unwrap();
++        let file = source.join("known.txt");
++        std::fs::write(&file, b"tiny").unwrap();
++        let image = Arc::new(EvidenceSession::open(&source).unwrap());
++        let manager = TaskManager::default();
++        manager.set_event_sink(move |event| {
++            if event.task.view.file_stage.as_deref() == Some("reading")
++                && event
++                    .task
++                    .view
++                    .progress
++                    .as_ref()
++                    .is_some_and(|progress| progress.done == 0)
++            {
++                std::fs::write(&file, b"x").unwrap();
++            }
++        });
++        let task = manager.register("short", TaskKind::FileOperation, Some(image.id.clone()));
++        let output = temp.path().join("out.bin");
++        let node = format!("folder:{}", hex::encode("known.txt"));
++        let (_, parent) = opened_directory(temp.path()).unwrap();
++        assert!(run(&image, &node, 4, Some(output.clone()), Some(parent), &task).is_err());
++        assert!(!output.exists());
++        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
++    }
++
++    #[test]
++    fn file_jobs_cancel_during_output_verification_does_not_publish() {
++        let temp = tempfile::tempdir().unwrap();
++        let source = temp.path().join("source");
++        std::fs::create_dir(&source).unwrap();
++        std::fs::write(source.join("known.txt"), b"tiny").unwrap();
++        let image = Arc::new(EvidenceSession::open(&source).unwrap());
++        let manager = TaskManager::default();
++        let cancel = manager.clone();
++        manager.set_event_sink(move |event| {
++            if event.task.view.file_stage.as_deref() == Some("verifying") {
++                cancel.cancel("verification");
++            }
++        });
++        let task = manager.register(
++            "verification",
++            TaskKind::FileOperation,
++            Some(image.id.clone()),
++        );
++        let output = temp.path().join("out.bin");
++        let node = format!("folder:{}", hex::encode("known.txt"));
++        let (_, parent) = opened_directory(temp.path()).unwrap();
++        assert!(run(&image, &node, 4, Some(output.clone()), Some(parent), &task).is_err());
++        assert!(!output.exists());
++        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
++    }
++}
+diff --git a/src-tauri/src/cli/native.rs b/src-tauri/src/cli/native.rs
+index 9ceeca1..7187067 100644
+--- a/src-tauri/src/cli/native.rs
++++ b/src-tauri/src/cli/native.rs
+@@ -230,6 +230,7 @@ pub async fn run(
+         Some("files-tree-list") => files_tree_list(exec, &values, target).await,
+         Some("files-get") => files_get(exec, &values, target).await,
+         Some("files-read") => files_read(exec, &values, target, text_output).await,
++        Some("files-job") => super::file_jobs::start(exec, &values, target).await,
+         Some("files-search") => {
+             // Without the source bytes every file would fail to read and the
+             // search would still "succeed" with no hits.
+diff --git a/src-tauri/src/task_manager/resources.rs b/src-tauri/src/task_manager/resources.rs
+index 8e2b956..5087659 100644
+--- a/src-tauri/src/task_manager/resources.rs
++++ b/src-tauri/src/task_manager/resources.rs
+@@ -132,6 +132,7 @@ impl TaskKind {
+             | Self::CarveRecovery
+             | Self::CarveScan
+             | Self::DirectoryExport
++            | Self::FileOperation
+             | Self::ImageExport
+             | Self::ImageLoad
+             | Self::ImageHash => TaskResourceProfile::background_sequential_io(),
+diff --git a/src-tauri/src/task_manager/types.rs b/src-tauri/src/task_manager/types.rs
+index 84e33c6..eda0e6c 100644
+--- a/src-tauri/src/task_manager/types.rs
++++ b/src-tauri/src/task_manager/types.rs
+@@ -40,6 +40,7 @@ pub enum TaskKind {
+     /// Merging a Docker container's layers into its browsable index.
+     DockerPrepare,
+     FlatList,
++    FileOperation,
+     ImageExport,
+     ImageHash,
+     ImageLoad,
+diff --git a/src-tauri/src/task_manager/view.rs b/src-tauri/src/task_manager/view.rs
+index 8478d89..b0463d3 100644
+--- a/src-tauri/src/task_manager/view.rs
++++ b/src-tauri/src/task_manager/view.rs
+@@ -29,6 +29,7 @@ impl TaskKind {
+             | Self::BitlockerExport
+             | Self::CarveRecovery
+             | Self::DirectoryExport
++            | Self::FileOperation
+             | Self::DockerPrepare
+             | Self::EncryptedVolumeUnlock
+             | Self::ImageExport
+@@ -141,6 +142,10 @@ pub struct TaskAmount {
+ #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+ #[serde(rename_all = "camelCase")]
+ pub struct TaskView {
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub file_result: Option<serde_json::Value>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub file_stage: Option<String>,
+     /// What the task works on, as parts the interface formats: paths,
+     /// keywords, volume keys, container names.
+     pub subject: Vec<String>,

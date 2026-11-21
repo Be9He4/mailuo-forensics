@@ -1,0 +1,429 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue';
+import type {
+  FileRecord,
+  Preview,
+  TaskRecord,
+  TimelineFilter,
+  TimelinePage,
+  TimelineStatus,
+  UsnPage,
+} from '../../../../packages/contracts/src/index';
+import { bridge, invoke } from '../lib/bridge';
+import { useWorkspace } from '../stores/workspace';
+import UiCallout from '../ui/UiCallout.vue';
+import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
+import UiStatus from '../ui/UiStatus.vue';
+
+const timelineColumns: DataTableColumn[] = [
+  { key: 'time', label: '时间（UTC）', width: '210px', mono: true },
+  { key: 'action', label: '事件', width: '110px' },
+  { key: 'content', label: '内容与原生来源' },
+  { key: 'locate', label: '回源', width: '110px' },
+];
+
+const usnColumns: DataTableColumn[] = [
+  { key: 'timestamp', label: '原始时间', width: '210px', mono: true },
+  { key: 'name', label: '名称与原因' },
+  { key: 'ref', label: '历史引用' },
+];
+
+const props = defineProps<{ evidenceId: string }>();
+const emit = defineEmits<{ locate: [node: FileRecord, preview?: Preview] }>();
+const store = useWorkspace();
+const tab = ref<'events' | 'usn'>('events');
+const status = ref<TimelineStatus>();
+const busy = ref(false);
+const error = ref('');
+const done = ref('');
+const taskId = ref('');
+const task = computed(() => store.workspace?.tasks.find((item) => item.id === taskId.value));
+const running = computed(
+  () =>
+    taskId.value !== '' && (!task.value || ['running', 'cancelling'].includes(task.value.state)),
+);
+const events = ref<TimelinePage>();
+const page = ref(0);
+const pageSize = 50;
+const start = ref('');
+const end = ref('');
+const kind = ref<'' | 'file' | 'usn'>('');
+const filter = ref<TimelineFilter>({});
+const destination = ref('');
+const volume = ref('');
+const journal = ref<UsnPage>();
+const cursors = ref<(string | undefined)[]>([undefined]);
+const journalPage = computed(() => cursors.value.length);
+const labels = {
+  buildRequired: '尚未建立',
+  running: '正在建立',
+  stale: '需要更新',
+  ready: '可查询',
+};
+const sourceLabels = {
+  'ntfs-directory-index': '目录索引（$FILE_NAME）',
+  'ntfs-mft-file-name': 'MFT 记录（$FILE_NAME）',
+};
+const hasNext = computed(
+  () => events.value && BigInt((page.value + 1) * pageSize) < BigInt(events.value.total),
+);
+
+async function act(run: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = '';
+  try {
+    await run();
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason);
+  } finally {
+    busy.value = false;
+  }
+}
+async function loadEvents(index: number, query: TimelineFilter) {
+  const result = await invoke<TimelinePage>({
+    operation: 'timeline.page',
+    evidenceId: props.evidenceId,
+    filter: { ...query },
+    page: index,
+    pageSize,
+  });
+  events.value = result;
+  page.value = index;
+  filter.value = query;
+}
+function refresh() {
+  return act(async () => {
+    status.value = await invoke<TimelineStatus>({
+      operation: 'timeline.status',
+      evidenceId: props.evidenceId,
+    });
+    if (status.value.state === 'ready') await loadEvents(0, filter.value);
+    else events.value = undefined;
+    if (!volume.value) volume.value = status.value.volumes[0] ?? '';
+  });
+}
+function applyFilter() {
+  return act(() =>
+    loadEvents(0, {
+      ...(start.value ? { start: Date.parse(start.value + 'T00:00:00Z') / 1000 } : {}),
+      ...(end.value ? { end: Date.parse(end.value + 'T23:59:59Z') / 1000 } : {}),
+      ...(kind.value ? { kind: kind.value } : {}),
+    }),
+  );
+}
+async function startTask(operation: 'timeline.build' | 'timeline.export') {
+  await act(async () => {
+    const evidenceId = props.evidenceId;
+    done.value = '';
+    let request;
+    if (operation === 'timeline.build') request = { operation, evidenceId } as const;
+    else {
+      const output = destination.value || (await bridge.chooseExportFile('ntfs-timeline.csv'));
+      if (!output) return;
+      request = {
+        operation,
+        evidenceId,
+        filter: { ...filter.value },
+        destination: output,
+      } as const;
+    }
+    const result = await store.run<TaskRecord>(request);
+    if (!result) throw new Error(store.error);
+    taskId.value = result.id;
+  });
+}
+watch(
+  () => task.value?.state,
+  async (state) => {
+    if (!state || state === 'running' || state === 'cancelling') return;
+    const completed = task.value;
+    taskId.value = '';
+    if (completed?.state !== 'succeeded') {
+      await refresh();
+      error.value = completed?.error ?? '时间线任务未完成';
+    } else if (completed.title.startsWith('导出')) {
+      const result = JSON.parse(completed.result ?? '{}') as {
+        outputPath?: string;
+        recordCount?: string;
+      };
+      done.value = `已导出 ${result.recordCount} 条：${result.outputPath}`;
+    } else {
+      await refresh();
+    }
+  },
+);
+function goToSource(nodeId: string) {
+  return act(async () => {
+    const result = await invoke<{ node: FileRecord; preview?: Preview }>({
+      operation: 'timeline.locate',
+      evidenceId: props.evidenceId,
+      nodeId,
+    });
+    emit('locate', result.node, result.preview);
+  });
+}
+function loadJournal(history: (string | undefined)[] = [undefined]) {
+  return act(async () => {
+    journal.value = await invoke<UsnPage>({
+      operation: 'timeline.usn',
+      evidenceId: props.evidenceId,
+      volume: volume.value,
+      cursor: history.at(-1),
+    });
+    cursors.value = history;
+  });
+}
+onMounted(refresh);
+</script>
+
+<template>
+  <section class="timeline-panel" aria-label="NTFS 时间线">
+    <header class="timeline-head">
+      <strong>NTFS 时间线</strong>
+      <div class="segmented" aria-label="时间线视图">
+        <button :class="{ active: tab === 'events' }" @click="tab = 'events'">时间线事件</button>
+        <button :class="{ active: tab === 'usn' }" @click="tab = 'usn'">USN 日志</button>
+      </div>
+      <UiStatus
+        v-if="status"
+        :tone="status.state === 'ready' ? 'ok' : status.state === 'stale' ? 'warn' : 'neutral'"
+      >
+        {{ labels[status.state] }}{{ status.detail ? ' · ' + status.detail : '' }}
+      </UiStatus>
+      <button class="button small" :disabled="busy || running" @click="refresh">刷新状态</button>
+      <button
+        v-if="tab === 'events'"
+        class="button small primary"
+        :disabled="!status || busy || running"
+        @click="startTask('timeline.build')"
+      >
+        {{ status?.state === 'ready' ? '重建时间线' : '建立时间线' }}
+      </button>
+    </header>
+
+    <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
+    <UiCallout v-if="done" tone="ok" role="status">{{ done }}</UiCallout>
+    <UiCallout v-if="running" tone="info" role="status">任务运行中，可在任务中心查看。</UiCallout>
+
+    <template v-if="tab === 'events'">
+      <form
+        v-if="status?.state === 'ready' && !running"
+        class="timeline-controls"
+        @submit.prevent="applyFilter"
+      >
+        <label>
+          开始日期（UTC）
+          <input v-model="start" class="input" aria-label="开始日期（UTC）" type="date" />
+        </label>
+        <label>
+          结束日期（UTC）
+          <input v-model="end" class="input" aria-label="结束日期（UTC）" type="date" />
+        </label>
+        <select v-model="kind" class="input" aria-label="事件类型">
+          <option value="">全部事件</option>
+          <option value="file">文件修改</option>
+          <option value="usn">USN 变更</option>
+        </select>
+        <button class="button small" :disabled="busy">应用筛选</button>
+
+        <template v-if="events">
+          <input
+            v-model="destination"
+            class="input mono"
+            aria-label="时间线 CSV 目标"
+            placeholder="CSV 绝对路径（可留空选择）"
+            style="flex: 1; min-width: 180px"
+          />
+          <button
+            type="button"
+            class="button small"
+            :disabled="busy"
+            @click="startTask('timeline.export')"
+          >
+            导出筛选结果
+          </button>
+        </template>
+      </form>
+
+      <template v-if="events && !running">
+        <UiDataTable :columns="timelineColumns" wrap-class="timeline-scroll">
+          <template #body>
+            <tr v-for="event in events.items" :key="event.id">
+              <td class="mono">
+                {{
+                  event.originalTime ??
+                  new Date(event.epochSeconds * 1000).toISOString().replace('.000Z', 'Z')
+                }}
+                <small class="muted">{{
+                  event.originalTime
+                    ? event.modifiedAtSource
+                      ? sourceLabels[event.modifiedAtSource]
+                      : event.kind === 'usn'
+                        ? 'USN 原始时间'
+                        : '原始来源未标注'
+                    : '投影时间（秒）'
+                }}</small>
+              </td>
+              <td>{{ event.action }}</td>
+              <td>
+                {{ event.content }}
+                <small class="muted mono">{{ event.source }} · {{ event.sourceId }}</small>
+              </td>
+              <td>
+                <button
+                  v-if="event.nodeId && !event.deleted"
+                  class="button small"
+                  :disabled="busy"
+                  @click="goToSource(event.nodeId)"
+                >
+                  定位来源
+                </button>
+                <span v-else class="muted">{{ event.deleted ? '已删除' : '保留历史引用' }}</span>
+              </td>
+            </tr>
+          </template>
+        </UiDataTable>
+        <p v-if="!events.items.length" class="muted">没有符合本次筛选的事件。</p>
+        <div class="timeline-pager">
+          <span class="muted mono">{{ events.total }} 条 · 第 {{ page + 1 }} 页</span>
+          <div class="timeline-pager-actions">
+            <button
+              class="button small"
+              :disabled="busy || page === 0"
+              @click="act(() => loadEvents(page - 1, filter))"
+            >
+              上一页事件
+            </button>
+            <button
+              class="button small"
+              :disabled="busy || !hasNext"
+              @click="act(() => loadEvents(page + 1, filter))"
+            >
+              下一页事件
+            </button>
+          </div>
+        </div>
+      </template>
+    </template>
+
+    <template v-else>
+      <div class="timeline-controls">
+        <label>
+          NTFS 卷
+          <select v-model="volume" class="input" aria-label="USN 卷" @change="journal = undefined">
+            <option v-for="key in status?.volumes" :key="key" :value="key">{{ key }}</option>
+          </select>
+        </label>
+        <button class="button small primary" :disabled="!volume || busy || running" @click="loadJournal()">
+          读取 USN 日志
+        </button>
+      </div>
+      <template v-if="journal">
+        <p v-if="journal.journalPresent === false" class="muted">此卷没有 $UsnJrnl 日志。</p>
+        <UiCallout v-else-if="journal.truncated" tone="warn">
+          读取窗口已截断，后续记录未读，总数未知。
+        </UiCallout>
+        <p v-else-if="!journal.items.length" class="muted">
+          {{
+            journal.journalPresent
+              ? '日志存在，但没有可读取的记录。'
+              : '未读到记录，当前引擎未报告日志是否存在。'
+          }}
+        </p>
+        <UiDataTable
+          v-if="journal.items.length"
+          :columns="usnColumns"
+          wrap-class="timeline-scroll"
+        >
+          <template #body>
+            <tr v-for="event in journal.items" :key="event.usn + ':' + event.fileRecord">
+              <td class="mono">{{ event.timestamp ?? '未知' }}</td>
+              <td>
+                {{ event.name }}
+                <small class="muted">{{ event.reasons.join(' / ') }}</small>
+              </td>
+              <td>
+                {{ volume }} · USN {{ event.usn }}
+                <small class="muted mono"
+                  >MFT #{{ event.fileRecord }} · 父目录 #{{ event.parentRecord }} ·
+                  历史引用不可直接定位</small
+                >
+              </td>
+            </tr>
+          </template>
+        </UiDataTable>
+        <div class="timeline-pager">
+          <span class="muted mono">总数 {{ journal.total ?? '未知' }} · 第 {{ journalPage }} 页</span>
+          <div class="timeline-pager-actions">
+            <button
+              class="button small"
+              :disabled="busy || running || journalPage <= 1"
+              @click="loadJournal(cursors.slice(0, -1))"
+            >
+              上一页日志
+            </button>
+            <button
+              class="button small"
+              :disabled="busy || running || !journal.nextCursor"
+              @click="loadJournal([...cursors, journal.nextCursor ?? undefined])"
+            >
+              下一页日志
+            </button>
+          </div>
+        </div>
+      </template>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.timeline-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.timeline-head,
+.timeline-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.timeline-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.timeline-controls .input {
+  width: auto;
+  height: 26px;
+  font-size: var(--fs-sm);
+}
+.timeline-panel small {
+  display: block;
+  margin-top: 2px;
+}
+.timeline-scroll {
+  overflow: auto;
+  max-height: 260px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--pane);
+}
+.timeline-panel td {
+  overflow-wrap: anywhere;
+}
+.timeline-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.timeline-pager-actions {
+  display: flex;
+  gap: 6px;
+}
+</style>

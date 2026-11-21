@@ -1,0 +1,139 @@
+.overview-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  gap: 16px;
+}
+
+.overview-empty-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px 12vh;
+  gap: 20px;
+}
+
+.overview-empty-card {
+  width: min(560px, 100%);
+  text-align: center;
+  padding: 28px 24px;
+}
+
+.overview-empty-card h1 {
+  margin-top: 8px;
+}
+
+.overview-empty-card p {
+  margin: 8px 0 18px;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+
+.overview-recent-cases {
+  width: min(560px, 100%);
+}
+
+.overview-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.overview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.case-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  width: 100%;
+}
+
+.case-row:last-child {
+  border-bottom: 0;
+}
+
+.case-row:hover {
+  background: var(--hover);
+}
+
+.case-row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: var(--pane-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.case-row-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.case-row-info strong {
+  display: block;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.case-row-info small {
+  display: block;
+  color: var(--text-3);
+  font: 400 var(--fs-xs) var(--mono);
+  margin-top: 2px;
+}
+
+.overview-task-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: var(--fs-sm);
+}
+
+.overview-task-row:last-child {
+  border-bottom: 0;
+}
+
+.overview-task-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.overview-task-meta {
+  font: 400 var(--fs-xs) var(--mono);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.overview-evidence-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: auto;
+  max-height: 260px;
+}
