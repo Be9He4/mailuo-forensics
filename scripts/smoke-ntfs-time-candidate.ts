@@ -1,5 +1,6 @@
 /** Replays the exact extracted runtime through the production desktop. */
 import assert from 'node:assert/strict';
+import { ntfsSmokeRuntime } from './local-ntfs-smoke';
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -17,12 +18,18 @@ import type {
 
 const appRoot = resolve(process.argv[2]);
 const run = resolve(process.argv[3]);
+const workspace = join(run, 'data', 'w'.repeat(Math.max(1, 103 - run.length)), 'workspace');
+const { cli, env, executablePath, python } = ntfsSmokeRuntime(
+  appRoot,
+  workspace,
+  process.argv.includes('--local'),
+);
 const fixture = join(run, 'source-ntfs.img');
 await cp('third-party/LovelyCarve/src-tauri/vendor/ntfs/testdata/testfs1', fixture, {
   force: false,
 });
 const oracle = JSON.parse(
-  execFileSync('python', ['scripts/read-ntfs-time-fixture.py', fixture], {
+  execFileSync(python, ['scripts/read-ntfs-time-fixture.py', fixture], {
     encoding: 'utf8',
     windowsHide: true,
   }),
@@ -30,13 +37,6 @@ const oracle = JSON.parse(
 const dir = join(run, 'ordinary-directory');
 await mkdir(dir);
 await writeFile(join(dir, 'ordinary.txt'), 'ordinary');
-const workspace = join(run, 'data', 'w'.repeat(Math.max(1, 103 - run.length)), 'workspace');
-const env = { ...process.env, MAILUO_REPO_ROOT: appRoot, MAILUO_DATA_ROOT: workspace } as Record<
-  string,
-  string
->;
-for (const key of ['MAILUO_LC_CLI', 'MAILUO_DEV_URL', 'ELECTRON_RUN_AS_NODE']) delete env[key];
-const cli = join(appRoot, 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe');
 const direct = new LovelyCarveSession(cli, { cwd: run, requireV3: true, timeoutMs: 15_000 });
 try {
   const { id: imageId } = (await direct.request('images open', { path: fixture })) as {
@@ -56,7 +56,7 @@ try {
   await direct.close();
 }
 const desktop = await electron.launch({
-  executablePath: join(appRoot, 'electron/electron.exe'),
+  executablePath,
   args: [appRoot, `--user-data-dir=${join(run, 'profile')}`],
   env,
 });

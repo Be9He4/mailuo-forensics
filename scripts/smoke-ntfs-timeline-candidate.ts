@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ntfsSmokeRuntime } from './local-ntfs-smoke';
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -15,26 +16,26 @@ import type {
 
 const appRoot = resolve(process.argv[2]);
 const run = resolve(process.argv[3]);
+const workspace = join(run, 'workspace');
+const { env, executablePath, python } = ntfsSmokeRuntime(
+  appRoot,
+  workspace,
+  process.argv.includes('--local'),
+);
 const fixtures = join(run, 'fixtures');
 await mkdir(fixtures);
-execFileSync('python', ['scripts/make-timeline-usn-fixtures.py', fixtures], { windowsHide: true });
+execFileSync(python, ['scripts/make-timeline-usn-fixtures.py', fixtures], { windowsHide: true });
 const fixture = join(fixtures, 'populated.img');
 const original = join(fixtures, 'no-journal.img');
 await cp('third-party/LovelyCarve/src-tauri/vendor/ntfs/testdata/testfs1', original);
 const oracle = JSON.parse(
-  execFileSync('python', ['scripts/read-ntfs-time-fixture.py', original], {
+  execFileSync(python, ['scripts/read-ntfs-time-fixture.py', original], {
     encoding: 'utf8',
     windowsHide: true,
   }),
 ) as { directoryIndex: string; standardInformation: string; mftFileName: string };
-const workspace = join(run, 'workspace');
-const env = { ...process.env, MAILUO_REPO_ROOT: appRoot, MAILUO_DATA_ROOT: workspace } as Record<
-  string,
-  string
->;
-for (const key of ['MAILUO_LC_CLI', 'MAILUO_DEV_URL', 'ELECTRON_RUN_AS_NODE']) delete env[key];
 const desktop = await electron.launch({
-  executablePath: join(appRoot, 'electron/electron.exe'),
+  executablePath,
   args: [appRoot, `--user-data-dir=${join(run, 'profile')}`],
   env,
 });

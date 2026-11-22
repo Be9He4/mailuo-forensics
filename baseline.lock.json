@@ -298,6 +298,207 @@
       }
     },
     {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-search-long-path.patch",
+      "sha256": "ea47afbafc896f765bb86c21bfb08822ab2aeb04d4c196530e062657477677c9",
+      "files": {
+        "src-tauri/src/cli/search_jobs.rs": {
+          "sha256Lf": "5e3422bbd0445224b6419835a7f0f9bf3cd791b580b72cf4e1c6f73477d7887d"
+        },
+        "src-tauri/src/commands/system/system.rs": {
+          "sha256Lf": "8b0e1bd3538347cfd529df58f57a2e0b9d4c2dd21ccf6bfb4a1133fab30da86b"
+        },
+        "src-tauri/src/core/casework/evidence_db.rs": {
+          "sha256Lf": "62a77b108745a5c8651e042d4932e51ef109a1c1462c360a7df57c1568804d97"
+        },
+        "src-tauri/src/task_manager.rs": {
+          "sha256Lf": "36128c7b043c0f9a2d854b714f6cb47c530d7d18a39624c3b49237106b58ae71"
+        },
+        "src-tauri/src/task_manager/types.rs": {
+          "sha256Lf": "04f14dd97bd94e7e6d93aec38fba5215fab2adb08c4282eab9e05ce14ce525a8"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-ntfs-time-source.patch",
+      "sha256": "ae2bfa9bde485f2abf8be3c8d2d4bae9d0d84ac1e18fe9bfec46c7c4e1b6fe4f",
+      "files": {
+        "src-tauri/src/core/catalog/filedb/filedb_flat/tests.rs": {
+          "sha256Lf": "499735ed67e4915711eec3ee0d3e9326f24251be7cfc78923cd79e8bd7d203ed"
+        },
+        "src-tauri/src/core/catalog/snapshot/volume_snapshot/tests.rs": {
+          "sha256Lf": "8c90f0cf5051ab0f1960505b3f77c397f7d5de278967717016e40bb81382ff2d"
+        },
+        "src-tauri/src/core/extensions/plugin/wire.rs": {
+          "sha256Lf": "a010070ebac31e3ccd5396a4b2362a317ac32fb2d3a05fd3eb80128ac5557ce3"
+        },
+        "src-tauri/src/core/filesystem/docker/host_docker.rs": {
+          "sha256Lf": "aaaec77ae430ff25fc40cbb32c46f528a2f6ebd7d0a4d2f866017ca6da227fae"
+        },
+        "src-tauri/src/core/filesystem/tree/fs_tree.rs": {
+          "sha256Lf": "45fda243c25b2833fc1582436f240c07096eb6f25883f06bcaf46c3117448a0d"
+        },
+        "src-tauri/src/core/filesystem/volumes/ad1.rs": {
+          "sha256Lf": "2aa66f664bd7e6e6c98ef7e394d3f206c60f4e8ee86cfb531a44f03a269e9897"
+        },
+        "src-tauri/src/core/filesystem/volumes/apfs.rs": {
+          "sha256Lf": "15ffb99458c5a2acfb44516876ab92ff1ca7c18587cebf0a563dfbb07b3fac01"
+        },
+        "src-tauri/src/core/filesystem/volumes/btrfs/directory.rs": {
+          "sha256Lf": "1521e259b74d3a36fe64b02df59a7e37ebaefeb96caa3b5b69ba783f9a95c2c6"
+        },
+        "src-tauri/src/core/filesystem/volumes/cdfs.rs": {
+          "sha256Lf": "7ac5130269c224126296ef26111a6a6bf86530c8a3c71c33ff06451b57226d9a"
+        },
+        "src-tauri/src/core/filesystem/volumes/docker.rs": {
+          "sha256Lf": "a0a61efbd46dad7091f75de01597b37eb5a019d55c2a21e1ef7e2fb14c791f2c"
+        },
+        "src-tauri/src/core/filesystem/volumes/exfat.rs": {
+          "sha256Lf": "faf2f6991c05885110ee3a4dcb934d4c9863c26241fe14887878524f772f1b6f"
+        },
+        "src-tauri/src/core/filesystem/volumes/exfat_recover.rs": {
+          "sha256Lf": "d377c9cd5e6cbd6e8b7d2e6b405d73ae50f3f2c8115975f64888e5f28da4edbc"
+        },
+        "src-tauri/src/core/filesystem/volumes/ext4_raw.rs": {
+          "sha256Lf": "f4db362ccc275e126053178f0fc2c4b0b80acad51990f5bf4a1fb17d15085343"
+        },
+        "src-tauri/src/core/filesystem/volumes/fat.rs": {
+          "sha256Lf": "2d59295d71c1066ce51fa8ef83c1d2cdefc8c570e80d6e6683e1eea2ef1c9e24"
+        },
+        "src-tauri/src/core/filesystem/volumes/fat_deleted.rs": {
+          "sha256Lf": "d96b80733e9a8b87dcfaffc3b29ae1faaa0afa4b8f561f8492906c8855f1f498"
+        },
+        "src-tauri/src/core/filesystem/volumes/folder.rs": {
+          "sha256Lf": "ccde89408b212fbf5cb7ed62e11e33ff03e9e3985ea2a62198830dcccb76d2ed"
+        },
+        "src-tauri/src/core/filesystem/volumes/hfsplus.rs": {
+          "sha256Lf": "6fc9d72c0fca7244b4c689883f602b97b8d979699357a929901f99d353e2ce3d"
+        },
+        "src-tauri/src/core/filesystem/volumes/ntfs.rs": {
+          "sha256Lf": "5a0a88f4e60da7c5ffae4e7659d76c8b74737f9a24f92da6b29ece0aca6d3fa1"
+        },
+        "src-tauri/src/core/filesystem/volumes/ntfs/deleted.rs": {
+          "sha256Lf": "46b7de8b4797a1b2e7f44c1b3ca3e62d16c0558550b00f9799afeffe68477633"
+        },
+        "src-tauri/src/core/filesystem/volumes/ntfs/directory.rs": {
+          "sha256Lf": "51867ca76656a5a54a0f1ec7b23b971450d1812a741e700c1dff54ac5482e37f"
+        },
+        "src-tauri/src/core/filesystem/volumes/ntfs/forensic_metadata.rs": {
+          "sha256Lf": "416350c928c093498c8dc51f07fe26575cad21f31fd280b3412549a9075c2c9b"
+        },
+        "src-tauri/src/core/filesystem/volumes/ntfs/mft_metadata.rs": {
+          "sha256Lf": "578cb75f6a3113775a1c6b197d7a073e7d5799f11a7e7c4f02f29538682a1913"
+        },
+        "src-tauri/src/core/filesystem/volumes/ntfs/scan.rs": {
+          "sha256Lf": "a8ed699c6cf867489c420ba7ba73ace780a81a97c5e889bea73725a20bb3a4ae"
+        },
+        "src-tauri/src/core/filesystem/volumes/refs.rs": {
+          "sha256Lf": "1d5223d1b87381e7d3e99c3fdc3759a24f9b8a5bb47a696f97856f32cd04bb67"
+        },
+        "src-tauri/src/core/filesystem/volumes/refs_dll_oracle.rs": {
+          "sha256Lf": "eab2dd9d51460cdec40bc01760362373217a3b5a217186e7f8c0efeb7220dfb3"
+        },
+        "src-tauri/src/core/filesystem/volumes/sevenz.rs": {
+          "sha256Lf": "e370f149b2e73aa2029e04ead1b66e05051b4a76b34e4e685b7e1eeb30d3590d"
+        },
+        "src-tauri/src/core/filesystem/volumes/squashfs.rs": {
+          "sha256Lf": "396f421311f8d5f11e278cc13f085d32b906fbe889e8ca8a1461dfd732a5a10f"
+        },
+        "src-tauri/src/core/filesystem/volumes/tar.rs": {
+          "sha256Lf": "e763ba04a7a4d1e3e4e326d9497111a96d93d12ef99aced5f4afe3e16e42d2b8"
+        },
+        "src-tauri/src/core/filesystem/volumes/ufs.rs": {
+          "sha256Lf": "4d6dc3cd6563c2253284ea9437cb3cf782daacec92e05d0c0eac4e260bbb4c74"
+        },
+        "src-tauri/src/core/filesystem/volumes/xfs.rs": {
+          "sha256Lf": "668c1ede69b45b5def5096368f2f6d411adb09d16edf9d136d7414f500040c45"
+        },
+        "src-tauri/src/core/filesystem/volumes/zip.rs": {
+          "sha256Lf": "18ed4763f9817f5b4c7a5acc0a08d74ea1249476f915a5c92e0aefe8f9a57c2e"
+        },
+        "src-tauri/src/core/timeline/mactime.rs": {
+          "sha256Lf": "b9b888cf4292b70ae9df010b127b89b19d0da1808e1197aba74aed1250eb6edf"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-usn-window.patch",
+      "sha256": "39d5ed3bd4dbbdfc60fe199cfaebb559697a76e0befd28620e94ae98d50adb94",
+      "files": {
+        "src-tauri/src/commands/filesystem/filesystem_journal.rs": {
+          "sha256Lf": "424792225154ec1584ece15321508b1ab1fd0cb8d802bcef1913022635c850c1"
+        },
+        "src-tauri/src/core/filesystem/tree/fs_tree_ntfs.rs": {
+          "sha256Lf": "785f24565ec3e8d5a1273b6d104cf092892bfefb56e94dd0dbc05125241871a3"
+        },
+        "src-tauri/src/core/filesystem/volumes/ntfs_journal.rs": {
+          "sha256Lf": "6b7554850e8c478d457a873ffb6ea3694cb9d896005124487942e188c6444ef7"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-ntfs-timeline.patch",
+      "sha256": "f7f12b0ab4a4e38ddb4a5378861ae56ef7ddc82063ea64f5abed70bf51eb0942",
+      "files": {
+        "src-tauri/src/commands/filesystem/filesystem_journal.rs": {
+          "sha256Lf": "e132d7add923da00cf438b2d84f681aa28f1ba2bd7a98efb42f68cec7c83a449"
+        },
+        "src-tauri/src/commands/timeline/timeline.rs": {
+          "sha256Lf": "da6207b483e51b12b1c18b72a8e54a5873e384535b7019f5b0624901c5f044ca"
+        },
+        "src-tauri/src/core/filesystem/tree/fs_tree_ntfs.rs": {
+          "sha256Lf": "2e8bd963f0da36ba3a800445d3017f30e9009f2b31449d7a7cf7ef1833058225"
+        },
+        "src-tauri/src/core/filesystem/volumes/ntfs_journal.rs": {
+          "sha256Lf": "5ef989a66c92028d173bc6a45f9a87a675e03ab1b643a2f81596cfc10a426bd4"
+        },
+        "src-tauri/src/core/timeline/timeline_project.rs": {
+          "sha256Lf": "fb14175babfe3f266e985d45c2d54f634cd4cbc9a87552f2923685be0552a889"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-ntfs-recovery-allocation.patch",
+      "sha256": "87d2d44493e56aac8d1526bb4afd5f8525f3d24e88e850c962dc34862350f525",
+      "files": {
+        "src-tauri/src/commands/carving/carve_filesystem.rs": {
+          "sha256Lf": "0bd0dac7d381d292229d8a0591bc85dfd9a4369236e303d99ccf41a2e68aa726"
+        },
+        "src-tauri/src/core/filesystem/recovery.rs": {
+          "sha256Lf": "d194f8fb999642574f9681197b1b777cd010946055b3c9a84ea85aa21dcfad5f"
+        },
+        "src-tauri/src/core/filesystem/recovery/layout.rs": {
+          "sha256Lf": "9b5fa3d70ab99908122629fb8e8e89df76e9f6d4ca48431551eeab40f195e3c0"
+        },
+        "src-tauri/src/core/filesystem/recovery/volume.rs": {
+          "sha256Lf": "0264f328fbdcdeb40cd6cc472a94e0d063da12b630b555ce5db7d839763137a8"
+        },
+        "src-tauri/src/core/filesystem/volumes/ntfs.rs": {
+          "sha256Lf": "9969ef6fdce793138b81d1a546d9c0c28abf63e27fba4430b8be2af64bf0ed1e"
+        },
+        "src-tauri/src/core/filesystem/volumes/ntfs/allocation_audit.rs": {
+          "sha256Lf": "0b353c85090b10e1c92fe95cedc40734bd555d8e89d9eb9cdcca5d9e3a62fda0"
+        }
+      }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-case-workflow.patch",
+      "sha256": "3841a0c08173df0ea76e38c78d252da20a1468f574f862df47a98cdbcef1d5ab",
+      "files": {
+        "src-tauri/src/core/catalog/snapshot/volume_snapshot.rs": {
+          "sha256Lf": "a3f564c9975bfc9aeb43cc2203652a1c74cbe1943981f0a2164e02abe5ef3ce6"
+        },
+        "src-tauri/src/core/filesystem/tree/fs_tree.rs": {
+          "sha256Lf": "3506dea2b0703711bca924a72731b027224f2855d9832ad77d48ba12d1f62b12"
+        }
+      }
+    },
+    {
       "source": "LovelyWinInspect",
       "path": "third-party/patches/wininspect-headless-exit-code.patch",
       "sha256": "2170b14288ac883c586a28084cb7be6d4f1e63a104bcb41548fcbf3f32f6d798",

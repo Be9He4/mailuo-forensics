@@ -1,5 +1,26 @@
 # 开发状态
 
+**2026-11-22 · 阶段 1.2：LovelyCarve 候选补丁收口**
+
+固定提交不变。以下补丁按顺序复制到 `third-party/patches/` 并锁定为 LovelyCarve 第 12–17 项，历史候选原件、Cargo.lock、`collectorArtifact` 和 7 条本地 CLI 扩展保留。
+
+12. `lovelycarve-search-long-path.patch`：保留 Windows SQLite 扩展路径；搜索建库失败可查到真实终态。
+13. `lovelycarve-ntfs-time-source.patch`：区分 NTFS 目录索引与 MFT 的修改时间来源。
+14. `lovelycarve-usn-window.patch`：64 MiB 窗口截断时不报告完整总数。
+15. `lovelycarve-ntfs-timeline.patch`：时间线与 CSV 保留原始时间和源记录；USN 视图区分日志缺失和截断。
+16. `lovelycarve-ntfs-recovery-allocation.patch`：在候选、预览与导出报告披露 NTFS 簇复用风险或未知状态。
+17. `lovelycarve-case-workflow.patch`：修复普通目录快照缺省时间来源的二进制编码；快照 schema 升至 4。
+
+**Linux WSL2 / WSLg 实测。** 工作树校验和干净 CRLF 基线逐阶段重放通过（17 份 LC + 3 份 WI，共 77 个不同文件）。`just run-cli system get` 重编并返回 JSONL v3 / 181 条命令；`just test --lib` 的证据数据库、任务管理、USN 解析与分页、时间线投影、卷快照和文件系统恢复共 79 项通过。`pnpm run doctor`、`pnpm check`（220 项通过、4 项跳过）、`pnpm test:native`、`pnpm test:desktop` 通过。
+
+- **深路径与普通目录：** 275 字符路径下生成目录索引、搜索命中并在重开后独立核对 SQLite；261 字符路径下故意阻止建库，轮询仍返回原始存储失败，另验证取消。Electron 在 262 字符路径完成搜索、定位与 1,000 字节核验导出；普通目录不显示 NTFS 时间来源。
+- **时间线与 USN：** pytsk3 独立区分目录索引和 MFT 修改时间；Electron 核对时间线筛选、分页、来源定位、CSV 不覆盖、关案重开，以及 USN 三条已知记录、日志缺失和 V3 窗口截断时总数未知。
+- **恢复：** 簇 4001 已分配时，候选与预览显示覆盖风险，导出报告保留分配诊断；位图不足显示未知，短读拒绝导出（0 字节、无残留文件）。四组均核对原始镜像字节不变。
+
+本地复验使用 `verify-lc-search-long-path.py --local-cli`，以及 `smoke-ntfs-time-candidate.ts`、`smoke-ntfs-timeline-candidate.ts`、`smoke-ntfs-recovery-variants.ts` 的显式 `--local` 模式（恢复加 `--allocation`，可用 `MAILUO_PYTHON` 指定带 pytsk3 的解释器）。历史候选构建仍在隔离源码副本上重放原候选链。
+
+**Windows x64 待办。** 重建 LovelyCarve Release / Debug CLI，配套 `dokan2.dll`，复验 Windows 扩展路径与 WAL，并重绑要求版本 30 的执行计划和受影响回执。`acceptance_registry_test.py` 实跑 26 项、4 项失败：执行计划仍绑定旧 `baseline.lock.json`，Linux 工作区也缺少既有 Windows 回执及候选构建产物。历史登记未改写。LovelyWinInspect 的 `wi-event-diagnostics.patch` 和 `wi-offline-event-file.patch` 保持候选原状，待在 Windows MSVC / EVTX 环境构建实测。
+
 2026-11-21 定位并修复 P0-09 Electron 主进程与渲染进程内存增长问题（Linux WSLg 环境验证）：在 Linux WSL2（WSLg `DISPLAY=:0` + 固定 Linux `lovelycarve-cli`）下通过 40 轮混合负载与 200 次交接摘要压测及 `/proc/smaps` 采样确认，原生 C++ / `partition_alloc` 稳定在 `2.2 MiB` 无泄漏，增长主要来自 `[anon:v8-sandbox]` 的高分配率 `new_space` 扩容与大载荷 IPC 轮询。已完成 4 项修复：（1）`packages/modules/delivery/src/service.ts` 消除 `clean()` 递归临时数组、`pickClean`/`pickKeys` 中间数组及 `batches` $O(N^2)$ 扩展拷贝，保持快照字节语义不变；（2）`packages/adapters/src/delivery-output.ts` 将 HTML 转义表与分片拼接外提并改为 `hashFileStream()` 流式回读校验，不再将整份 `summary.json`/`summary.html` 多次 `readFile` 读回内存；（3）`packages/modules/tasks/src/service.ts` 为已终态任务增加按完成顺序的 `maxSettled = 200` 有界淘汰并消除内部 `list()` 复制，同步扩展 `CaseLifecycleService` 保留最近关闭任务快照以防止重复关案回归，并在 `NativeSearchAdapter` / `NativeEvidenceAdapter` 会话释放时清理 `nameRuns`；（4）扩展 `workspace.get` 支持 `includeStatic?: boolean` 并在 `apps/desktop/src/stores/workspace.ts` 缓存首次静态 `capabilities`/`baseline`，新增 `tasks.get` 供 `RichPreview.vue` 定向轮询单任务状态。新增 `tests/memory-stability.test.ts`（5 项单测）。Linux 复测结果：1,000 次 `workspace.get` 轮询引起的渲染进程无 GC `Private_Dirty` 增量由 `+112.5 MiB` 降至 `+7.3 MiB`（`-93.5%`）；200 次带历史记录的 `delivery.prepare`/`export` 主进程 `Private_Dirty` 峰值由 `178.5 MiB` 降至 `129.5 MiB`（`prepare` 段稳定在 `109.8–110.4 MiB`）；40 轮混合负载第 40 轮主进程 `new_space` 为 `48 MiB`、GC 后 `heapUsed` 收敛在 `9.46–9.67 MiB`，渲染进程 GC 前 `Private_Dirty` 由 `185.6 MiB` 降至 `135.4 MiB`。`pnpm check`（42 文件 220 项通过、4 项平台跳过）、`pnpm test:native` 与 `pnpm test:desktop` 均在 Linux WSLg 通过；Windows 8 小时正式 soak 与 P0-09 整项门槛仍待在 Windows x64 环境复验。
 
 2026-11-21 从开发源码快照建立 Git 仓库。保留固定上游子模块和独立补丁；Python 缓存与源码打包生成的 `SOURCE_MANIFEST.json` 留在本地，不纳入版本控制。

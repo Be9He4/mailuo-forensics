@@ -1,6 +1,6 @@
 # 固定上游的本地补丁
 
-LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应用下列十一补丁。baseline.lock.json 记录补丁、各阶段及 31 份最终文件的 LF SHA-256，bootstrap 和盘点脚本会核验；重叠文件按最后生效阶段核验工作树。
+LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应用下列 17 份补丁。baseline.lock.json 记录补丁及 75 份不同文件的逐阶段／最终 LF SHA-256，bootstrap 和盘点脚本会核验；重叠文件按最后生效阶段核验工作树。
 
 1. lovelycarve-folder-boundary.patch：0.1.4 的目录、实际根身份和 iOS blob 读取修复，0.2.1 未修改。SHA-256：22a6f7afe566d34b58403a89ac307b91b03dc35016c9376521cfb201576ddae2。
 2. lovelycarve-file-jobs.patch：原生单文件后台任务；0.2.1 在 export 模式增加 expectedParent（path、device、fileId），创建暂存前核对并固定 Windows 目录路径至发布结束。SHA-256：776fecbf6c25cf5e3e4ad9c35c3b90f219e8aca2ea8f87f0ae26a780ff5a81b5。
@@ -33,6 +33,15 @@ LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应
 
 11. lovelycarve-logical-disk-hash-job.patch：0.7.3。原同步 image_hash_compute 与新 images hash-jobs create 共用原始逻辑磁盘哈希管线；新任务固定严格读取／SHA-256，预登记、结构化故障报告和结果先于终态发布。仅接入单文件 RAW／无父链 VHDX，拒绝派生明文和分段集，不改变原同步接口或其他算法。前十补丁不变，6 个阶段文件，最终 31 个不同文件、181 条 CLI。定向配方 just test hash；实际对照与桌面入口 pnpm test:logical-hash、pnpm test:logical-hash:desktop；阶段哈希以 baseline.lock.json 为准。
 
+12. lovelycarve-search-long-path.patch：Windows SQLite search.db 及 WAL 保留扩展路径前缀；建库失败在任务终态保留原始错误（5 个阶段文件）。
+13. lovelycarve-ntfs-time-source.patch：区分 NTFS 目录索引与 MFT 的 `$FILE_NAME` 修改时间来源，不以同值推断来源（32 个阶段文件）。
+14. lovelycarve-usn-window.patch：USN 视图的 64 MiB 窗口留有未读数据时标记截断，总数未知（3 个阶段文件）。
+15. lovelycarve-ntfs-timeline.patch：在第 14 项之上区分日志缺失与截断；文件时间线及 CSV 保留原始时间、时间来源与源记录标识（5 个阶段文件）。
+16. lovelycarve-ntfs-recovery-allocation.patch：审计删除 NTFS 文件的簇分配，区分未见复用、已分配及未知；位图只说明采集时的分配状态（6 个阶段文件）。
+17. lovelycarve-case-workflow.patch：在第 13 项之上修复普通目录快照缺省时间来源的二进制编码，快照 schema 升至 4（2 个阶段文件）。
+
+第 12–17 份与验收登记使用的候选原件逐字节相同，原件保留在 `third-party/candidate-patches/`。新阶段不增加 CLI 命令；当前仍为 181 条（174 条上游命令和 7 条本地扩展）。
+
 ## LovelyWinInspect
 
 固定提交 525087c48a96967705936ed2de3c736385e69931；一项独立补丁 wininspect-headless-exit-code.patch。0.8.0 仅修复 JSON 序列化／写入失败的进程退出码，主程序区分未选 headless、成功和失败，保留原采集流程／格式和原生 0.1.1。三个合成单测、真实 Release 写入失败退出 1、当前权限一天采集及报告导入通过。SHA-256：2170b14288ac883c586a28084cb7be6d4f1e63a104bcb41548fcbf3f32f6d798。详见 baseline.lock.json、IMPLEMENTATION-0.8.0.md；多来源重放独立核验 WI 与 LC，不修改 LC 既有十一补丁。
@@ -41,4 +50,6 @@ LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应
 0.8.2 追加第二项独立补丁 `wininspect-export-warnings.patch`：将已有导出 warnings 写入 `export_warnings.json` 并纳入原生清单，警告文件／清单写入失败传播为导出失败，headless 非零退出且仍尝试保存独立 JSON。前一补丁不变；最终 WI 两文件、总计十三补丁／三十三文件，逐阶段哈希以 baseline.lock.json 为准。原生版本仍为 0.1.1，固定提交和 Cargo.lock 不变。合成导出单测不读取主机证据；真实一天／当前权限／不额外导出 EVTX 的附件包另作私有验收。原生未记录的遗漏不由 warnings 为空推断为不存在。
 
 
-0.9.0 追加第三项 WI 补丁 wininspect-export-root.patch：headless --export-root 接受显式绝对目录且必须伴随 --export，参数错误在采集前返回非零；未传时保持原 CLI 默认目录行为。应用始终传自有目录，避免回退桌面。新增参数单测，原生版本仍 0.1.1。当前合计十四补丁／三十三文件，阶段哈希见 baseline.lock.json；LC 十一补丁与二进制不变。
+0.9.0 追加第三项 WI 补丁 wininspect-export-root.patch：headless --export-root 接受显式绝对目录且必须伴随 --export，参数错误在采集前返回非零；未传时保持原 CLI 默认目录行为。应用始终传自有目录，避免回退桌面。新增参数单测，原生版本仍 0.1.1。0.9.0 当时合计十四补丁／三十三文件，阶段哈希见 baseline.lock.json（0.9.0 当时 LC 十一补丁与二进制不变）。
+
+当前两上游合计 20 份锁定补丁／77 个不同文件。

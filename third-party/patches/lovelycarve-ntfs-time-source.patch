@@ -1,0 +1,385 @@
+--- a/src-tauri/src/core/catalog/filedb/filedb_flat/tests.rs
++++ b/src-tauri/src/core/catalog/filedb/filedb_flat/tests.rs
+@@ -125,6 +125,7 @@
+                 deleted: seed.deleted,
+                 inode: seed.inode,
+                 timestamps: Mactb {
++                    modified_source: None,
+                     modified: seed.modified.map(str::to_string),
+                     accessed: None,
+                     created: seed.created.map(str::to_string),
+--- a/src-tauri/src/core/catalog/snapshot/volume_snapshot/tests.rs
++++ b/src-tauri/src/core/catalog/snapshot/volume_snapshot/tests.rs
+@@ -256,6 +256,7 @@
+     // positional in the bincode body.
+     let mut etc = node("ext4:part:0:2", "etc", NodeKind::Dir);
+     etc.timestamps = Mactb {
++        modified_source: None,
+         modified: Some("2026-05-29T01:02:03Z".to_string()),
+         accessed: Some("2026-05-29T01:02:04Z".to_string()),
+         created: None,
+--- a/src-tauri/src/core/extensions/plugin/wire.rs
++++ b/src-tauri/src/core/extensions/plugin/wire.rs
+@@ -106,6 +106,7 @@
+             deleted: self.deleted,
+             inode: self.inode,
+             timestamps: Mactb {
++                modified_source: None,
+                 modified: self.timestamps.modified,
+                 accessed: self.timestamps.accessed,
+                 created: self.timestamps.created,
+--- a/src-tauri/src/core/filesystem/docker/host_docker.rs
++++ b/src-tauri/src/core/filesystem/docker/host_docker.rs
+@@ -487,6 +487,7 @@
+         deleted: false,
+         inode: None,
+         timestamps: Mactb {
++            modified_source: None,
+             created: container.created.clone(),
+             birth: container.created.clone(),
+             ..Mactb::default()
+--- a/src-tauri/src/core/filesystem/tree/fs_tree.rs
++++ b/src-tauri/src/core/filesystem/tree/fs_tree.rs
+@@ -111,11 +111,20 @@
+ 
+ #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+ pub struct Mactb {
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub modified_source: Option<NtfsModifiedSource>,
+     pub modified: Option<String>,
+     pub accessed: Option<String>,
+     pub created: Option<String>,
+     pub mft_changed: Option<String>,
+     pub birth: Option<String>,
++}
++
++#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
++#[serde(rename_all = "kebab-case")]
++pub enum NtfsModifiedSource {
++    NtfsDirectoryIndex,
++    NtfsMftFileName,
+ }
+ 
+ impl Mactb {
+--- a/src-tauri/src/core/filesystem/volumes/ad1.rs
++++ b/src-tauri/src/core/filesystem/volumes/ad1.rs
+@@ -82,6 +82,7 @@
+         deleted: false,
+         inode: None,
+         timestamps: Mactb {
++            modified_source: None,
+             modified: timestamp(entry.modified.as_deref()),
+             accessed: timestamp(entry.accessed.as_deref()),
+             created: None,
+--- a/src-tauri/src/core/filesystem/volumes/apfs.rs
++++ b/src-tauri/src/core/filesystem/volumes/apfs.rs
+@@ -489,6 +489,7 @@
+ ) -> Mactb {
+     let created = epoch_ns_to_rfc3339(create_time);
+     Mactb {
++        modified_source: None,
+         modified: epoch_ns_to_rfc3339(modify_time),
+         accessed: epoch_ns_to_rfc3339(access_time),
+         created: created.clone(),
+--- a/src-tauri/src/core/filesystem/volumes/btrfs/directory.rs
++++ b/src-tauri/src/core/filesystem/volumes/btrfs/directory.rs
+@@ -160,6 +160,7 @@
+             deleted: false,
+             inode: Some(inode),
+             timestamps: Mactb {
++                modified_source: None,
+                 modified: format_ts(item.mtime),
+                 accessed: format_ts(item.atime),
+                 created: format_ts(item.ctime),
+@@ -188,6 +189,7 @@
+             deleted: false,
+             inode: Some(FIRST_FREE_OBJECTID),
+             timestamps: Mactb {
++                modified_source: None,
+                 modified: format_ts(item.mtime),
+                 accessed: format_ts(item.atime),
+                 created: format_ts(item.ctime),
+@@ -245,6 +247,7 @@
+             deleted: false,
+             inode: Some(FIRST_FREE_OBJECTID),
+             timestamps: Mactb {
++                modified_source: None,
+                 modified: format_ts(item.mtime),
+                 accessed: format_ts(item.atime),
+                 created: format_ts(item.ctime),
+--- a/src-tauri/src/core/filesystem/volumes/cdfs.rs
++++ b/src-tauri/src/core/filesystem/volumes/cdfs.rs
+@@ -408,6 +408,7 @@
+     let created = offset_to_rfc3339(entry.create_time());
+     let changed = offset_to_rfc3339(entry.attribute_change_time());
+     Mactb {
++        modified_source: None,
+         modified: modified.clone(),
+         accessed,
+         created: created.clone(),
+--- a/src-tauri/src/core/filesystem/volumes/docker.rs
++++ b/src-tauri/src/core/filesystem/volumes/docker.rs
+@@ -86,6 +86,7 @@
+         Mactb::default()
+     } else {
+         Mactb {
++            modified_source: None,
+             modified: Some(formatted.clone()),
+             accessed: None,
+             created: None,
+--- a/src-tauri/src/core/filesystem/volumes/exfat.rs
++++ b/src-tauri/src/core/filesystem/volumes/exfat.rs
+@@ -414,6 +414,7 @@
+ 
+ fn timestamps_to_mactb(ts: &ExfatTimestamps) -> Mactb {
+     Mactb {
++        modified_source: None,
+         modified: exfat_ts_to_rfc3339(ts.modified()),
+         accessed: exfat_ts_to_rfc3339(ts.accessed()),
+         created: exfat_ts_to_rfc3339(ts.created()),
+--- a/src-tauri/src/core/filesystem/volumes/ext4_raw.rs
++++ b/src-tauri/src/core/filesystem/volumes/ext4_raw.rs
+@@ -108,6 +108,7 @@
+ 
+     pub fn timestamps(&self) -> Mactb {
+         Mactb {
++            modified_source: None,
+             modified: unix_ts(self.mtime, self.mtime_extra),
+             accessed: unix_ts(self.atime, self.atime_extra),
+             created: None,
+--- a/src-tauri/src/core/filesystem/volumes/fat.rs
++++ b/src-tauri/src/core/filesystem/volumes/fat.rs
+@@ -313,6 +313,7 @@
+         .then(|| fat_datetime_to_rfc3339(entry.created()))
+         .flatten();
+     Mactb {
++        modified_source: None,
+         modified: fat_datetime_to_rfc3339(entry.modified()),
+         accessed: fat_date_to_rfc3339(entry.accessed()),
+         created: created.clone(),
+--- a/src-tauri/src/core/filesystem/volumes/fat_deleted.rs
++++ b/src-tauri/src/core/filesystem/volumes/fat_deleted.rs
+@@ -463,6 +463,7 @@
+         )
+     });
+     Mactb {
++        modified_source: None,
+         modified: modified.clone(),
+         accessed: fat_date(adate),
+         created: created.clone(),
+--- a/src-tauri/src/core/filesystem/volumes/folder.rs
++++ b/src-tauri/src/core/filesystem/volumes/folder.rs
+@@ -79,6 +79,7 @@
+             .map(|dt| dt.to_rfc3339())
+     }
+     Mactb {
++        modified_source: None,
+         modified: format(entry.modified),
+         accessed: format(entry.accessed),
+         created: format(entry.created),
+--- a/src-tauri/src/core/filesystem/volumes/hfsplus.rs
++++ b/src-tauri/src/core/filesystem/volumes/hfsplus.rs
+@@ -377,6 +377,7 @@
+ ) -> Mactb {
+     let created = hfs_time_to_rfc3339(create_date);
+     Mactb {
++        modified_source: None,
+         modified: hfs_time_to_rfc3339(modify_date),
+         accessed: hfs_time_to_rfc3339(access_date),
+         created: created.clone(),
+--- a/src-tauri/src/core/filesystem/volumes/ntfs/deleted.rs
++++ b/src-tauri/src/core/filesystem/volumes/ntfs/deleted.rs
+@@ -246,6 +246,7 @@
+             deleted: true,
+             inode: Some(raw.record_number),
+             timestamps: Mactb {
++                modified_source: None,
+                 modified: raw.modified.clone(),
+                 accessed: raw.accessed.clone(),
+                 created: raw.created.clone(),
+--- a/src-tauri/src/core/filesystem/volumes/ntfs/directory.rs
++++ b/src-tauri/src/core/filesystem/volumes/ntfs/directory.rs
+@@ -122,7 +122,10 @@
+                 size,
+                 deleted: !child_file.flags().contains(NtfsFileFlags::IN_USE),
+                 inode: Some(child_record),
+-                timestamps: file_name_timestamps(&key),
++                timestamps: file_name_timestamps(
++                    &key,
++                    crate::core::filesystem::tree::fs_tree::NtfsModifiedSource::NtfsDirectoryIndex,
++                ),
+                 link_target,
+                 has_snapshot: false,
+             });
+--- a/src-tauri/src/core/filesystem/volumes/ntfs/forensic_metadata.rs
++++ b/src-tauri/src/core/filesystem/volumes/ntfs/forensic_metadata.rs
+@@ -153,7 +153,10 @@
+                     namespace: name.namespace() as u8,
+                     parent_record: name.parent_directory_reference().file_record_number(),
+                     parent_sequence: name.parent_directory_reference().sequence_number(),
+-                    timestamps: file_name_timestamps(&name),
++                    timestamps: file_name_timestamps(
++                        &name,
++                        crate::core::filesystem::tree::fs_tree::NtfsModifiedSource::NtfsMftFileName,
++                    ),
+                     filetimes: [
+                         name.creation_time().nt_timestamp(),
+                         name.modification_time().nt_timestamp(),
+--- a/src-tauri/src/core/filesystem/volumes/ntfs/mft_metadata.rs
++++ b/src-tauri/src/core/filesystem/volumes/ntfs/mft_metadata.rs
+@@ -210,6 +210,7 @@
+                         parent_record: name.parent.record_number,
+                         parent_sequence: name.parent.sequence,
+                         timestamps: Mactb {
++                            modified_source: None,
+                             modified: ntfs_time_to_rfc3339(name.modified.0.into()),
+                             accessed: ntfs_time_to_rfc3339(name.accessed.0.into()),
+                             created: created.clone(),
+--- a/src-tauri/src/core/filesystem/volumes/ntfs/scan.rs
++++ b/src-tauri/src/core/filesystem/volumes/ntfs/scan.rs
+@@ -120,7 +120,10 @@
+                     size,
+                     deleted,
+                     inode: Some(record_number),
+-                    timestamps: file_name_timestamps(&name),
++                    timestamps: file_name_timestamps(
++                        &name,
++                        crate::core::filesystem::tree::fs_tree::NtfsModifiedSource::NtfsMftFileName,
++                    ),
+                     link_target: link_target.clone(),
+                     has_snapshot: false,
+                 },
+--- a/src-tauri/src/core/filesystem/volumes/ntfs.rs
++++ b/src-tauri/src/core/filesystem/volumes/ntfs.rs
+@@ -371,9 +371,14 @@
+     Ok(())
+ }
+ 
+-fn file_name_timestamps(name: &NtfsFileName) -> Mactb {
++fn file_name_timestamps(
++    name: &NtfsFileName,
++    source: crate::core::filesystem::tree::fs_tree::NtfsModifiedSource,
++) -> Mactb {
++    let modified = ntfs_time_to_rfc3339(name.modification_time());
+     Mactb {
+-        modified: ntfs_time_to_rfc3339(name.modification_time()),
++        modified_source: modified.as_ref().map(|_| source),
++        modified,
+         accessed: ntfs_time_to_rfc3339(name.access_time()),
+         created: ntfs_time_to_rfc3339(name.creation_time()),
+         mft_changed: ntfs_time_to_rfc3339(name.mft_record_modification_time()),
+--- a/src-tauri/src/core/filesystem/volumes/refs.rs
++++ b/src-tauri/src/core/filesystem/volumes/refs.rs
+@@ -378,6 +378,7 @@
+ 
+ pub(super) fn entry_timestamps(entry: &FileEntry) -> Mactb {
+     Mactb {
++        modified_source: None,
+         created: filetime(entry.created),
+         modified: filetime(entry.modified),
+         accessed: filetime(entry.accessed),
+--- a/src-tauri/src/core/filesystem/volumes/refs_dll_oracle.rs
++++ b/src-tauri/src/core/filesystem/volumes/refs_dll_oracle.rs
+@@ -671,6 +671,7 @@
+ 
+ fn dirent_timestamps(entry: &DirEntry) -> Mactb {
+     Mactb {
++        modified_source: None,
+         modified: timestamp_to_rfc3339(entry.last_data_change_time),
+         accessed: timestamp_to_rfc3339(entry.last_data_access_time),
+         created: timestamp_to_rfc3339(entry.creation_time),
+@@ -684,6 +685,7 @@
+ /// directory listing byte-for-byte. Exposed for [`crate::core::catalog::snapshot::volume_snapshot_refs`].
+ pub fn walk_entry_timestamps(entry: &WalkEntry) -> Mactb {
+     Mactb {
++        modified_source: None,
+         modified: timestamp_to_rfc3339(entry.last_data_change_time),
+         accessed: timestamp_to_rfc3339(entry.last_data_access_time),
+         created: timestamp_to_rfc3339(entry.creation_time),
+@@ -709,6 +711,7 @@
+ #[allow(dead_code)]
+ fn attrs_timestamps(attrs: &NodeAttrs) -> Mactb {
+     Mactb {
++        modified_source: None,
+         modified: timestamp_to_rfc3339(attrs.last_data_change_time),
+         accessed: timestamp_to_rfc3339(attrs.last_data_access_time),
+         created: timestamp_to_rfc3339(attrs.creation_time),
+--- a/src-tauri/src/core/filesystem/volumes/sevenz.rs
++++ b/src-tauri/src/core/filesystem/volumes/sevenz.rs
+@@ -72,6 +72,7 @@
+ 
+ fn timestamps_of(entry: &SevenzEntry) -> Mactb {
+     Mactb {
++        modified_source: None,
+         modified: ts(entry.modified),
+         accessed: ts(entry.accessed),
+         created: ts(entry.created),
+--- a/src-tauri/src/core/filesystem/volumes/squashfs.rs
++++ b/src-tauri/src/core/filesystem/volumes/squashfs.rs
+@@ -389,6 +389,7 @@
+         .single()
+         .map(|dt| dt.to_rfc3339());
+     Mactb {
++        modified_source: None,
+         modified: modified.clone(),
+         accessed: None,
+         created: None,
+--- a/src-tauri/src/core/filesystem/volumes/tar.rs
++++ b/src-tauri/src/core/filesystem/volumes/tar.rs
+@@ -86,6 +86,7 @@
+         .then(|| chrono::DateTime::from_timestamp(entry.mtime, 0).map(|dt| dt.to_rfc3339()))
+         .flatten();
+     Mactb {
++        modified_source: None,
+         modified: modified.clone(),
+         accessed: None,
+         created: None,
+--- a/src-tauri/src/core/filesystem/volumes/ufs.rs
++++ b/src-tauri/src/core/filesystem/volumes/ufs.rs
+@@ -359,6 +359,7 @@
+ 
+ fn attr_timestamps(attr: &InodeAttr) -> Mactb {
+     Mactb {
++        modified_source: None,
+         modified: system_time_to_rfc3339(attr.mtime),
+         accessed: system_time_to_rfc3339(attr.atime),
+         created: system_time_to_rfc3339(attr.btime),
+--- a/src-tauri/src/core/filesystem/volumes/xfs.rs
++++ b/src-tauri/src/core/filesystem/volumes/xfs.rs
+@@ -640,6 +640,7 @@
+ 
+ fn attr_timestamps(attr: &xfs_fuse::FileAttr) -> Mactb {
+     Mactb {
++        modified_source: None,
+         modified: raw_time_to_rfc3339(attr.raw_mtime),
+         accessed: raw_time_to_rfc3339(attr.raw_atime),
+         created: attr.raw_crtime.and_then(raw_time_to_rfc3339),
+--- a/src-tauri/src/core/filesystem/volumes/zip.rs
++++ b/src-tauri/src/core/filesystem/volumes/zip.rs
+@@ -81,6 +81,7 @@
+         .then(|| chrono::DateTime::from_timestamp(entry.mtime, 0).map(|dt| dt.to_rfc3339()))
+         .flatten();
+     Mactb {
++        modified_source: None,
+         modified: modified.clone(),
+         accessed: None,
+         created: None,
+--- a/src-tauri/src/core/timeline/mactime.rs
++++ b/src-tauri/src/core/timeline/mactime.rs
+@@ -128,6 +128,7 @@
+             deleted: false,
+             inode: Some(42),
+             timestamps: Mactb {
++                modified_source: None,
+                 modified: Some("2021-01-01T00:00:00Z".into()),
+                 ..Default::default()
+             },
+--- a/src-tauri/src/core/filesystem/volumes/exfat_recover.rs
++++ b/src-tauri/src/core/filesystem/volumes/exfat_recover.rs
+@@ -477,5 +477,6 @@
+         modified, slot[21], slot[23],
+     ));
+     Mactb {
++        modified_source: None,
+         modified,
+         accessed: super::exfat::exfat_ts_to_rfc3339(&exfat::timestamp::Timestamp::from_raw(

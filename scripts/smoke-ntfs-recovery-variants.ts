@@ -1,5 +1,6 @@
 /** Validate disclosure and failure behavior against an unmodified extracted trial. */
 import assert from 'node:assert/strict';
+import { ntfsSmokeRuntime } from './local-ntfs-smoke';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -16,10 +17,12 @@ import type {
 
 const appRoot = resolve(process.argv[2]);
 const run = resolve(process.argv[3]);
-const allocation = process.argv[4] === '--allocation';
+const allocation = process.argv.slice(4).includes('--allocation');
+const local = process.argv.slice(4).includes('--local');
+const { env, executablePath, python } = ntfsSmokeRuntime(appRoot, join(run, 'workspace'), local);
 const fixtures = join(run, 'fixtures');
 await mkdir(fixtures);
-execFileSync('python', ['scripts/make-ntfs-recovery-variants.py', fixtures]);
+execFileSync(python, ['scripts/make-ntfs-recovery-variants.py', fixtures]);
 const inputs = JSON.parse(await readFile(join(fixtures, 'fixture.json'), 'utf8')) as {
   inode: number;
   clusterBytes: number;
@@ -30,11 +33,8 @@ const inputs = JSON.parse(await readFile(join(fixtures, 'fixture.json'), 'utf8')
 };
 const expected = Buffer.from(inputs.original, 'hex');
 const mixed = Buffer.from(inputs.overwritten, 'hex');
-const env = { ...process.env, MAILUO_REPO_ROOT: appRoot, MAILUO_DATA_ROOT: join(run, 'workspace') };
-for (const name of ['MAILUO_LC_CLI', 'MAILUO_DEV_URL', 'ELECTRON_RUN_AS_NODE'])
-  delete (env as Record<string, unknown>)[name];
 const desktop = await electron.launch({
-  executablePath: join(appRoot, 'electron/electron.exe'),
+  executablePath,
   args: [appRoot, `--user-data-dir=${join(run, 'profile')}`],
   env,
 });
@@ -190,7 +190,7 @@ try {
   }
   assert.deepEqual(pageErrors, []);
   const receipt = {
-    trial: appRoot,
+    ...(local ? { localSourceTree: appRoot } : { trial: appRoot }),
     fixture: {
       inode: inputs.inode,
       firstCluster: inputs.lcn,

@@ -1,0 +1,218 @@
+--- a/src-tauri/src/core/casework/evidence_db.rs
++++ b/src-tauri/src/core/casework/evidence_db.rs
+@@ -13,7 +13,7 @@
+ //! 结构版本不符的库拒绝打开——不迁移。各库都是可重建的派生数据,出错信息
+ //! 指向重新生成。
+ 
+-use std::path::Path;
++use std::path::{Path, PathBuf};
+ use std::time::Duration;
+ 
+ use anyhow::Context;
+@@ -66,6 +66,22 @@
+     Ok(())
+ }
+ 
++// SQLite opens WAL and rollback sidecars by appending to this path. On Windows
++// preserve the extended prefix returned by canonicalize, including for a new DB.
++fn connection_path(path: PathBuf) -> anyhow::Result<PathBuf> {
++    #[cfg(windows)]
++    {
++        let parent = path.parent().expect("evidence database has a parent");
++        let parent = std::fs::canonicalize(parent)
++            .with_context(|| format!("resolve evidence database directory {}", parent.display()))?;
++        Ok(parent.join(path.file_name().expect("evidence database has a name")))
++    }
++    #[cfg(not(windows))]
++    {
++        Ok(path)
++    }
++}
++
+ /// 写者连接;库不存在时创建并建全结构。
+ pub fn open_writer(
+     case_dir: &Path,
+@@ -77,6 +93,7 @@
+         std::fs::create_dir_all(parent)
+             .with_context(|| format!("create evidence directory {}", parent.display()))?;
+     }
++    let path = connection_path(path)?;
+     let conn = Connection::open_with_flags(
+         &path,
+         OpenFlags::SQLITE_OPEN_READ_WRITE
+@@ -124,6 +141,7 @@
+     if !path.is_file() {
+         return Ok(None);
+     }
++    let path = connection_path(path)?;
+     // 读写方式打开:WAL 读者也要用共享内存索引;本函数自身从不写。
+     let conn = Connection::open_with_flags(
+         &path,
+@@ -194,6 +212,23 @@
+             .pragma_query_value(None, "journal_mode", |row| row.get(0))
+             .expect("journal mode");
+         assert_eq!(journal, "wal");
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn evidence_database_long_path_wal_roundtrip() {
++        let directory = tempfile::tempdir().expect("tempdir");
++        let case = directory.path().join("x".repeat(125)).join("y".repeat(100));
++        let image = "a".repeat(36);
++        let path = case_paths::evidence_db_path(&case, &image, TEST_SCHEMA.db);
++        assert!(path.as_os_str().len() > 260);
++        assert!(open_reader(&case, &image, &TEST_SCHEMA).expect("read absent").is_none());
++        assert!(!case.exists());
++        let writer = open_writer(&case, &image, &TEST_SCHEMA).expect("long writer");
++        writer.execute("INSERT INTO item (value) VALUES ('known')", []).expect("write WAL");
++        let reader = open_reader(&case, &image, &TEST_SCHEMA).expect("long reader").expect("database");
++        let value: String = reader.query_row("SELECT value FROM item", [], |row| row.get(0)).expect("read WAL");
++        assert_eq!(value, "known");
+     }
+ 
+     #[test]
+--- a/src-tauri/src/task_manager/types.rs
++++ b/src-tauri/src/task_manager/types.rs
+@@ -110,6 +110,7 @@
+ pub(super) struct TaskState {
+     pub(super) view: TaskView,
+     pub(super) outcome: Option<TaskOutcome>,
++    pub(super) retain_without_domain_row: bool,
+     /// Started by the application rather than by the user.
+     pub(super) automatic: bool,
+ }
+@@ -202,11 +203,16 @@
+ 
+     /// Records the outcome unless one was reported already.
+     pub(super) fn report(&self, outcome: TaskOutcome) -> bool {
++        self.report_with_retention(outcome, false)
++    }
++
++    pub(super) fn report_with_retention(&self, outcome: TaskOutcome, retain: bool) -> bool {
+         let mut state = self.state();
+         if state.outcome.is_some() {
+             return false;
+         }
+         state.outcome = Some(outcome);
++        state.retain_without_domain_row = retain;
+         true
+     }
+ 
+--- a/src-tauri/src/task_manager.rs
++++ b/src-tauri/src/task_manager.rs
+@@ -268,6 +268,19 @@
+         self.finished_tasks().iter().cloned().collect()
+     }
+ 
++    /// Focused search polling does not need to reopen a domain store that may
++    /// have failed at startup. Persisted search outcomes are not cached here.
++    pub(crate) fn search_job_snapshot(&self, task_id: &str) -> Option<TaskSnapshot> {
++        self.live(task_id)
++            .filter(|task| task.kind == TaskKind::GlobalSearch)
++            .or_else(|| {
++                self.finished_tasks()
++                    .iter()
++                    .find(|task| task.id == task_id && task.kind == TaskKind::GlobalSearch)
++                    .cloned()
++            })
++    }
++
+     /// Drops the ended tasks of an unloaded image.
+     pub fn forget_image(&self, image_id: &str) {
+         self.finished_tasks()
+@@ -371,27 +384,15 @@
+     }
+ 
+     fn release(&self, record: &Arc<TaskRecord>) {
+-        let last = {
+-            // Decrement under the registry lock so `register` cannot join a
+-            // record its last guard is finishing.
+-            let mut records = self.records();
+-            let last = record.registrations.fetch_sub(1, Ordering::AcqRel) == 1;
+-            if last
+-                && records
+-                    .get(record.id())
+-                    .is_some_and(|current| Arc::ptr_eq(current, record))
+-            {
+-                records.remove(record.id());
+-            }
+-            last
+-        };
+-        if !last {
++        let mut records = self.records();
++        // Publish the retained outcome before removing the live record so a
++        // concurrent poll cannot observe a gap between the two.
++        if record.registrations.fetch_sub(1, Ordering::AcqRel) != 1 {
+             return;
+         }
+-        self.stopping()
+-            .retain(|stopping| !Arc::ptr_eq(stopping, record));
++        let retain = record.state().retain_without_domain_row;
+         let snapshot = record.final_snapshot();
+-        if record.kind.listing() == TaskListing::Session
++        if (record.kind.listing() == TaskListing::Session || retain)
+             && (record.image_id.is_some()
+                 || record.generation == self.inner.generation.load(Ordering::Acquire))
+         {
+@@ -402,6 +403,15 @@
+                 finished.pop_front();
+             }
+         }
++        if records
++            .get(record.id())
++            .is_some_and(|current| Arc::ptr_eq(current, record))
++        {
++            records.remove(record.id());
++        }
++        self.stopping()
++            .retain(|stopping| !Arc::ptr_eq(stopping, record));
++        drop(records);
+         self.send_lifecycle(TaskLifecyclePhase::Finished, snapshot);
+     }
+ 
+@@ -498,6 +508,14 @@
+         }
+     }
+ 
++    /// Retain the first outcome when startup never reached the domain store.
++    pub(crate) fn finish_without_domain_row(&self, outcome: TaskOutcome) {
++        if self.record.report_with_retention(outcome, true) {
++            self.manager
++                .emit_lifecycle(TaskLifecyclePhase::Updated, &self.record);
++        }
++    }
++
+     /// Reports the outcome of the work that returned `result`.
+     pub fn finish_with<T, E: TaskFailure>(&self, result: &Result<T, E>) {
+         self.finish(TaskOutcome::of(result));
+--- a/src-tauri/src/cli/search_jobs.rs
++++ b/src-tauri/src/cli/search_jobs.rs
+@@ -102,7 +102,9 @@
+                 });
+             }
+             Err(error) => {
+-                task.finish(if task.token().is_cancelled() {
++                // Scan outcomes already have a domain row and were reported by
++                // the workflow. Only a first report here needs session retention.
++                task.finish_without_domain_row(if task.token().is_cancelled() {
+                     TaskOutcome::Cancelled
+                 } else {
+                     TaskOutcome::Failed {
+--- a/src-tauri/src/commands/system/system.rs
++++ b/src-tauri/src/commands/system/system.rs
+@@ -23,6 +23,14 @@
+     state: State<'_, AppState>,
+     task_id: String,
+ ) -> Result<Option<TaskEntry>, AppError> {
++    if let Some(entry) = state
++        .tasks
++        .search_job_snapshot(&task_id)
++        .as_ref()
++        .and_then(task_center::native_entry)
++    {
++        return Ok(Some(entry));
++    }
+     Ok(task_center::list(&state, None)
+         .await?
+         .into_iter()

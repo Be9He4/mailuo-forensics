@@ -13,6 +13,8 @@ from upstream_patches import changed_files, verify_patches
 ROOT = Path(__file__).resolve().parents[1]
 ORIGINAL = ROOT / 'third-party/LovelyCarve'
 LOCKS = ('src-tauri/Cargo.lock', 'plugins/Cargo.lock')
+PROFILES = ('search-long-path', 'ntfs-time-source', 'usn-window', 'ntfs-timeline',
+            'ntfs-recovery-allocation', 'case-workflow')
 
 
 def sha(path):
@@ -39,11 +41,32 @@ def copy_sources(source, destination, skip=(), extras=(), resume=False):
         shutil.copy2(original, target, follow_symlinks=False)
 
 
+def apply_patch(source, patch, *options):
+    # The copy sits under .work. Do not let Git discover the enclosing repo
+    # and skip paths in patches with diff --git headers.
+    env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(source.parent))
+    subprocess.run(['git', 'apply', *options, str(patch)], cwd=source, env=env, check=True)
+
+
+def reverse_promoted_patches(source, local_patches):
+    """Restore the pre-promotion source only in a fresh historical candidate copy."""
+    originals = {f'third-party/patches/lovelycarve-{name}.patch':
+                 ROOT / f'third-party/candidate-patches/lc-{name}.patch' for name in PROFILES}
+    for entry in reversed(local_patches):
+        original = originals.get(entry['path'])
+        if entry['source'] != 'LovelyCarve' or original is None:
+            continue
+        if sha(original) != entry['sha256']:
+            raise SystemExit(f'Promoted patch differs from historical candidate: {original}')
+        apply_patch(source, original, '--reverse', '--check')
+        apply_patch(source, original, '--reverse')
+
+
 def main():
     if not __debug__:
         raise SystemExit('Candidate build requires Python assertions')
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--profile', choices=('usn-window', 'search-long-path', 'ntfs-time-source', 'ntfs-timeline', 'ntfs-recovery-allocation', 'case-workflow'), default='usn-window')
+    parser.add_argument('--profile', choices=PROFILES, default='usn-window')
     parser.add_argument('--resume', type=Path, help='reuse dependencies after an unsuccessful build')
     args = parser.parse_args()
     candidate = f'lc-{args.profile}'
@@ -85,11 +108,12 @@ def main():
         # Later patches can change the same lines; a standalone reverse check
         # of a prerequisite only makes sense for non-overlapping profiles.
         for item in ([patch] if args.profile in ('ntfs-timeline', 'ntfs-recovery-allocation', 'case-workflow') else patches):
-            subprocess.run(['git', 'apply', '--reverse', '--check', str(item)], cwd=source, check=True)
+            apply_patch(source, item, '--reverse', '--check')
     else:
+        reverse_promoted_patches(source, baseline['localPatches'])
         for item in patches:
-            subprocess.run(['git', 'apply', '--check', str(item)], cwd=source, check=True)
-            subprocess.run(['git', 'apply', str(item)], cwd=source, check=True)
+            apply_patch(source, item, '--check')
+            apply_patch(source, item)
     lock_hashes = {name: sha(ORIGINAL / name) for name in LOCKS}
     assert all(sha(source / name) == digest for name, digest in lock_hashes.items())
 

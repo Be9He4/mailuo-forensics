@@ -98,7 +98,7 @@ def search_paths(exe, work, length, source, mode):
         image = open_fixture(call, directory, source)
         ordinary = directory / 'evidence' / image / 'search.db'
         assert len(str(ordinary)) == length
-        db = Path('\\\\?\\' + str(ordinary))
+        db = Path('\\\\?\\' + str(ordinary)) if sys.platform == 'win32' else ordinary
         assert call('searches records list', evidenceKey=image) == [] and not db.exists()
         search = str(uuid.uuid4())
         if mode == 'fixed':
@@ -151,12 +151,40 @@ def cancellation(exe, work):
     return True
 
 
+def fixtures(work):
+    source = work / 'source'
+    source.mkdir()
+    known = source / 'known.txt'
+    expected = f'prefix {KEY}\n'.encode()
+    known.write_bytes(expected)
+    return source, known, expected
+
+
+def verify_local(cli):
+    work = Path(tempfile.mkdtemp(prefix='lc-search-path-local-', dir=ROOT / '.work')).resolve()
+    source, known, expected = fixtures(work)
+    mtime = known.stat().st_mtime_ns
+    cases = [search_paths(cli, work, 275, source, 'local')]
+    cases.append(search_paths(cli, work, 261, source, 'blocked'))
+    cancelled = cancellation(cli, work)
+    assert known.read_bytes() == expected and known.stat().st_mtime_ns == mtime
+    print(json.dumps(dict(passed=True, platform=sys.platform, local=True, cases=cases,
+                          cancellation=cancelled, traces=str(work)), ensure_ascii=False))
+
+
 def main():
-    if sys.platform != 'win32' or not __debug__:
-        raise SystemExit('Windows and Python assertions required')
+    if not __debug__:
+        raise SystemExit('Python assertions required')
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('build_receipt', type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('build_receipt', nargs='?', type=Path)
+    mode.add_argument('--local-cli', type=Path, help='run owned fixtures against an existing CLI without issuing a Windows receipt')
     args = parser.parse_args()
+    if args.local_cli is not None:
+        verify_local(args.local_cli.resolve(strict=True))
+        return
+    if sys.platform != 'win32':
+        raise SystemExit('Windows required for the fixed-versus-candidate comparison')
     build = read(args.build_receipt)
     assert build['id'] == 'lc-search-long-path' and build['candidateOnly'] and build['candidateBuilt']
     assert build['patchSha256'] == digest(ROOT / 'third-party/candidate-patches/lc-search-long-path.patch')
@@ -170,11 +198,7 @@ def main():
     ):
         assert digest(executable) == cli_hash and digest(executable.with_name('dokan2.dll')) == dll_hash
     work = Path(tempfile.mkdtemp(prefix='lc-search-path-verification-', dir=ROOT / '.work')).resolve()
-    source = work / 'source'
-    source.mkdir()
-    known = source / 'known.txt'
-    expected = f'prefix {KEY}\n'.encode()
-    known.write_bytes(expected)
+    source, known, expected = fixtures(work)
     mtime = known.stat().st_mtime_ns
     results = [search_paths(FIXED, work, 261, source, 'fixed')]
     results += [search_paths(candidate, work, length, source, 'candidate') for length in (251, 252, 261, 275)]
