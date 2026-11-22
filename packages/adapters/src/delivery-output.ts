@@ -1,4 +1,5 @@
-import { mkdir, writeFile, readFile, rename, unlink } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { mkdir, writeFile, rename, unlink } from 'node:fs/promises';
 import { join, dirname, isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { DeliverySnapshot, EvidenceRecord } from '@contracts';
@@ -7,43 +8,97 @@ import { checkedOutputPath } from './output-path';
 import { invariant } from '@domain/errors';
 
 const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+const htmlEscapes: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
 const escape = (s: string) =>
-  s.replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
-  );
+  /[&<>"']/.test(s) ? s.replace(/[&<>"']/g, (c) => htmlEscapes[c]!) : s;
+const deliverySectionLabels: Record<string, string> = {
+  case: '案件信息',
+  evidence: '检材与元数据指纹',
+  physicalHashes: '物理源文件哈希',
+  logicalHashes: '原始逻辑磁盘哈希',
+  fileOperations: '单文件操作与哈希',
+  batches: '批次汇总',
+  directoryExports: '目录导出',
+  searches: '搜索任务摘要',
+  reports: '采集报告元数据',
+  collections: '采集运行',
+  bundles: '附件包',
+  attachments: '附件核验记录',
+  gaps: '案件异常与未完成项',
+};
+
+async function hashFileStream(path: string): Promise<{ bytes: number; sha256: string }> {
+  const hash = createHash('sha256');
+  let bytes = 0;
+  for await (const chunk of createReadStream(path)) {
+    bytes += chunk.length;
+    hash.update(chunk);
+  }
+  return { bytes, sha256: hash.digest('hex') };
+}
+
 export function deliveryHtml(s: DeliverySnapshot) {
-  const labels: Record<string, string> = {
-    case: '案件信息',
-    evidence: '检材与元数据指纹',
-    physicalHashes: '物理源文件哈希',
-    logicalHashes: '原始逻辑磁盘哈希',
-    fileOperations: '单文件操作与哈希',
-    batches: '批次汇总',
-    directoryExports: '目录导出',
-    searches: '搜索任务摘要',
-    reports: '采集报告元数据',
-    collections: '采集运行',
-    bundles: '附件包',
-    attachments: '附件核验记录',
-    gaps: '案件异常与未完成项',
-  };
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>案件交付摘要</title><style>body{font:14px system-ui,sans-serif;max-width:1100px;margin:32px auto;padding:16px;color:#172c35}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f7;padding:12px}article{break-inside:avoid;border-bottom:1px solid #ccc}h2{margin-top:32px}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:7px 12px;border-bottom:1px solid #ddd}header{border-top:5px solid #087f82}header p{overflow-wrap:anywhere}@media print{body{margin:0;max-width:none}pre{background:white}thead{display:table-header-group}}</style><header><h1>案件交付摘要</h1><h2>${escape(String(s.sections.case[0]?.data.name ?? ''))}</h2><p>案件 ID ${escape(s.caseId)}</p><p>快照 ${escape(s.snapshotId)} · ${escape(s.generatedAt)}</p><p>生成工具 ${escape(String(s.tool.application ?? '脉络智证'))} ${escape(String(s.tool.version ?? ''))} · 数据库 v${escape(String(s.tool.databaseVersion ?? 'unknown'))}</p></header><table><thead><tr><th>分类</th><th>记录数量</th></tr></thead><tbody>${Object.entries(
-    s.counts,
-  )
-    .map(([k, n]) => `<tr><td>${escape(labels[k] ?? k)}</td><td>${escape(String(n))}</td></tr>`)
-    .join(
-      '',
-    )}</tbody></table><p>记录状态 ${escape(JSON.stringify(s.states))}</p><h2>范围说明</h2>${s.notes.map((n) => `<p>${escape(n)}</p>`).join('')}${Object.entries(
-    s.sections,
-  )
-    .map(
-      ([section, entries]) =>
-        `<section><h2>${escape(labels[section] ?? section)} (${entries.length})</h2>${entries.map((e) => `<article><pre>${escape(JSON.stringify(e, null, 2))}</pre></article>`).join('')}</section>`,
-    )
-    .join(
-      '',
-    )}<h2>项目能力待办（与案件缺口分列）</h2><pre>${escape(JSON.stringify(s.capabilityGaps, null, 2))}</pre><h2>生成工具、固定提交与补丁身份</h2><pre>${escape(JSON.stringify(s.tool, null, 2))}</pre></html>`;
+  const parts: string[] = [
+    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>案件交付摘要</title><style>body{font:14px system-ui,sans-serif;max-width:1100px;margin:32px auto;padding:16px;color:#172c35}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f7;padding:12px}article{break-inside:avoid;border-bottom:1px solid #ccc}h2{margin-top:32px}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:7px 12px;border-bottom:1px solid #ddd}header{border-top:5px solid #087f82}header p{overflow-wrap:anywhere}@media print{body{margin:0;max-width:none}pre{background:white}thead{display:table-header-group}}</style><header><h1>案件交付摘要</h1><h2>`,
+    escape(String(s.sections.case[0]?.data.name ?? '')),
+    `</h2><p>案件 ID `,
+    escape(s.caseId),
+    `</p><p>快照 `,
+    escape(s.snapshotId),
+    ` · `,
+    escape(s.generatedAt),
+    `</p><p>生成工具 `,
+    escape(String(s.tool.application ?? '脉络智证')),
+    ` `,
+    escape(String(s.tool.version ?? '')),
+    ` · 数据库 v`,
+    escape(String(s.tool.databaseVersion ?? 'unknown')),
+    `</p></header><table><thead><tr><th>分类</th><th>记录数量</th></tr></thead><tbody>`,
+  ];
+  for (const [k, n] of Object.entries(s.counts)) {
+    parts.push(
+      '<tr><td>',
+      escape(deliverySectionLabels[k] ?? k),
+      '</td><td>',
+      escape(String(n)),
+      '</td></tr>',
+    );
+  }
+  parts.push(
+    '</tbody></table><p>记录状态 ',
+    escape(JSON.stringify(s.states)),
+    '</p><h2>范围说明</h2>',
+  );
+  for (const n of s.notes) {
+    parts.push('<p>', escape(n), '</p>');
+  }
+  for (const [section, entries] of Object.entries(s.sections)) {
+    parts.push(
+      '<section><h2>',
+      escape(deliverySectionLabels[section] ?? section),
+      ' (',
+      String(entries.length),
+      ')</h2>',
+    );
+    for (const e of entries) {
+      parts.push('<article><pre>', escape(JSON.stringify(e, null, 2)), '</pre></article>');
+    }
+    parts.push('</section>');
+  }
+  parts.push(
+    '<h2>项目能力待办（与案件缺口分列）</h2><pre>',
+    escape(JSON.stringify(s.capabilityGaps, null, 2)),
+    '</pre><h2>生成工具、固定提交与补丁身份</h2><pre>',
+    escape(JSON.stringify(s.tool, null, 2)),
+    '</pre></html>',
+  );
+  return parts.join('');
 }
 export class DeliveryOutputAdapter implements DeliveryOutputPort {
   constructor(private readonly evidence: () => EvidenceRecord[]) {}
@@ -85,27 +140,28 @@ export class DeliveryOutputAdapter implements DeliveryOutputPort {
     const manifestPath = join(root, 'manifest.json');
     try {
       const files: { name: string; bytes: string; sha256: string }[] = [];
-      for (const [name, content] of [
-        ['summary.json', JSON.stringify(snapshot, null, 2)],
-        ['summary.html', deliveryHtml(snapshot)],
-      ]) {
+      for (const name of ['summary.json', 'summary.html'] as const) {
         signal.throwIfAborted();
+        const content =
+          name === 'summary.json' ? JSON.stringify(snapshot, null, 2) : deliveryHtml(snapshot);
+        const expectedBytes = Buffer.byteLength(content);
+        const expectedSha = sha(content);
         const path = await checkedOutputPath(join(root, name), sources);
         await writeFile(path, content, { encoding: 'utf8', flag: 'wx' });
-        const bytes = await readFile(path);
+        const verified = await hashFileStream(path);
         invariant(
-          sha(bytes) === sha(content) && bytes.length === Buffer.byteLength(content),
+          verified.sha256 === expectedSha && verified.bytes === expectedBytes,
           'DELIVERY_VERIFY',
           '交付文件回读核验失败',
         );
-        files.push({ name, bytes: String(bytes.length), sha256: sha(bytes) });
+        files.push({ name, bytes: String(verified.bytes), sha256: verified.sha256 });
         progress(String(files.length), '3');
       }
       signal.throwIfAborted();
       for (const file of files) {
-        const bytes = await readFile(join(root, file.name));
+        const verified = await hashFileStream(join(root, file.name));
         invariant(
-          String(bytes.length) === file.bytes && sha(bytes) === file.sha256,
+          String(verified.bytes) === file.bytes && verified.sha256 === file.sha256,
           'DELIVERY_VERIFY',
           '提交清单前交付文件已变化',
         );
@@ -126,17 +182,18 @@ export class DeliveryOutputAdapter implements DeliveryOutputPort {
         null,
         2,
       );
+      const expectedManifestSha = sha(manifest);
       const pending = await checkedOutputPath(join(root, 'manifest.pending'), sources);
       await writeFile(pending, manifest, { encoding: 'utf8', flag: 'wx' });
       invariant(
-        sha(await readFile(pending)) === sha(manifest),
+        (await hashFileStream(pending)).sha256 === expectedManifestSha,
         'DELIVERY_VERIFY',
         '交付清单回读核验失败',
       );
       signal.throwIfAborted();
       await rename(pending, manifestPath);
       invariant(
-        sha(await readFile(manifestPath)) === sha(manifest),
+        (await hashFileStream(manifestPath)).sha256 === expectedManifestSha,
         'DELIVERY_VERIFY',
         '最终清单回读核验失败',
       );
@@ -147,7 +204,7 @@ export class DeliveryOutputAdapter implements DeliveryOutputPort {
         state: 'complete',
         snapshotId: snapshot.snapshotId,
         directory: root,
-        manifest: { bytes: String(Buffer.byteLength(manifest)), sha256: sha(manifest) },
+        manifest: { bytes: String(Buffer.byteLength(manifest)), sha256: expectedManifestSha },
       });
     } catch (e) {
       await unlink(manifestPath).catch(() => {});

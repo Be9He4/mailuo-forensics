@@ -119,7 +119,7 @@ export const requestSchema = z.discriminatedUnion('operation', [
     snapshotId: idSchema,
     destination: z.string().min(1).max(4096),
   }),
-  z.object({ operation: z.literal('workspace.get') }),
+  z.object({ operation: z.literal('workspace.get'), includeStatic: z.boolean().optional() }),
   z.object({
     operation: z.literal('evidence.hash'),
     evidenceId: idSchema,
@@ -261,6 +261,7 @@ export const requestSchema = z.discriminatedUnion('operation', [
     page: z.number().int().min(0).default(0),
     pageSize: z.number().int().min(1).max(100).default(20),
   }),
+  z.object({ operation: z.literal('tasks.get'), taskId: idSchema }),
   z.object({ operation: z.literal('tasks.cancel'), taskId: idSchema }),
   z.object({
     operation: z.literal('searches.start'),

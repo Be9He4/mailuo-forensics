@@ -51,6 +51,46 @@ import { BitlockerService } from '@modules/evidence/src/bitlocker';
 import { IosUnlockService } from '@modules/evidence/src/ios-unlock';
 import { SearchService } from '@modules/search/src/service';
 
+const savedReads = new Set([
+  'bookmarks.list',
+  'workspace.get',
+  'cases.create',
+  'cases.runtime',
+  'cases.open',
+  'cases.close',
+  'cases.archive',
+  'cases.restore',
+  'engines.probe',
+  'tasks.get',
+  'tasks.cancel',
+  'delivery.page',
+  'files.richRelease',
+  'evidence.operations',
+  'files.operations',
+  'searches.history',
+  'acquisition.collection',
+  'acquisition.collections',
+  'acquisition.collectionLogs',
+  'acquisition.bundles',
+  'acquisition.bundle',
+  'acquisition.attachments',
+  'acquisition.summary',
+  'acquisition.page',
+  'acquisition.row',
+  'acquisition.raw',
+  'acquisition.get',
+]);
+const exclusiveCaseOperations = new Set(['cases.nativeOpen', 'cases.nativeLock']);
+const batchBlockedOperations = new Set([
+  'files.hash',
+  'files.export',
+  'searches.start',
+  'ios.unlock',
+  'ios.view',
+  'bitlocker.unlock',
+  'bitlocker.select',
+]);
+
 export async function createApplication(options: {
   dataRoot: string;
   repoRoot: string;
@@ -287,34 +327,6 @@ export async function createApplication(options: {
             .join('; '),
         );
       const request = parsed.data;
-      const savedReads = new Set([
-        'bookmarks.list',
-        'workspace.get',
-        'cases.create',
-        'cases.runtime',
-        'cases.open',
-        'cases.close',
-        'cases.archive',
-        'cases.restore',
-        'engines.probe',
-        'tasks.cancel',
-        'delivery.page',
-        'files.richRelease',
-        'evidence.operations',
-        'files.operations',
-        'searches.history',
-        'acquisition.collection',
-        'acquisition.collections',
-        'acquisition.collectionLogs',
-        'acquisition.bundles',
-        'acquisition.bundle',
-        'acquisition.attachments',
-        'acquisition.summary',
-        'acquisition.page',
-        'acquisition.row',
-        'acquisition.raw',
-        'acquisition.get',
-      ]);
       if (!savedReads.has(request.operation)) {
         const owner =
           'caseId' in request
@@ -349,24 +361,14 @@ export async function createApplication(options: {
           leave = lifecycle.enter(
             owner,
             detach ? undefined : evidenceId,
-            detach ||
-              bookmarkSource ||
-              ['cases.nativeOpen', 'cases.nativeLock'].includes(request.operation),
+            detach || bookmarkSource || exclusiveCaseOperations.has(request.operation),
           );
         }
       }
       if (
         'evidenceId' in request &&
         request.evidenceId &&
-        [
-          'files.hash',
-          'files.export',
-          'searches.start',
-          'ios.unlock',
-          'ios.view',
-          'bitlocker.unlock',
-          'bitlocker.select',
-        ].includes(request.operation)
+        batchBlockedOperations.has(request.operation)
       )
         tasks.assertNoBatch(request.evidenceId);
       let data: unknown;
@@ -617,7 +619,8 @@ export async function createApplication(options: {
         case 'searches.locate':
           data = await searches.locate(request.searchId, request.hit);
           break;
-        case 'workspace.get':
+        case 'workspace.get': {
+          const includeStatic = request.includeStatic !== false;
           data = {
             protocolVersion,
             caseStates: lifecycle.summaries(),
@@ -625,12 +628,13 @@ export async function createApplication(options: {
             evidence: repository.listEvidence(),
             acquisitions: repository.listAcquisitions(),
             tasks: tasks.list(),
-            capabilities,
+            capabilities: includeStatic ? capabilities : [],
             engines,
             environment: { platform: process.platform, node: process.versions.node, dataRoot },
-            baseline,
+            baseline: includeStatic ? baseline : {},
           } satisfies Workspace;
           break;
+        }
         case 'cases.create':
           data = cases.create(request.name);
           break;
@@ -806,6 +810,9 @@ export async function createApplication(options: {
             request.page,
             request.pageSize,
           );
+          break;
+        case 'tasks.get':
+          data = tasks.get(request.taskId);
           break;
         case 'tasks.cancel':
           data = tasks.cancel(request.taskId);

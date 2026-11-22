@@ -22,14 +22,35 @@ function terminalOutcome(state: string, success: string): TaskRecord['state'] {
 
 export class TaskService {
   private readonly records = new Map<string, TaskRecord>();
+  private readonly settledOrder = new Set<string>();
   private readonly controllers = new Map<string, AbortController>();
   private readonly running = new Set<Promise<void>>();
   constructor(
     private readonly id: () => string,
     private readonly now: () => string,
     recovered: TaskRecord[] = [],
+    private readonly maxSettled = 200,
   ) {
     for (const task of recovered) this.records.set(task.id, task);
+    this.pruneSettled();
+  }
+  private isActive(state: TaskRecord['state']): boolean {
+    return state === 'running' || state === 'cancelling';
+  }
+  /** Keep all running/cancelling tasks while capping settled history in completion order. */
+  private pruneSettled(): void {
+    for (const [id, task] of this.records) {
+      if (!this.isActive(task.state)) this.settledOrder.add(id);
+    }
+    for (const id of this.settledOrder) {
+      if (this.settledOrder.size <= this.maxSettled) break;
+      this.settledOrder.delete(id);
+      this.records.delete(id);
+    }
+  }
+  get(id: string): TaskRecord | null {
+    const task = this.records.get(id);
+    return task ? { ...task } : null;
   }
   private readonly completions = new Map<string, Promise<void>>();
   completion(id: string): Promise<void> {
@@ -44,12 +65,10 @@ export class TaskService {
     );
   }
   async cancelCase(caseId: string, except?: string) {
-    const ids = this.list()
-      .filter(
-        (t) =>
-          t.caseId === caseId && t.id !== except && ['running', 'cancelling'].includes(t.state),
-      )
-      .map((t) => t.id);
+    const ids: string[] = [];
+    for (const t of this.records.values()) {
+      if (t.caseId === caseId && t.id !== except && this.isActive(t.state)) ids.push(t.id);
+    }
     for (const id of ids) this.cancel(id);
     await Promise.all(ids.map((id) => this.completions.get(id)));
   }
@@ -85,6 +104,7 @@ export class TaskService {
       } finally {
         task.finishedAt = this.now();
         this.controllers.delete(task.id);
+        this.pruneSettled();
       }
     })();
     this.track(task.id, promise);
@@ -135,6 +155,7 @@ export class TaskService {
       } finally {
         task.finishedAt = this.now();
         this.controllers.delete(id);
+        this.pruneSettled();
       }
     })();
     this.track(task.id, promise);
@@ -142,20 +163,17 @@ export class TaskService {
     return { ...task };
   }
   assertEvidenceIdle(evidenceId: string) {
-    if (
-      this.list().some(
-        (t) => t.evidenceId === evidenceId && ['running', 'cancelling'].includes(t.state),
-      )
-    )
-      throw new AppError('FILE_TASK_BUSY', '此检材已有长任务，请完成或取消后再操作');
+    for (const t of this.records.values()) {
+      if (t.evidenceId === evidenceId && this.isActive(t.state))
+        throw new AppError('FILE_TASK_BUSY', '此检材已有长任务，请完成或取消后再操作');
+    }
   }
   stopBatch(evidenceId: string): Promise<void> | undefined {
-    const active = this.list().filter(
-      (t) =>
-        (t.batch || t.evidenceHash) &&
-        t.evidenceId === evidenceId &&
-        ['running', 'cancelling'].includes(t.state),
-    );
+    const active: TaskRecord[] = [];
+    for (const t of this.records.values()) {
+      if ((t.batch || t.evidenceHash) && t.evidenceId === evidenceId && this.isActive(t.state))
+        active.push(t);
+    }
     if (!active.length) return;
     for (const task of active) this.cancel(task.id);
     return Promise.all(active.map((t) => this.batchDone.get(t.id))).then(() => undefined);
@@ -213,6 +231,7 @@ export class TaskService {
       } finally {
         task.finishedAt = this.now();
         this.controllers.delete(task.id);
+        this.pruneSettled();
       }
     })();
     this.batchDone.set(task.id, promise);
@@ -224,15 +243,10 @@ export class TaskService {
     return { ...task };
   }
   assertNoBatch(evidenceId: string) {
-    if (
-      this.list().some(
-        (t) =>
-          (t.batch || t.evidenceHash) &&
-          t.evidenceId === evidenceId &&
-          ['running', 'cancelling'].includes(t.state),
-      )
-    )
-      throw new AppError('FILE_TASK_BUSY', '此检材正在执行批量或整检材任务');
+    for (const t of this.records.values()) {
+      if ((t.batch || t.evidenceHash) && t.evidenceId === evidenceId && this.isActive(t.state))
+        throw new AppError('FILE_TASK_BUSY', '此检材正在执行批量或整检材任务');
+    }
   }
   list(): TaskRecord[] {
     return [...this.records.values()].map((record) => ({ ...record })).reverse();
@@ -275,6 +289,7 @@ export class TaskService {
       } finally {
         task.finishedAt = this.now();
         this.controllers.delete(task.id);
+        this.pruneSettled();
       }
     })();
     this.track(task.id, promise);
@@ -340,6 +355,7 @@ export class TaskService {
       } finally {
         task.finishedAt = this.now();
         this.controllers.delete(task.id);
+        this.pruneSettled();
       }
     })();
     this.track(task.id, promise);
@@ -392,6 +408,7 @@ export class TaskService {
       } finally {
         task.finishedAt = this.now();
         this.controllers.delete(task.id);
+        this.pruneSettled();
       }
     })();
     this.batchDone.set(task.id, promise);
@@ -441,6 +458,7 @@ export class TaskService {
       } finally {
         task.finishedAt = this.now();
         this.controllers.delete(task.id);
+        this.pruneSettled();
       }
     })();
     this.track(task.id, promise);
@@ -486,6 +504,7 @@ export class TaskService {
       } finally {
         task.finishedAt = this.now();
         this.controllers.delete(task.id);
+        this.pruneSettled();
       }
     })();
     this.track(task.id, promise);

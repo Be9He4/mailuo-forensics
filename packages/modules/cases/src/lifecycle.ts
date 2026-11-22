@@ -1,4 +1,10 @@
-import type { CaseRecord, CaseRuntime, EvidenceRecord, NativeCaseRuntime } from '@contracts';
+import type {
+  CaseRecord,
+  CaseRuntime,
+  EvidenceRecord,
+  NativeCaseRuntime,
+  TaskRecord,
+} from '@contracts';
 import type { NativeEvidencePort } from '@domain/ports';
 import { AppError, errorMessage } from '@domain/errors';
 import type { TaskService } from '@modules/tasks/src/service';
@@ -9,6 +15,7 @@ export class CaseLifecycleService {
     );
   }
   private states = new Map<string, Omit<CaseRuntime, 'native'>>();
+  private closedTasks = new Map<string, TaskRecord>();
   private admitted = new Map<
     string,
     Set<{ done: Promise<void>; finish: () => void; evidenceId?: string; exclusive: boolean }>
@@ -68,6 +75,7 @@ export class CaseLifecycleService {
       s.generation++;
       s.resources = [];
       s.taskId = undefined;
+      this.closedTasks.delete(id);
     }
     return { ...s };
   }
@@ -119,14 +127,19 @@ export class CaseLifecycleService {
   }
   close(id: string) {
     const s = this.state(id);
-    if ((s.state === 'closing' || s.state === 'closed') && s.taskId)
-      return this.tasks.list().find((t) => t.id === s.taskId)!;
+    if ((s.state === 'closing' || s.state === 'closed') && s.taskId) {
+      const active = this.tasks.get(s.taskId);
+      if (active) return active;
+      const archived = this.closedTasks.get(id);
+      if (archived) return { ...archived };
+    }
     s.state = 'closing';
     s.generation++;
     s.resources = [];
     this.invalidate(id);
     const admitted = [...(this.admitted.get(id) ?? [])].map((r) => r.done);
-    const task = this.tasks.start(
+    let task!: TaskRecord;
+    task = this.tasks.start(
       '关闭案件资源',
       async () => {
         await Promise.resolve();
@@ -154,7 +167,22 @@ export class CaseLifecycleService {
             this.native.closeCase ? this.native.closeCase(e) : this.native.release(e.id),
           );
         s.state = s.resources.every((r) => r.released) ? 'closed' : 'close-failed';
-        return JSON.stringify({ caseId: id, state: s.state, resources: s.resources });
+        const result = JSON.stringify({ caseId: id, state: s.state, resources: s.resources });
+        const outcome: TaskRecord['state'] =
+          s.state === 'closed'
+            ? 'succeeded'
+            : s.resources.some((v) => v.released)
+              ? 'partial'
+              : 'failed';
+        if (task && s.taskId === task.id) {
+          this.closedTasks.set(id, {
+            ...task,
+            state: outcome,
+            result,
+            finishedAt: new Date().toISOString(),
+          });
+        }
+        return result;
       },
       id,
       true,
@@ -172,6 +200,11 @@ export class CaseLifecycleService {
       },
     );
     s.taskId = task.id;
+    this.closedTasks.set(id, task);
+    void this.tasks.completion(task.id).finally(() => {
+      const settled = this.tasks.get(task.id);
+      if (settled && s.taskId === task.id) this.closedTasks.set(id, settled);
+    });
     return task;
   }
 }

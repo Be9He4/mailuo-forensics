@@ -153,15 +153,118 @@ const sections: Record<string, DeliverySection> = {
   acquisition_bundles: 'bundles',
   acquisition_attachments: 'attachments',
 };
+const omittedKeys = new Set(['raw', 'baseline', 'contextText', 'content', 'hits']);
+const searchSummaryKeys = [
+  'searchId',
+  'imageId',
+  'keywords',
+  'regexes',
+  'codepages',
+  'matchCase',
+  'searchDeleted',
+  'searchEmptySpace',
+  'calcHash',
+  'scopeJson',
+  'status',
+  'error',
+  'startedMs',
+  'finishedMs',
+  'filesTotal',
+  'filesScanned',
+  'matchedFileCount',
+  'totalMatches',
+  'recordCount',
+  'readErrors',
+  'truncated',
+  'queryOnly',
+  'count',
+] as const;
+const searchIndexKeys = [
+  'imageId',
+  'volumeKey',
+  'indexed',
+  'stale',
+  'truncated',
+  'builtAt',
+  'entryCount',
+  'sourceVolumeSize',
+] as const;
+const allowedStates = new Set([
+  'recorded',
+  'unknown',
+  'running',
+  'importing',
+  'succeeded',
+  'complete',
+  'partial',
+  'failed',
+  'cancelled',
+  'interrupted',
+  'verified',
+  'control',
+  'mismatch',
+  'missing',
+  'unlisted',
+  'unsafe',
+  'not-started',
+]);
+const deliveryCapabilityGaps = [
+  '原生 GUI 完整流程未验收',
+  '其他 Windows 环境未验收',
+  'EVTX 仅已实测环境与通道有效；其余通道、权限及环境待验收',
+  '驱动与安装分发未验收',
+  'Windows 创建的真实 4Kn 未验收',
+  '其余容器／文件系统／加密格式矩阵未完整验收',
+  '完整基线能力、处置、结构化文件预览和统一时间线仍待逐项接入与验收',
+  '固定采集器的 EvtNext／渲染／解析失败可能返回空或部分结果，查询达到上限也无截断标记；旧报告无法追溯是否发生。',
+  '固定采集器按文本过滤部分通道查询错误；JSON 查询与整通道 EVTX 导出独立，错误数量不证明采集完整性。',
+  '固定采集器的 BITS URL 白名单采用子串匹配，可能过滤无关域名；PowerShell 仅保留首段、按前 200 字符去重并截断至 600 字符。',
+];
+const deliveryNotes = [
+  '仅引用快照时刻已保存的记录；不重新验证源、不更新旧基线、不复制检材或报告附件。',
+  '元数据指纹不代表内容哈希通过；三类哈希范围分列。',
+  '无记录仅代表未记录，不表示没有问题；未知字段及完整原文保留在原记录。',
+  '报告错误／日志缺口统计仅计已保存内容；项目能力限制单独列示，不据此新增案件错误或推断实际漏读。',
+  'stored-utf8 为数据库 record 文本 UTF-8 的 SHA-256；sql-row-json-v1 为显式 SELECT 列顺序的 JSON.stringify 行（sourceFingerprint 保留数据库文本）UTF-8 SHA-256。附件 ID 为 bundleId:index。',
+  'manifest.json 清单列出 summary.json / summary.html；清单自身大小与 SHA-256 在任务完成结果中返回，避免自引用。',
+];
+
+function pickKeys(source: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    if (key in source) result[key] = source[key];
+  }
+  return result;
+}
+
+function pickClean(
+  source: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    if (key in source && !omittedKeys.has(key)) result[key] = clean(source[key]);
+  }
+  return result;
+}
+
 // Omit unbounded native raw payloads and search hit content; original records remain referenced.
 function clean(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(clean);
-  if (value && typeof value === 'object')
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([k]) => !['raw', 'baseline', 'contextText', 'content', 'hits'].includes(k))
-        .map(([k, v]) => [k, clean(v)]),
-    );
+  if (Array.isArray(value)) {
+    const out = new Array<unknown>(value.length);
+    for (let i = 0; i < value.length; i++) out[i] = clean(value[i]);
+    return out;
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key in record) {
+      if (Object.hasOwn(record, key) && !omittedKeys.has(key)) out[key] = clean(record[key]);
+    }
+    return out;
+  }
   return value;
 }
 const terminal = new Set(['succeeded', 'complete', 'verified', 'control']);
@@ -194,26 +297,8 @@ export class DeliveryService {
       ) as DeliverySnapshot['sections'],
       counts: Object.fromEntries(deliverySections.map((s) => [s, 0])) as DeliveryInfo['counts'],
       states: {},
-      capabilityGaps: [
-        '原生 GUI 完整流程未验收',
-        '其他 Windows 环境未验收',
-        'EVTX 仅已实测环境与通道有效；其余通道、权限及环境待验收',
-        '驱动与安装分发未验收',
-        'Windows 创建的真实 4Kn 未验收',
-        '其余容器／文件系统／加密格式矩阵未完整验收',
-        '完整基线能力、处置、结构化文件预览和统一时间线仍待逐项接入与验收',
-        '固定采集器的 EvtNext／渲染／解析失败可能返回空或部分结果，查询达到上限也无截断标记；旧报告无法追溯是否发生。',
-        '固定采集器按文本过滤部分通道查询错误；JSON 查询与整通道 EVTX 导出独立，错误数量不证明采集完整性。',
-        '固定采集器的 BITS URL 白名单采用子串匹配，可能过滤无关域名；PowerShell 仅保留首段、按前 200 字符去重并截断至 600 字符。',
-      ],
-      notes: [
-        '仅引用快照时刻已保存的记录；不重新验证源、不更新旧基线、不复制检材或报告附件。',
-        '元数据指纹不代表内容哈希通过；三类哈希范围分列。',
-        '无记录仅代表未记录，不表示没有问题；未知字段及完整原文保留在原记录。',
-        '报告错误／日志缺口统计仅计已保存内容；项目能力限制单独列示，不据此新增案件错误或推断实际漏读。',
-        'stored-utf8 为数据库 record 文本 UTF-8 的 SHA-256；sql-row-json-v1 为显式 SELECT 列顺序的 JSON.stringify 行（sourceFingerprint 保留数据库文本）UTF-8 SHA-256。附件 ID 为 bundleId:index。',
-        'manifest.json 清单列出 summary.json / summary.html；清单自身大小与 SHA-256 在任务完成结果中返回，避免自引用。',
-      ],
+      capabilityGaps: [...deliveryCapabilityGaps],
+      notes: [...deliveryNotes],
     };
     const gap = (entry: DeliveryEntry, message: string) =>
       snapshot.sections.gaps.push({
@@ -224,84 +309,21 @@ export class DeliveryService {
     for (const row of rows.records) {
       const original = parseLosslessJson(row.text) as Record<string, any>;
       if (original.caseId !== undefined && original.caseId !== caseId) continue;
-      const data = clean(
-        Object.fromEntries(
-          (fields[row.table] ?? []).filter((k) => k in original).map((k) => [k, original[k]]),
-        ),
-      ) as Record<string, any>;
+      const data = pickClean(original, fields[row.table] ?? []) as Record<string, any>;
       if (row.table === 'evidence' && typeof data.sourceFingerprint === 'string')
         data.sourceFingerprint = parseLosslessJson(data.sourceFingerprint);
       if (row.table === 'search_runs' && data.summary && typeof data.summary === 'object') {
-        const keys = [
-          'searchId',
-          'imageId',
-          'keywords',
-          'regexes',
-          'codepages',
-          'matchCase',
-          'searchDeleted',
-          'searchEmptySpace',
-          'calcHash',
-          'scopeJson',
-          'status',
-          'error',
-          'startedMs',
-          'finishedMs',
-          'filesTotal',
-          'filesScanned',
-          'matchedFileCount',
-          'totalMatches',
-          'recordCount',
-          'readErrors',
-          'truncated',
-          'queryOnly',
-          'count',
-        ];
-        const summary = data.summary;
-        data.summary = Object.fromEntries(
-          keys.filter((k) => k in summary).map((k) => [k, summary[k]]),
-        );
+        const summary = data.summary as Record<string, unknown>;
+        const cleanedSummary = pickKeys(summary, searchSummaryKeys);
         if (Array.isArray(summary.indexes))
-          data.summary.indexes = summary.indexes.map((v: Record<string, unknown>) =>
-            Object.fromEntries(
-              [
-                'imageId',
-                'volumeKey',
-                'indexed',
-                'stale',
-                'truncated',
-                'builtAt',
-                'entryCount',
-                'sourceVolumeSize',
-              ]
-                .filter((k) => k in v)
-                .map((k) => [k, v[k]]),
-            ),
+          cleanedSummary.indexes = summary.indexes.map((v: Record<string, unknown>) =>
+            pickKeys(v, searchIndexKeys),
           );
+        data.summary = cleanedSummary;
       }
       let state = String(original.state ?? original.result?.state ?? original.status ?? 'unknown');
       if (['cases', 'evidence'].includes(row.table)) state = 'recorded';
-      if (
-        ![
-          'recorded',
-          'unknown',
-          'running',
-          'importing',
-          'succeeded',
-          'complete',
-          'partial',
-          'failed',
-          'cancelled',
-          'interrupted',
-          'verified',
-          'control',
-          'mismatch',
-          'missing',
-          'unlisted',
-          'unsafe',
-          'not-started',
-        ].includes(state)
-      ) {
+      if (!allowedStates.has(state)) {
         data.originalState = state;
         state = 'unknown';
       }
@@ -350,9 +372,10 @@ export class DeliveryService {
         >;
         data.errors = Array.isArray(report.errors) ? report.errors : null;
         data.logGapsSummary = Array.isArray(report.log_gaps) ? report.log_gaps : null;
-        data.statistics = Object.fromEntries(
-          reportSections.map((k) => [k, Array.isArray(report[k]) ? report[k].length : null]),
-        );
+        const statistics: Record<string, number | null> = {};
+        for (const k of reportSections)
+          statistics[k] = Array.isArray(report[k]) ? report[k].length : null;
+        data.statistics = statistics;
         data.lookbackDays = report.lookback_days ?? null;
         entry.state =
           Array.isArray(data.errors) && Array.isArray(data.logGapsSummary)
@@ -401,7 +424,14 @@ export class DeliveryService {
     const batches = new Map<string, DeliveryEntry[]>();
     for (const entry of snapshot.sections.fileOperations) {
       const batch = entry.data.batch as { id?: string } | undefined;
-      if (batch?.id) batches.set(batch.id, [...(batches.get(batch.id) ?? []), entry]);
+      if (batch?.id) {
+        let group = batches.get(batch.id);
+        if (!group) {
+          group = [];
+          batches.set(batch.id, group);
+        }
+        group.push(entry);
+      }
     }
     for (const [batchId, entries] of batches) {
       let expected = 0n;

@@ -17,6 +17,8 @@ export const useWorkspace = defineStore('workspace', () => {
   const loading = ref(false);
   const bookmarkLocation = ref<BookmarkLocation>();
   const quickSearch = ref<{ query: string; nonce: number }>();
+  let cachedCapabilities: Workspace['capabilities'] | null = null;
+  let cachedBaseline: Workspace['baseline'] | null = null;
 
   const activeCase = computed(() =>
     workspace.value?.cases.find((item) => item.id === activeCaseId.value),
@@ -38,7 +40,19 @@ export const useWorkspace = defineStore('workspace', () => {
   );
 
   async function refresh() {
-    const result = await invoke<Workspace>({ operation: 'workspace.get' });
+    const includeStatic = cachedCapabilities === null || cachedBaseline === null;
+    const result = await invoke<Workspace>(
+      includeStatic
+        ? { operation: 'workspace.get' }
+        : { operation: 'workspace.get', includeStatic: false },
+    );
+    if (includeStatic) {
+      cachedCapabilities = result.capabilities;
+      cachedBaseline = result.baseline;
+    } else {
+      result.capabilities = cachedCapabilities!;
+      result.baseline = cachedBaseline!;
+    }
     workspace.value = result;
     if (!result.cases.some((item) => item.id === activeCaseId.value))
       activeCaseId.value = result.cases.find((item) => !item.archivedAt)?.id ?? '';

@@ -60,11 +60,15 @@ const stop = (signal: AbortSignal) => {
 };
 
 export class NativeSearchAdapter {
-  private nameRuns = new Set<string>();
+  private nameRuns = new Map<string, Set<string>>();
   private historySessions = new Set<LovelyCarveSession>();
   private closed = false;
+  clearEvidence(evidenceId: string): void {
+    this.nameRuns.delete(evidenceId);
+  }
   async close() {
     this.closed = true;
+    this.nameRuns.clear();
     await Promise.all([...this.historySessions].map((s) => s.close()));
   }
   constructor(
@@ -233,7 +237,12 @@ export class NativeSearchAdapter {
     };
     publish(run);
     if (run.mode === 'name') {
-      this.nameRuns.add(run.id);
+      let runs = this.nameRuns.get(e.id);
+      if (!runs) {
+        runs = new Set();
+        this.nameRuns.set(e.id, runs);
+      }
+      runs.add(run.id);
       return { ...run, state: 'succeeded', summary: { queryOnly: true, indexes: ready } };
     }
     progress('0', '0', '搜索内容');
@@ -349,7 +358,7 @@ export class NativeSearchAdapter {
       return live?.caseReady ? action(live.session) : this.history(e, action);
     }
     invariant(
-      live && this.nameRuns.has(run.id),
+      live && this.nameRuns.get(e.id)?.has(run.id),
       'SEARCH_REEXECUTE',
       '文件名历史保存查询条件，请再次搜索以查询当前索引',
     );

@@ -353,7 +353,10 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       this.sessions.set(evidence.id, entry);
       const current = entry;
       void entry.ready.catch(() => {
-        if (this.sessions.get(evidence.id) === current) this.sessions.delete(evidence.id);
+        if (this.sessions.get(evidence.id) === current) {
+          this.sessions.delete(evidence.id);
+          this.searchAdapter.clearEvidence(evidence.id);
+        }
       });
     }
     return entry.ready;
@@ -1997,6 +2000,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     const entry = this.sessions.get(evidenceId);
     if (!entry || (generation !== undefined && entry.generation !== generation)) return;
     this.sessions.delete(evidenceId);
+    this.searchAdapter.clearEvidence(evidenceId);
     const retiring = (async () => {
       const job = this.jobs.get(evidenceId);
       if (job?.generation === entry.generation) {

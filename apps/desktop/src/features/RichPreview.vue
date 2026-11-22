@@ -59,9 +59,11 @@ async function prepare() {
     lease = { caseId: created.caseId, id: created.previewId };
     task.value = created;
     while (g === generation) {
-      const workspace = await invoke<{ tasks: TaskRecord[] }>({ operation: 'workspace.get' });
+      const current = await invoke<TaskRecord | null>({
+        operation: 'tasks.get',
+        taskId: created.id,
+      });
       if (g !== generation) return;
-      const current = workspace.tasks.find((t) => t.id === created.id);
       if (!current) throw new Error('预览任务已不存在');
       task.value = current;
       if (current.state === 'succeeded') {
