@@ -130,6 +130,13 @@ export class EvidenceService {
       ? this.native.preview(record, path, offset, length)
       : this.directories.preview(record.sourcePath, path, offset, length);
   }
+  async pluginAnalysis(request: import('@contracts').PluginAnalysisRequest) {
+    const record = this.require(request.evidenceId);
+    if (record.kind !== 'native') throw new AppError('NOT_NATIVE', '插件分析需要原生检材');
+    if (!this.native.pluginAnalysis)
+      throw new AppError('PLUGIN_UNSUPPORTED', '此原生适配器不支持插件分析');
+    return this.native.pluginAnalysis(record, request);
+  }
   requireFilesystemForensics(id: string) {
     const record = this.require(id);
     if (record.kind !== 'native' || !this.native.filesystemForensics)

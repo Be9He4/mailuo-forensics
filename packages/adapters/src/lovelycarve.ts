@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from '@domain/errors';
 import { parseLosslessJson, stringifyLosslessJson } from '@domain/json';
 
-type RequestContext = { timezone?: string; assertCurrent?: () => void };
+type RequestContext = { timezone?: string; force?: boolean; assertCurrent?: () => void };
 
 type Pending = {
   resolve: (value: unknown) => void;
@@ -28,6 +28,7 @@ export class LovelyCarveSession {
       prefixArgs?: string[];
       timeoutMs?: number;
       cwd?: string;
+      env?: NodeJS.ProcessEnv;
       requireV3?: boolean;
     } = {},
   ) {}
@@ -40,12 +41,12 @@ export class LovelyCarveSession {
     const result = this.queue.then(async () => {
       if (!this.options.requireV3) {
         context?.assertCurrent?.();
-        return this.send(command, args, timeoutMs, context?.timezone);
+        return this.send(command, args, timeoutMs, context);
       }
       if (command === 'system get') return this.describe(args);
       if (!this.protocolVerified) await this.describe({});
       context?.assertCurrent?.();
-      return this.send(command, args, timeoutMs, context?.timezone);
+      return this.send(command, args, timeoutMs, context);
     });
     this.queue = result.catch(() => undefined);
     return result;
@@ -68,7 +69,13 @@ export class LovelyCarveSession {
     const child = spawn(
       this.executable,
       [...(this.options.prefixArgs ?? []), 'session', '--jobs', '1'],
-      { shell: false, windowsHide: true, cwd: this.options.cwd, stdio: 'pipe' },
+      {
+        shell: false,
+        windowsHide: true,
+        cwd: this.options.cwd,
+        env: this.options.env,
+        stdio: 'pipe',
+      },
     );
     this.process = child;
     child.stdout.on('data', (chunk: Buffer) => this.consume(this.decoder.write(chunk)));
@@ -133,14 +140,15 @@ export class LovelyCarveSession {
     command: string,
     args: Record<string, unknown>,
     timeoutMs?: number,
-    timezone?: string,
+    context?: RequestContext,
   ): Promise<unknown> {
     const id = randomUUID();
     const body = stringifyLosslessJson({
       id,
       command,
       args,
-      ...(timezone === undefined ? {} : { timezone }),
+      ...(context?.timezone === undefined ? {} : { timezone: context.timezone }),
+      ...(context?.force === true ? { force: true } : {}),
     });
     if (Buffer.byteLength(body) > maxLineBytes)
       throw new AppError('REQUEST_SIZE', '请求超过协议上限');

@@ -2,6 +2,7 @@ import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import { z } from 'zod';
 import {
+  pluginCaseWrites,
   realmDigestSchema,
   realmRowsSchema,
   type RealmReadOptions,
@@ -32,10 +33,12 @@ import type {
   BitlockerState,
   TimelineRequest,
   RecoveryRequest,
+  PluginAnalysisRequest,
 } from '@contracts';
 import type { NativeEvidencePort } from '@domain/ports';
 import { AppError, EvidenceHashError, invariant } from '@domain/errors';
 import { LovelyCarveSession } from './lovelycarve';
+import { needsPluginCase, pluginSessionEnv, runPluginAnalysis } from './native-plugins-analysis';
 import { fingerprintKey } from '@domain/source-fingerprint';
 import { NativeSearchAdapter, nativeCasePath } from './native-search';
 import { readBcp, type BcpCache } from './native-bcp';
@@ -309,7 +312,12 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     private readonly dataRoot: string,
     private readonly executable: string,
     private readonly sessionFactory = (executable: string, cwd: string) =>
-      new LovelyCarveSession(executable, { cwd, timeoutMs: 60_000, requireV3: true }),
+      new LovelyCarveSession(executable, {
+        cwd,
+        timeoutMs: 60_000,
+        requireV3: true,
+        env: pluginSessionEnv(dataRoot),
+      }),
   ) {
     this.searchAdapter = new NativeSearchAdapter(dataRoot, executable, sessionFactory);
   }
@@ -971,6 +979,9 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
           command.startsWith('files stats ') ||
           command.startsWith('files ext4-journal ') ||
           command.startsWith('bcp ') ||
+          ['images os ', 'images platform ', 'plugins ', 'analysis ', 'tasks '].some((prefix) =>
+            command.startsWith(prefix),
+          ) ||
           command.startsWith('carve ') ||
           Object.values(structuredCommands).some((previewCommand) => previewCommand === command)) &&
         error instanceof AppError &&
@@ -1189,6 +1200,39 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     };
     assertCurrent();
     return { state, assertCurrent };
+  }
+  async pluginAnalysis(evidence: EvidenceRecord, action: PluginAnalysisRequest) {
+    invariant(evidence.kind === 'native', 'NOT_NATIVE', '插件分析需要原生检材');
+    const { state, assertCurrent } = await this.currentView(evidence);
+    const requiresCase = needsPluginCase(action.operation);
+    const writesCase = pluginCaseWrites.has(action.operation);
+    if (requiresCase || (writesCase && state.caseReady)) {
+      const runtime = await this.caseRuntime(evidence);
+      assertCurrent();
+      invariant(runtime.state !== 'error', 'CASE_IDENTITY', runtime.error ?? '无法核对原生案件');
+      invariant(runtime.state === 'loaded', 'CASE_NOT_OPEN', '请先打开此检材的原生案件');
+      if (writesCase) invariant(runtime.locked === false, 'CASE_LOCKED', '请先解锁原生案件');
+    }
+    const send: Parameters<typeof runPluginAnalysis>[0] = async (
+      command,
+      args = {},
+      includeImage = true,
+      flags,
+    ) => {
+      const raw = await this.request(evidence, state, command, args, undefined, includeImage, {
+        ...flags,
+        assertCurrent,
+      });
+      assertCurrent();
+      return raw;
+    };
+    if (action.operation === 'plugins.taskCreate' && action.nodeId) {
+      const target = await this.fileNode(evidence, state, action.nodeId, assertCurrent);
+      action = { ...action, fileName: target.name };
+    }
+    const result = await runPluginAnalysis(send, action, this.dataRoot, state.imageId);
+    assertCurrent();
+    return result;
   }
   async filesystemForensics(evidence: EvidenceRecord, request: FilesystemForensicsRequest) {
     const view = await this.currentView(evidence);

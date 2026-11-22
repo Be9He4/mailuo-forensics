@@ -108,6 +108,14 @@ async function main(): Promise<void> {
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
+  ipcMain.handle('mailuo:choose-plugin-archive', async (event) => {
+    guard(event);
+    const result = await dialog.showOpenDialog(window!, {
+      properties: ['openFile'],
+      filters: [{ name: 'LovelyCarve 插件包', extensions: ['lcpkg'] }],
+    });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  });
   ipcMain.handle('mailuo:choose-evidence-file', async (event) => {
     guard(event);
     const result = await dialog.showOpenDialog(window!, { properties: ['openFile'] });

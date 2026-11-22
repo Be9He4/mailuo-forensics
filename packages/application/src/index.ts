@@ -11,6 +11,7 @@ import { constants } from 'node:fs';
 import {
   requestSchema,
   protocolVersion,
+  pluginCaseWrites,
   type AppResponse,
   type Capability,
   type EngineStatus,
@@ -81,7 +82,12 @@ const savedReads = new Set([
   'acquisition.raw',
   'acquisition.get',
 ]);
-const exclusiveCaseOperations = new Set(['cases.nativeOpen', 'cases.nativeLock', 'timezones.set']);
+const exclusiveCaseOperations = new Set([
+  'cases.nativeOpen',
+  'cases.nativeLock',
+  'timezones.set',
+  ...pluginCaseWrites,
+]);
 const batchBlockedOperations = new Set([
   'files.hash',
   'files.export',
@@ -737,6 +743,28 @@ export async function createApplication(options: {
         case 'files.zipMember':
         case 'files.vimSwap':
           data = await evidence.structuredPreview(request.evidenceId, request.path, request);
+          break;
+        case 'evidence.detectOs':
+        case 'evidence.detectPlatform':
+        case 'plugins.list':
+        case 'plugins.install':
+        case 'plugins.uninstall':
+        case 'plugins.restart':
+        case 'plugins.functions':
+        case 'plugins.systems':
+        case 'plugins.tasksList':
+        case 'plugins.taskGet':
+        case 'plugins.taskCreate':
+        case 'plugins.taskStart':
+        case 'plugins.taskCancel':
+        case 'plugins.taskRestart':
+        case 'plugins.taskDelete':
+        case 'plugins.setPostActions':
+        case 'analysis.tree':
+        case 'analysis.records':
+        case 'analysis.recordDetail':
+        case 'analysis.runAudit':
+          data = await evidence.pluginAnalysis(request);
           break;
         case 'files.streams':
         case 'files.streamPreview':

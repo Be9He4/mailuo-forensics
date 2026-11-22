@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginAnalysisPanel from './PluginAnalysisPanel.vue';
 import Ext4JournalPanel from './Ext4JournalPanel.vue';
 import { computed, ref } from 'vue';
 import { ChevronDown } from '@lucide/vue';
@@ -17,6 +18,7 @@ import EvidenceHistoryStrip from './EvidenceHistoryStrip.vue';
 
 export type DockTab =
   | 'search'
+  | 'plugin-analysis'
   | 'timeline'
   | 'ext4-journal'
   | 'recovery'
@@ -33,6 +35,7 @@ const props = defineProps<{
   selectedVolume?: string;
   released: boolean;
   busy: boolean;
+  selectedFile?: FileRecord | null;
   selectedNodeIds: ReadonlySet<string>;
   selectionEpoch: number;
   quickQuery?: { query: string; nonce: number };
@@ -46,6 +49,7 @@ const emit = defineEmits<{
   collapse: [];
   located: [value: SearchLocation];
   prepared: [];
+  nativeCaseOpened: [];
   addToBatch: [value: SearchLocation, epoch: number];
   timelineLocate: [node: FileRecord, preview?: Preview];
   bcpToggled: [open: boolean];
@@ -57,7 +61,11 @@ const fileHistoryRequested = ref(0);
 
 const tabs = computed<UiTabItem[]>(() => {
   const list: UiTabItem[] = [{ id: 'search', label: '检材搜索' }];
-  if (!props.released) list.push({ id: 'ext4-journal', label: 'ext4 日志' });
+  if (!props.released)
+    list.push(
+      { id: 'plugin-analysis', label: '分析与插件' },
+      { id: 'ext4-journal', label: 'ext4 日志' },
+    );
   if (props.showTimeline) list.push({ id: 'timeline', label: 'NTFS 时间线' });
   if (
     props.recoveryOpened &&
@@ -115,6 +123,15 @@ function selectTab(tab: string) {
         @located="emit('located', $event)"
         @prepared="emit('prepared')"
         @add-to-batch="(loc, epoch) => emit('addToBatch', loc, epoch)"
+      />
+
+      <PluginAnalysisPanel
+        v-if="dockTab === 'plugin-analysis' && !released && !busy"
+        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision, directoryPath])"
+        :evidence-id="selectedEvidence"
+        :case-id="source.caseId"
+        :selected-file="selectedFile"
+        @native-case-opened="emit('nativeCaseOpened')"
       />
 
       <Ext4JournalPanel

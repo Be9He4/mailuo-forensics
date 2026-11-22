@@ -25,6 +25,12 @@ import {
 export * from './timezone';
 import { filesystemForensicsRequests } from './filesystem-forensics';
 export * from './filesystem-forensics';
+import {
+  pluginAnalysisRequests,
+  type PluginAnalysisInput,
+  type PluginAnalysisRequest,
+} from './plugins-analysis';
+export * from './plugins-analysis';
 
 export const reportSections = [
   'adapters',
@@ -91,6 +97,7 @@ export const requestSchema = z.discriminatedUnion('operation', [
   ...recoveryRequests,
   ...structuredPreviewRequests,
   ...filesystemForensicsRequests,
+  ...pluginAnalysisRequests,
   z.object({ operation: z.literal('timezones.get'), evidenceId: idSchema }),
   z.object({
     operation: z.literal('timezones.set'),
@@ -396,7 +403,9 @@ export const requestSchema = z.discriminatedUnion('operation', [
   }),
   z.object({ operation: z.literal('engines.probe') }),
 ]);
-export type AppRequest = z.infer<typeof requestSchema>;
+export type AppRequest =
+  | Exclude<z.output<typeof requestSchema>, { operation: PluginAnalysisRequest['operation'] }>
+  | PluginAnalysisInput;
 export type CaseRecord = { id: string; name: string; createdAt: string; archivedAt?: string };
 export type EvidenceRecord = {
   id: string;
@@ -819,6 +828,7 @@ export interface AppBridge {
   chooseDirectory(): Promise<string | null>;
   chooseReport(): Promise<string | null>;
   chooseEvidenceFile(): Promise<string | null>;
+  choosePluginArchive(): Promise<string | null>;
   chooseExportFile(suggestedName: string): Promise<string | null>;
 }
 

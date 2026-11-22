@@ -21,6 +21,9 @@ export const bridge: AppBridge = window.mailuo ?? {
   async chooseReport() {
     return null;
   },
+  async choosePluginArchive() {
+    return null;
+  },
   async chooseEvidenceFile() {
     return null;
   },

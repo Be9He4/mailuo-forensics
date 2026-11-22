@@ -188,6 +188,10 @@ export interface NativeEvidencePort
   extends NativeSearchPort,
     NativeUnlockPort,
     NativeBitlockerPort {
+  pluginAnalysis?(
+    evidence: EvidenceRecord,
+    action: import('@contracts').PluginAnalysisRequest,
+  ): Promise<unknown>;
   filesystemForensics?(
     evidence: EvidenceRecord,
     request: import('@contracts').FilesystemForensicsRequest,
