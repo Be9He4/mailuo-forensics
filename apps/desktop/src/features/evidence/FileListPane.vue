@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DirectoryStatsButton from './DirectoryStatsButton.vue';
 import { computed, ref } from 'vue';
 import { ArrowLeft, ChevronRight, File, FileCode2, Folder, Search } from '@lucide/vue';
 import type {
@@ -21,6 +22,8 @@ const props = defineProps<{
   selectedEvidence: string;
   path: string;
   displayDirectory: string;
+  viewRevision: number;
+  selectedVolume?: string;
   filter: string;
   listing: FilePage | null;
   entries: FileRecord[];
@@ -204,15 +207,18 @@ function handleMenuAction(actionId: string) {
       >
         导出当前目录
       </button>
+      <DirectoryStatsButton
+        v-if="!released"
+        :key="JSON.stringify([selectedEvidence, path, selectedVolume, viewRevision])"
+        :evidence-id="selectedEvidence"
+        :path="path"
+        :disabled="browseBusy || loading"
+      />
     </div>
 
     <template v-if="source?.kind === 'native' && !released">
       <slot name="timezone" />
-      <IosUnlockPanel
-        :evidence-id="selectedEvidence"
-        :busy="busy"
-        @changed="emit('viewChanged')"
-      />
+      <IosUnlockPanel :evidence-id="selectedEvidence" :busy="busy" @changed="emit('viewChanged')" />
       <BitlockerPanel
         :evidence-id="selectedEvidence"
         :busy="busy"

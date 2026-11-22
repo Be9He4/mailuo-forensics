@@ -40,6 +40,7 @@ export const sourceRefSchema = z
     displayPath: z.string().optional(),
     // Relative to the archive identified by nodeId, not a filesystem path.
     memberPath: z.string().min(1).optional(),
+    streamName: z.string().min(1).optional(),
     database: z.string().optional(),
     table: z.string().optional(),
     tableNumber: sourceU64.optional(),
@@ -67,6 +68,14 @@ export const sourceRefSchema = z
       (ref.basis !== 'logical-only' || !ref.evidenceId || !ref.nodeId)
     )
       issue('memberPath', '归档成员必须以检材及归档节点作为逻辑定位');
+    if (
+      ref.streamName !== undefined &&
+      (ref.basis !== 'logical-only' ||
+        !ref.evidenceId ||
+        !ref.nodeId ||
+        ref.memberPath !== undefined)
+    )
+      issue('streamName', '命名数据流必须以检材及宿主文件节点作为逻辑定位');
     if ((ref.basis === 'physical-ranges' || ref.basis === 'carved-offset') && !ref.ranges?.length)
       issue('ranges', '物理或雕刻定位必须包含已知区间');
     if (ref.basis === 'carved-offset' && ref.ranges?.some((item) => item.unit !== 'bytes'))

@@ -130,6 +130,16 @@ export class EvidenceService {
       ? this.native.preview(record, path, offset, length)
       : this.directories.preview(record.sourcePath, path, offset, length);
   }
+  requireFilesystemForensics(id: string) {
+    const record = this.require(id);
+    if (record.kind !== 'native' || !this.native.filesystemForensics)
+      throw new AppError('NOT_NATIVE', '文件系统取证需要已打开的原生检材');
+    return record;
+  }
+  async filesystemForensics(request: import('@contracts').FilesystemForensicsRequest) {
+    const record = this.requireFilesystemForensics(request.evidenceId);
+    return this.native.filesystemForensics!(record, request);
+  }
   async timezonesGet(id: string) {
     const record = this.require(id);
     if (record.kind !== 'native' || !this.native.timezonesGet)

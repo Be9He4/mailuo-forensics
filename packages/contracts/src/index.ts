@@ -23,6 +23,8 @@ import {
   type TimestampDisplay,
 } from './timezone';
 export * from './timezone';
+import { filesystemForensicsRequests } from './filesystem-forensics';
+export * from './filesystem-forensics';
 
 export const reportSections = [
   'adapters',
@@ -88,6 +90,7 @@ export const requestSchema = z.discriminatedUnion('operation', [
   ...timelineRequests,
   ...recoveryRequests,
   ...structuredPreviewRequests,
+  ...filesystemForensicsRequests,
   z.object({ operation: z.literal('timezones.get'), evidenceId: idSchema }),
   z.object({
     operation: z.literal('timezones.set'),
@@ -624,6 +627,7 @@ export type PersistedTaskKind =
   | 'batch-export'
   | 'file-hash'
   | 'file-export'
+  | 'stream-export'
   | 'recovery-scan'
   | 'recovery-export'
   | 'delivery-export';

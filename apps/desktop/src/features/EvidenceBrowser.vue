@@ -112,7 +112,9 @@ const {
           {{ showTimeline ? '收起时间线' : '打开 NTFS 时间线' }}
         </button>
         <button
-          v-if="source?.kind === 'native' && source.sourceFingerprint?.kind !== 'directory' && !released"
+          v-if="
+            source?.kind === 'native' && source.sourceFingerprint?.kind !== 'directory' && !released
+          "
           class="button small"
           :aria-expanded="showRecovery"
           @click="toggleRecovery"
@@ -197,6 +199,8 @@ const {
                       :selected-evidence="selectedEvidence"
                       :path="path"
                       :display-directory="displayDirectory"
+                      :view-revision="viewRevision"
+                      :selected-volume="selectedVolume"
                       :filter="filter"
                       :listing="listing"
                       :entries="entries"
@@ -285,6 +289,7 @@ const {
           <EvidenceDock
             v-if="source?.kind === 'native'"
             :dock-tab="dockTab"
+            :directory-path="path"
             :source="source"
             :selected-evidence="selectedEvidence"
             :view-revision="viewRevision"

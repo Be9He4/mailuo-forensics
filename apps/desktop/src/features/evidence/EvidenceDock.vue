@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Ext4JournalPanel from './Ext4JournalPanel.vue';
 import { computed, ref } from 'vue';
 import { ChevronDown } from '@lucide/vue';
 import type {
@@ -17,6 +18,7 @@ import EvidenceHistoryStrip from './EvidenceHistoryStrip.vue';
 export type DockTab =
   | 'search'
   | 'timeline'
+  | 'ext4-journal'
   | 'recovery'
   | 'bcp'
   | 'evidence-history'
@@ -24,6 +26,7 @@ export type DockTab =
 
 const props = defineProps<{
   dockTab: DockTab;
+  directoryPath: string;
   source: EvidenceRecord;
   selectedEvidence: string;
   viewRevision: number;
@@ -54,6 +57,7 @@ const fileHistoryRequested = ref(0);
 
 const tabs = computed<UiTabItem[]>(() => {
   const list: UiTabItem[] = [{ id: 'search', label: '检材搜索' }];
+  if (!props.released) list.push({ id: 'ext4-journal', label: 'ext4 日志' });
   if (props.showTimeline) list.push({ id: 'timeline', label: 'NTFS 时间线' });
   if (
     props.recoveryOpened &&
@@ -111,6 +115,13 @@ function selectTab(tab: string) {
         @located="emit('located', $event)"
         @prepared="emit('prepared')"
         @add-to-batch="(loc, epoch) => emit('addToBatch', loc, epoch)"
+      />
+
+      <Ext4JournalPanel
+        v-if="dockTab === 'ext4-journal' && !released"
+        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision, directoryPath])"
+        :evidence-id="selectedEvidence"
+        :path="directoryPath || selectedVolume || ''"
       />
 
       <TimelinePanel

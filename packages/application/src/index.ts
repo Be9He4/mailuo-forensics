@@ -1,3 +1,4 @@
+import { checkedStreamTarget, verifiedStreamOutput } from '@adapters/stream-output';
 import { mkdir, readFile, access } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -737,6 +738,56 @@ export async function createApplication(options: {
         case 'files.vimSwap':
           data = await evidence.structuredPreview(request.evidenceId, request.path, request);
           break;
+        case 'files.streams':
+        case 'files.streamPreview':
+        case 'files.dirStats':
+        case 'files.ext4Journal':
+        case 'files.ext4JournalBlocks':
+          data = await evidence.filesystemForensics(request);
+          break;
+        case 'files.streamExport': {
+          const record = evidence.requireFilesystemForensics(request.evidenceId);
+          tasks.assertEvidenceIdle(record.id);
+          const token = await native.sessionToken(record.id, { bindView: true });
+          const target = await checkedStreamTarget(
+            request.destination,
+            dataRoot,
+            repository.listEvidence(),
+          );
+          const assertView = async () => {
+            if ((await native.sessionToken(record.id, { bindView: true })) !== token)
+              throw new AppError('NATIVE_VIEW_CHANGED', '命名数据流所属视图已切换');
+          };
+          tasks.assertEvidenceIdle(record.id);
+          data = tasks.start(
+            `导出命名数据流 · ${request.streamName}`,
+            async () =>
+              JSON.stringify(
+                await verifiedStreamOutput(
+                  target,
+                  async (destination) => {
+                    await assertView();
+                    return evidence.filesystemForensics({ ...request, destination });
+                  },
+                  async () => {
+                    await assertView();
+                    const current = await checkedStreamTarget(
+                      target,
+                      dataRoot,
+                      repository.listEvidence(),
+                    );
+                    if (current !== target) throw new AppError('UNSAFE_PATH', '导出目录已切换');
+                  },
+                  now,
+                ),
+              ),
+            record.caseId,
+            true,
+            record.id,
+            { journalKind: 'stream-export', cancellable: false },
+          );
+          break;
+        }
         case 'files.csv':
           data = await evidence.csv(request.evidenceId, request.path, request.delimiter);
           break;

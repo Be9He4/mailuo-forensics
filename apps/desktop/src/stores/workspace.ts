@@ -4,6 +4,7 @@ import type {
   AppRequest,
   BookmarkLocation,
   CaseRecord,
+  TaskRecord,
   Workspace,
 } from '../../../../packages/contracts/src/index';
 import { invoke } from '../lib/bridge';
@@ -73,6 +74,14 @@ export const useWorkspace = defineStore('workspace', () => {
     }
   }
 
+  function observeTask(task: TaskRecord) {
+    const tasks = workspace.value?.tasks;
+    if (!tasks) return;
+    const index = tasks.findIndex(({ id }) => id === task.id);
+    if (index === -1) tasks.unshift(task);
+    else if (tasks[index].finishedAt === undefined) tasks[index] = task;
+  }
+
   async function createCase(name: string) {
     const result = await run<CaseRecord>({ operation: 'cases.create', name });
     if (result) activeCaseId.value = result.id;
@@ -98,6 +107,7 @@ export const useWorkspace = defineStore('workspace', () => {
     bookmarkLocation,
     quickSearch,
     refresh,
+    observeTask,
     run,
     createCase,
     openEvidence,

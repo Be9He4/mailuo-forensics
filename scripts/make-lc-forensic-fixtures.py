@@ -8,7 +8,6 @@ import zipfile
 import zlib
 from pathlib import Path
 
-import pytsk3
 
 ROOT = Path(__file__).resolve().parents[1]
 NTFS = ROOT / 'third-party/LovelyCarve/src-tauri/vendor/ntfs/testdata/testfs1'
@@ -119,6 +118,7 @@ def usn_v2(name, usn, reason, seconds):
 
 
 def make_ntfs(source):
+    import pytsk3
     base = NTFS.read_bytes()
     disk = bytearray(base)
     assert disk[3:11] == b'NTFS    ' and unpack('H', disk, 11) == 512 and disk[13] == 1

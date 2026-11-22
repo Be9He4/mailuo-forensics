@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NamedStreamsPanel from './NamedStreamsPanel.vue';
 import { computed } from 'vue';
 import { FileSearch, Hash } from '@lucide/vue';
 import type {
@@ -141,23 +142,19 @@ const propertyRows = computed(() => {
               属性
             </button>
           </div>
-          <div v-if="source?.kind === 'native'" class="segmented" role="group" aria-label="结构化格式">
-            <button
-              :class="{ active: mode === 'sqlite' }"
-              @click="emit('update:mode', 'sqlite')"
-            >
+          <div
+            v-if="source?.kind === 'native'"
+            class="segmented"
+            role="group"
+            aria-label="结构化格式"
+          >
+            <button :class="{ active: mode === 'sqlite' }" @click="emit('update:mode', 'sqlite')">
               SQLite
             </button>
-            <button
-              :class="{ active: mode === 'realm' }"
-              @click="emit('update:mode', 'realm')"
-            >
+            <button :class="{ active: mode === 'realm' }" @click="emit('update:mode', 'realm')">
               Realm
             </button>
-            <button
-              :class="{ active: mode === 'csv' }"
-              @click="emit('update:mode', 'csv')"
-            >
+            <button :class="{ active: mode === 'csv' }" @click="emit('update:mode', 'csv')">
               CSV／TSV
             </button>
             <button
@@ -169,10 +166,19 @@ const propertyRows = computed(() => {
             >
               结构化
             </button>
+            <button
+              v-if="selected.kind === 'file' && selected.readable"
+              :disabled="released"
+              :class="{ active: mode === 'streams' }"
+              :aria-pressed="mode === 'streams'"
+              @click="emit('update:mode', 'streams')"
+            >
+              数据流
+            </button>
           </div>
         </div>
 
-        <div v-if="source?.kind === 'native'" class="preview-export-row">
+        <div v-if="source?.kind === 'native' && mode !== 'streams'" class="preview-export-row">
           <input
             :value="exportPath"
             class="input mono"
@@ -188,7 +194,10 @@ const propertyRows = computed(() => {
             导出文件
           </button>
         </div>
-        <small v-if="source?.kind === 'native' && nativeFileBusy" class="muted">
+        <small
+          v-if="source?.kind === 'native' && nativeFileBusy && mode !== 'streams'"
+          class="muted"
+        >
           文件任务运行中，可在任务中心查看或取消。
         </small>
       </div>
@@ -206,9 +215,22 @@ const propertyRows = computed(() => {
           raw-label="原生来源与原始元数据"
         />
       </div>
+      <div v-else-if="mode === 'streams'" class="preview-body-scroll">
+        <NamedStreamsPanel
+          v-if="selected.kind === 'file' && selected.native && !released"
+          :key="
+            JSON.stringify([selectedEvidence, selected.path, selected.native.imageId, viewRevision])
+          "
+          :evidence-id="selectedEvidence"
+          :path="selected.path"
+          :busy="nativeFileBusy || browseBusy"
+        />
+      </div>
       <div v-else-if="mode === 'structured'" class="preview-body-scroll">
         <StructuredPreview
-          v-if="source?.kind === 'native' && selected.kind === 'file' && selected.readable && !released"
+          v-if="
+            source?.kind === 'native' && selected.kind === 'file' && selected.readable && !released
+          "
           :evidence-id="selectedEvidence"
           :path="selected.path"
           :name="selected.name"
@@ -216,10 +238,18 @@ const propertyRows = computed(() => {
         />
       </div>
       <div v-else-if="mode === 'rich'" class="preview-body-scroll">
-        <RichPreview :evidence-id="selectedEvidence" :path="selected.path" :revision="viewRevision" />
+        <RichPreview
+          :evidence-id="selectedEvidence"
+          :path="selected.path"
+          :revision="viewRevision"
+        />
       </div>
       <div v-else-if="mode === 'csv'" class="preview-body-scroll">
-        <CsvPreview :evidence-id="selectedEvidence" :path="selected.path" :revision="viewRevision" />
+        <CsvPreview
+          :evidence-id="selectedEvidence"
+          :path="selected.path"
+          :revision="viewRevision"
+        />
       </div>
       <div v-else-if="mode === 'realm'" class="preview-body-scroll">
         <RealmPreview
@@ -270,7 +300,7 @@ const propertyRows = computed(() => {
         </div>
         <div class="preview-source mono">
           来源：{{ source?.sourcePath }} · {{ sourceLabel }} {{ selected.path
-          }}<template v-if="mode !== 'structured'">
+          }}<template v-if="mode !== 'structured' && mode !== 'streams'">
             · 偏移 {{ preview?.offset ?? '0' }} · 读取 {{ preview?.bytesRead ?? 0 }} 字节{{
               preview?.truncated ? ' · 有界预览' : ''
             }}

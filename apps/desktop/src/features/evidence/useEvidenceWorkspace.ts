@@ -347,13 +347,9 @@ export function useEvidenceWorkspace() {
     timezoneBusy.value = false;
     timezoneReading.value = false;
   }
-  watch(
-    [() => store.activeCaseId, selectedEvidence, released, selectedVolume],
-    resetTimezone,
-    {
-      flush: 'sync',
-    },
-  );
+  watch([() => store.activeCaseId, selectedEvidence, released, selectedVolume], resetTimezone, {
+    flush: 'sync',
+  });
 
   function timezoneView() {
     return source.value?.kind === 'native' && !released.value
@@ -402,7 +398,7 @@ export function useEvidenceWorkspace() {
       if (epoch !== timezoneEpoch) return;
       saved = true;
       const current = generation;
-      const selectedPath = selected.value?.path;
+      const selectedPath = selected.value?.kind === 'file' ? selected.value.path : undefined;
       const [state, result, file] = await Promise.all([
         invoke<TimezoneState>({ operation: 'timezones.get', evidenceId }),
         listDirectory(evidenceId),
@@ -512,7 +508,9 @@ export function useEvidenceWorkspace() {
       if (current === generation) {
         preview.value = result;
         if (targetMode) mode.value = targetMode;
-        else if (!['sqlite', 'realm', 'rich', 'csv', 'structured', 'props'].includes(mode.value))
+        else if (
+          !['sqlite', 'realm', 'rich', 'csv', 'structured', 'props', 'streams'].includes(mode.value)
+        )
           mode.value = result.binary ? 'hex' : 'text';
       }
     } catch (reason) {
@@ -746,7 +744,8 @@ export function useEvidenceWorkspace() {
       landing?.caseId === store.activeCaseId &&
       store.evidence.some(({ id }) => id === landing.evidenceId)
         ? landing.evidenceId
-        : store.selectedEvidenceId && store.evidence.some(({ id }) => id === store.selectedEvidenceId)
+        : store.selectedEvidenceId &&
+            store.evidence.some(({ id }) => id === store.selectedEvidenceId)
           ? store.selectedEvidenceId
           : (store.evidence[0]?.id ?? '');
   });

@@ -74,6 +74,16 @@ import {
   type TimezoneScope,
   type FileTimestampDisplay,
 } from '@contracts';
+import {
+  filesystemForensicsCommands,
+  readDirStats,
+  readExt4Journal,
+  readExt4JournalBlocks,
+  readStreamExportBytes,
+  readStreamPreview,
+  readStreams,
+} from './native-filesystem-forensics';
+import type { FilesystemForensicsRequest } from '@contracts';
 import { modifiedTime, nativeNodeTimes, pageNodeDisplay } from './native-timezone';
 
 const u64 = z
@@ -957,6 +967,9 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         throw error;
       if (
         (command.startsWith('timezones ') ||
+          command.startsWith('files streams ') ||
+          command.startsWith('files stats ') ||
+          command.startsWith('files ext4-journal ') ||
           command.startsWith('bcp ') ||
           command.startsWith('carve ') ||
           Object.values(structuredCommands).some((previewCommand) => previewCommand === command)) &&
@@ -1176,6 +1189,93 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     };
     assertCurrent();
     return { state, assertCurrent };
+  }
+  async filesystemForensics(evidence: EvidenceRecord, request: FilesystemForensicsRequest) {
+    const view = await this.currentView(evidence);
+    const { state, assertCurrent } = view;
+    const operation = request.operation;
+    const journal = operation === 'files.ext4Journal' || operation === 'files.ext4JournalBlocks';
+    const volumes = journal && !request.path && !state.selectedVolume ? partitions(state) : [];
+    if (journal && volumes.length > 1) throw new AppError('NODE_CONTEXT', '请先进入要读取日志的卷');
+    const fallbackVolume = volumes.length === 1 ? `part:${volumes[0].id}` : undefined;
+    const nodeId = request.path || state.selectedVolume || fallbackVolume || '';
+    const stream =
+      operation === 'files.streams' ||
+      operation === 'files.streamPreview' ||
+      operation === 'files.streamExport';
+    if (stream) {
+      invariant(
+        state.nodes.get(nodeId)?.kind === 'file',
+        'NODE_CONTEXT',
+        '请先选择当前原生视图中的普通文件',
+      );
+      invariant(
+        /^ntfs:(?:part:\d+|lvm:\d+:\d+):\d+$/.test(nodeId),
+        'ADS_UNSUPPORTED',
+        '命名数据流仅支持当前原生 NTFS 文件',
+      );
+    }
+    const location = stream ? await this.context(evidence, nodeId, view) : undefined;
+    if (!stream) {
+      invariant(
+        !nodeId ||
+          state.nodes.get(nodeId)?.kind === 'dir' ||
+          nodeId === state.selectedVolume ||
+          nodeId === fallbackVolume,
+        'NODE_CONTEXT',
+        '请先选择当前原生视图中的目录或卷',
+      );
+    }
+    let args: Record<string, unknown> = { nodeId };
+    switch (operation) {
+      case 'files.streamPreview':
+        args = { ...args, streamName: request.streamName, maxBytes: request.maxBytes };
+        break;
+      case 'files.streamExport':
+        args = { ...args, streamName: request.streamName, destination: request.destination };
+        break;
+      case 'files.dirStats':
+        args.pathHint = this.displayPath(state, nodeId);
+        break;
+      case 'files.ext4JournalBlocks':
+        args = {
+          ...args,
+          ...(request.cursor ? { cursor: request.cursor } : {}),
+          pageSize: request.pageSize,
+        };
+        break;
+    }
+    const raw = await this.request(
+      evidence,
+      state,
+      filesystemForensicsCommands[operation],
+      args,
+      operation === 'files.streamExport' ? 300_000 : undefined,
+      true,
+      { assertCurrent },
+    );
+    assertCurrent();
+    switch (operation) {
+      case 'files.streams':
+        return readStreams(raw);
+      case 'files.streamPreview':
+        return readStreamPreview(raw, request.maxBytes, {
+          basis: 'logical-only',
+          evidenceId: evidence.id,
+          nodeId,
+          displayPath: location?.displayPath,
+          streamName: request.streamName,
+          limitation: '节点指向宿主文件；命名数据流仅作逻辑定位，不提供宿主物理偏移。',
+        });
+      case 'files.streamExport':
+        return readStreamExportBytes(raw);
+      case 'files.dirStats':
+        return readDirStats(raw);
+      case 'files.ext4Journal':
+        return readExt4Journal(raw);
+      case 'files.ext4JournalBlocks':
+        return readExt4JournalBlocks(raw);
+    }
   }
   async timezonesGet(evidence: EvidenceRecord) {
     const { state, assertCurrent } = await this.currentView(evidence);
@@ -1619,7 +1719,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       raw,
     };
   }
-  async sessionToken(evidenceId: string): Promise<string> {
+  async sessionToken(evidenceId: string, options?: { bindView?: boolean }): Promise<string> {
     const entry = this.sessions.get(evidenceId);
     invariant(entry, 'ENGINE_SESSION_CLOSED', '批次所属会话已关闭');
     const state = await entry.ready;
@@ -1633,6 +1733,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       state.imageId,
       state.selectedVolume,
       state.unlocked?.id,
+      ...(options?.bindView ? [state.viewEpoch] : []),
     ]);
   }
   async release(evidenceId: string): Promise<void> {

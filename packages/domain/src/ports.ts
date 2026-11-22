@@ -188,6 +188,10 @@ export interface NativeEvidencePort
   extends NativeSearchPort,
     NativeUnlockPort,
     NativeBitlockerPort {
+  filesystemForensics?(
+    evidence: EvidenceRecord,
+    request: import('@contracts').FilesystemForensicsRequest,
+  ): Promise<unknown>;
   timezonesGet?(evidence: EvidenceRecord): Promise<import('@contracts').TimezoneState>;
   timezonesSet?(
     evidence: EvidenceRecord,
@@ -280,7 +284,7 @@ export interface NativeEvidencePort
     readFaults: unknown;
     engine: unknown;
   }>;
-  sessionToken(evidenceId: string): Promise<string>;
+  sessionToken(evidenceId: string, options?: { bindView?: boolean }): Promise<string>;
   release(evidenceId: string): Promise<void>;
   hash(
     evidence: EvidenceRecord,
