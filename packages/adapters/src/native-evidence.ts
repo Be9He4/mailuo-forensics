@@ -67,6 +67,15 @@ import {
   bitlockerUnlockJob,
 } from './native-bitlocker';
 
+import {
+  timestampDisplaySchema,
+  timezoneSavedSchema,
+  timezoneStateSchema,
+  type TimezoneScope,
+  type FileTimestampDisplay,
+} from '@contracts';
+import { modifiedTime, nativeNodeTimes, pageNodeDisplay } from './native-timezone';
+
 const u64 = z
   .union([z.string().regex(/^\d+$/), z.number().int().nonnegative().refine(Number.isSafeInteger)])
   .transform(String)
@@ -79,34 +88,24 @@ const nodeSchema = z
     size: u64,
     deleted: z.boolean(),
     parentId: z.string().nullable().optional(),
-    timestamps: z.object({ modified: z.string().nullable().optional() }).passthrough(),
+    ...nativeNodeTimes,
   })
   .passthrough();
 const pageSchema = z
   .object({
     items: z.array(nodeSchema).max(500),
+    timestampDisplay: timestampDisplaySchema.optional(),
     nextCursor: z.string().nullable(),
     total: z.number().int().nonnegative().refine(Number.isSafeInteger).nullable().optional(),
     truncated: z.boolean(),
   })
   .passthrough();
 
-function modifiedTime(
-  node: z.infer<typeof nodeSchema>,
-): Pick<FileRecord, 'modifiedAt' | 'modifiedAtSource'> {
-  const { modified, modifiedSource } = node.timestamps;
-  return {
-    modifiedAt: modified ?? '',
-    ...(modified &&
-    (modifiedSource === 'ntfs-directory-index' || modifiedSource === 'ntfs-mft-file-name')
-      ? { modifiedAtSource: modifiedSource }
-      : {}),
-  };
-}
 type SessionState = {
   bcp?: BcpCache;
   bcpEpoch?: number;
   selectedVolume?: string;
+  viewEpoch?: number;
   bde?: Map<number, { locked: boolean; metadata: unknown }>;
   generation: number;
   session: LovelyCarveSession;
@@ -152,6 +151,7 @@ function checked<T>(schema: z.ZodType<T>, raw: unknown): T {
 
 /** Fixed native operations scoped to registered evidence, never arbitrary CLI dispatch. */
 export class NativeEvidenceAdapter implements NativeEvidencePort {
+  private readonly nodeDisplays = new WeakMap<z.infer<typeof nodeSchema>, FileTimestampDisplay>();
   private readonly caseMetadata = new Map<
     string,
     { nativeCaseId: string; createdAt: string; updatedAt: string }
@@ -471,6 +471,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     this.readable(state);
     invariant(!this.jobs.has(evidence.id), 'FILE_TASK_BUSY', '此检材已有长任务');
     state.selectedVolume = `part:${partitionId}`;
+    state.viewEpoch = (state.viewEpoch ?? 0) + 1;
     state.nodes.clear();
     state.nodePaths.clear();
     return bitlockerStatus(state);
@@ -568,6 +569,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   }
   private selectView(state: SessionState, view: 'original' | 'ios-unlocked') {
     invariant(view === 'original' || state.unlocked, 'IOS_VIEW_REQUIRED', '请先解锁 iOS 备份');
+    state.viewEpoch = (state.viewEpoch ?? 0) + 1;
     state.imageId = view === 'original' ? state.rootImageId : state.unlocked!.id;
     state.opened = view === 'original' ? state.rootOpened : state.unlocked!.opened;
     state.nodes.clear();
@@ -799,7 +801,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       displayPath: location.path,
       name: entry.name,
       size: entry.size,
-      modifiedAt: entry.timestamps.modified ?? '',
+      modifiedAt: modifiedTime(entry).modifiedAt,
       deleted: entry.deleted,
       ...(hostFile ? { hostFile } : {}),
     };
@@ -856,10 +858,11 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   async context(
     evidence: EvidenceRecord,
     nodeId: string,
+    view?: Awaited<ReturnType<NativeEvidenceAdapter['currentView']>>,
   ): Promise<Pick<NativeFileResult, 'node' | 'source' | 'engine' | 'displayPath'>> {
-    const state = await this.state(evidence);
+    const state = view?.state ?? (await this.state(evidence));
     this.readable(state);
-    const node = await this.fileNode(evidence, state, nodeId);
+    const node = await this.fileNode(evidence, state, nodeId, view?.assertCurrent);
     const source = this.source(evidence, state, nodeId);
     return {
       source,
@@ -869,7 +872,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         path: nodeId,
         kind: 'file',
         size: node.size,
-        ...modifiedTime(node),
+        ...modifiedTime(node, this.nodeDisplays.get(node) ?? node.timestampDisplay),
         deleted: node.deleted,
         readable: true,
         native: source,
@@ -878,11 +881,19 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       engine: { descriptor: state.descriptor, opened: state.opened },
     };
   }
-  private async fileNode(evidence: EvidenceRecord, state: SessionState, nodeId: string) {
+  private async fileNode(
+    evidence: EvidenceRecord,
+    state: SessionState,
+    nodeId: string,
+    assertCurrent?: () => void,
+  ) {
     let node = state.nodes.get(nodeId);
     invariant(node?.kind === 'file', 'NODE_CONTEXT', '请先在当前会话目录中选择普通文件');
-    if (partitionView(state, evidence.id, nodeId)) {
-      const info = await this.request(evidence, state, 'files get', { nodeId });
+    if (assertCurrent || partitionView(state, evidence.id, nodeId)) {
+      const info = await this.request(evidence, state, 'files get', { nodeId }, undefined, true, {
+        assertCurrent,
+      });
+      assertCurrent?.();
       const fresh = checked(nodeSchema, info);
       const location = checked(z.object({ path: z.string() }).passthrough(), info);
       invariant(
@@ -914,7 +925,9 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     args: Record<string, unknown>,
     timeoutMs?: number,
     includeImage = true,
+    context?: Parameters<LovelyCarveSession['request']>[3],
   ): Promise<unknown> {
+    const generation = state.generation;
     try {
       invariant(
         (await this.identity(evidence)) === state.identity,
@@ -923,10 +936,12 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       );
       // No await between the refresh check and native queue admission.
       this.readable(state);
+      context?.assertCurrent?.();
       const raw = await state.session.request(
         command,
         includeImage ? { imageId: state.imageId, ...args } : args,
         timeoutMs,
+        context,
       );
       invariant(
         (await this.identity(evidence)) === state.identity,
@@ -935,9 +950,14 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       );
       return raw;
     } catch (error) {
-      if (error instanceof AppError && error.code === 'EVIDENCE_REFRESHING') throw error;
       if (
-        (command.startsWith('bcp ') ||
+        error instanceof AppError &&
+        ['EVIDENCE_REFRESHING', 'NATIVE_VIEW_CHANGED'].includes(error.code)
+      )
+        throw error;
+      if (
+        (command.startsWith('timezones ') ||
+          command.startsWith('bcp ') ||
           command.startsWith('carve ') ||
           Object.values(structuredCommands).some((previewCommand) => previewCommand === command)) &&
         error instanceof AppError &&
@@ -968,7 +988,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         throw error;
 
       // A stale/failed native context is never silently used for another evidence item.
-      await this.releaseGeneration(evidence.id, state.generation);
+      await this.releaseGeneration(evidence.id, generation);
       throw error;
     }
   }
@@ -1122,7 +1142,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
               path: node.id,
               kind: 'directory',
               size: node.size,
-              ...modifiedTime(node),
+              ...modifiedTime(node, this.nodeDisplays.get(node) ?? node.timestampDisplay),
               deleted: node.deleted,
               readable: true,
               native: this.source(evidence, state, node.id),
@@ -1135,6 +1155,97 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         return { node: found.node, preview };
       }
     }
+  }
+  private async currentView(evidence: EvidenceRecord) {
+    const entry = this.sessions.get(evidence.id);
+    invariant(entry, 'ENGINE_SESSION_CLOSED', '请先打开原生检材');
+    const generation = entry.generation;
+    const state = await entry.ready;
+    const { imageId, selectedVolume, viewEpoch } = state;
+    const assertCurrent = () => {
+      invariant(
+        this.sessions.get(evidence.id) === entry &&
+          entry.generation === generation &&
+          state.imageId === imageId &&
+          state.selectedVolume === selectedVolume &&
+          state.viewEpoch === viewEpoch,
+        'NATIVE_VIEW_CHANGED',
+        '原生会话已释放、刷新或切换视图，请重试',
+      );
+      this.readable(state);
+    };
+    assertCurrent();
+    return { state, assertCurrent };
+  }
+  async timezonesGet(evidence: EvidenceRecord) {
+    const { state, assertCurrent } = await this.currentView(evidence);
+    const raw = await this.request(evidence, state, 'timezones get', {}, undefined, true, {
+      assertCurrent,
+    });
+    assertCurrent();
+    const value = checked(timezoneStateSchema, raw);
+    return {
+      ...value,
+      warnings: [...new Set([...(value.warnings ?? []), ...value.effective.warnings])],
+    };
+  }
+  async timezonesSet(evidence: EvidenceRecord, zone: string, scope: TimezoneScope = 'session') {
+    const { state, assertCurrent } = await this.currentView(evidence);
+    if (scope !== 'session') {
+      const runtime = await this.caseRuntime(evidence);
+      assertCurrent();
+      invariant(runtime.state !== 'error', 'CASE_IDENTITY', runtime.error ?? '无法核对原生案件');
+      invariant(
+        runtime.state === 'loaded',
+        'CASE_NOT_OPEN',
+        '请先打开此检材的原生案件，再保存持久时区',
+      );
+      // The fixed case option writer does not enforce the case lock itself.
+      invariant(
+        runtime.locked === false,
+        'CASE_LOCKED',
+        '原生案件已锁定，请在案件运行状态中解锁后重试',
+      );
+      if (scope === 'case' && zone === 'auto') {
+        const current = await this.timezonesGet(evidence);
+        assertCurrent();
+        invariant(
+          current.policy !== 'case',
+          'TIMEZONE_POLICY_ACTIVE',
+          '当前会话正在使用案件时区；请先将会话策略改为 auto，再清除案件设置',
+        );
+      }
+    } else if (zone === 'case' || zone === 'evidence') {
+      // Validate strict policies without mutating the JSONL context on failure.
+      await this.request(evidence, state, 'timezones get', {}, undefined, true, {
+        timezone: zone,
+        assertCurrent,
+      });
+      assertCurrent();
+    }
+    const raw = await this.request(
+      evidence,
+      state,
+      'timezones set',
+      { zone, scope },
+      undefined,
+      true,
+      { assertCurrent },
+    );
+    assertCurrent();
+    const receipt = checked(timezoneSavedSchema, raw);
+    invariant(
+      receipt.zone === zone && receipt.scope === scope,
+      'ENGINE_SCHEMA',
+      '原生时区保存回执不匹配',
+    );
+    return receipt;
+  }
+  async fileMetadata(evidence: EvidenceRecord, nodeId: string) {
+    const view = await this.currentView(evidence);
+    const result = await this.context(evidence, nodeId, view);
+    view.assertCurrent();
+    return result.node;
   }
   async list(
     evidence: EvidenceRecord,
@@ -1172,14 +1283,19 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       'NODE_LIMIT',
       '当前会话节点缓存已达上限，请释放后重新浏览',
     );
-    const items: FileRecord[] = result.items.map((node) => {
+    const projected = result.items.map((node) => ({
+      node,
+      display: pageNodeDisplay(node, result.timestampDisplay),
+    }));
+    const items: FileRecord[] = projected.map(({ node, display }) => {
       state.nodes.set(node.id, node);
+      if (display) this.nodeDisplays.set(node, display);
       return {
         name: node.name,
         path: node.id,
         kind: node.kind === 'dir' ? 'directory' : node.kind === 'unallocated' ? 'other' : node.kind,
         size: node.size,
-        ...modifiedTime(node),
+        ...modifiedTime(node, display),
         readable: node.kind === 'dir' || node.kind === 'file',
         deleted: node.deleted,
         native: this.source(evidence, state, node.id),
@@ -1188,6 +1304,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     });
     return {
       items,
+      ...(result.timestampDisplay ? { timestampDisplay: result.timestampDisplay } : {}),
       total: result.total ?? null,
       page,
       pageSize,
@@ -1598,6 +1715,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         progress,
         async () => {
           state.refreshing = true;
+          state.viewEpoch = (state.viewEpoch ?? 0) + 1;
           await state.session.request('images close', { imageId: state.imageId });
           state.nodes.clear();
           state.nodePaths.clear();
@@ -2054,7 +2172,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
             path: nodeId,
             kind: 'file',
             size: node.size,
-            ...modifiedTime(node),
+            ...modifiedTime(node, this.nodeDisplays.get(node) ?? node.timestampDisplay),
             deleted: node.deleted,
             readable: true,
             native: this.source(evidence, state, nodeId),

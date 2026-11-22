@@ -5,7 +5,7 @@ import type {
   NativeEvidencePort,
 } from '@domain/ports';
 import { AppError } from '@domain/errors';
-import type { EvidenceRecord, SourceFingerprint } from '@contracts';
+import type { EvidenceRecord, SourceFingerprint, TimezoneScope } from '@contracts';
 import { fingerprintKey } from '@domain/source-fingerprint';
 
 export class EvidenceService {
@@ -129,6 +129,24 @@ export class EvidenceService {
     return record.kind === 'native'
       ? this.native.preview(record, path, offset, length)
       : this.directories.preview(record.sourcePath, path, offset, length);
+  }
+  async timezonesGet(id: string) {
+    const record = this.require(id);
+    if (record.kind !== 'native' || !this.native.timezonesGet)
+      throw new AppError('NOT_NATIVE', '显示时区设置需要原生检材');
+    return this.native.timezonesGet(record);
+  }
+  async timezonesSet(id: string, zone: string, scope?: TimezoneScope) {
+    const record = this.require(id);
+    if (record.kind !== 'native' || !this.native.timezonesSet)
+      throw new AppError('NOT_NATIVE', '显示时区设置需要原生检材');
+    return this.native.timezonesSet(record, zone, scope);
+  }
+  async fileMetadata(id: string, path: string) {
+    const record = this.require(id);
+    if (record.kind !== 'native' || !this.native.fileMetadata)
+      throw new AppError('NOT_NATIVE', '此文件属性入口需要原生检材');
+    return this.native.fileMetadata(record, path);
   }
   async structuredPreview(
     id: string,

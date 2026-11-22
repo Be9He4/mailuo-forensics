@@ -6,6 +6,8 @@ import type {
   FileRecord,
   Preview,
   SearchLocation,
+  TimezoneScope,
+  TimezoneState,
 } from '../../../../../packages/contracts/src/index';
 import { bridge, invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
@@ -25,6 +27,11 @@ export function useEvidenceWorkspace() {
   const released = ref(false);
   const viewRevision = ref(0);
   const selectedVolume = ref<string>();
+  const timezone = ref<TimezoneState | null>(null);
+  const timezoneBusy = ref(false);
+  const timezoneReading = ref(false);
+  const timezoneError = ref('');
+  let timezoneEpoch = 0;
 
   const path = ref('');
   const page = ref(0);
@@ -90,7 +97,9 @@ export function useEvidenceWorkspace() {
           ['running', 'cancelling'].includes(task.state),
       ) ?? false,
   );
-  const browseBusy = computed(() => busy.value || searchBusy.value || unlockBusy.value);
+  const browseBusy = computed(
+    () => busy.value || searchBusy.value || unlockBusy.value || timezoneBusy.value,
+  );
 
   const { selectedFiles, selectionEpoch, clearBatchSelection, addSearchFile } = useBatchSelection(
     () => [store.activeCaseId, selectedEvidence.value, selectedVolume.value, viewRevision.value],
@@ -195,6 +204,7 @@ export function useEvidenceWorkspace() {
     );
   }
   function searchPrepared() {
+    resetTimezone();
     clearBatchSelection();
     path.value = '';
     page.value = 0;
@@ -330,6 +340,111 @@ export function useEvidenceWorkspace() {
     );
   }
 
+  function resetTimezone() {
+    timezoneEpoch++;
+    timezone.value = null;
+    timezoneError.value = '';
+    timezoneBusy.value = false;
+    timezoneReading.value = false;
+  }
+  watch(
+    [() => store.activeCaseId, selectedEvidence, released, selectedVolume],
+    resetTimezone,
+    {
+      flush: 'sync',
+    },
+  );
+
+  function timezoneView() {
+    return source.value?.kind === 'native' && !released.value
+      ? { evidenceId: source.value.id, epoch: timezoneEpoch }
+      : null;
+  }
+
+  async function readTimezone() {
+    const view = timezoneView();
+    if (!view || timezoneBusy.value || timezoneReading.value) return;
+    timezoneReading.value = true;
+    timezoneError.value = '';
+    try {
+      const result = await invoke<TimezoneState>({
+        operation: 'timezones.get',
+        evidenceId: view.evidenceId,
+      });
+      if (view.epoch === timezoneEpoch) timezone.value = result;
+    } catch (reason) {
+      if (view.epoch === timezoneEpoch) timezoneError.value = String(reason);
+    } finally {
+      if (view.epoch === timezoneEpoch) timezoneReading.value = false;
+    }
+  }
+
+  function listDirectory(evidenceId: string) {
+    return invoke<FilePage>({
+      operation: 'files.list',
+      evidenceId,
+      path: path.value,
+      page: page.value,
+      pageSize: 100,
+      cursor: cursors.value[page.value] ?? null,
+    });
+  }
+
+  async function saveTimezone(zone: string, scope: TimezoneScope) {
+    const view = timezoneView();
+    if (!view || browseBusy.value || nativeFileBusy.value || timezoneReading.value) return;
+    const { evidenceId, epoch } = view;
+    timezoneBusy.value = true;
+    timezoneError.value = '';
+    let saved = false;
+    try {
+      await invoke({ operation: 'timezones.set', evidenceId, zone, scope });
+      if (epoch !== timezoneEpoch) return;
+      saved = true;
+      const current = generation;
+      const selectedPath = selected.value?.path;
+      const [state, result, file] = await Promise.all([
+        invoke<TimezoneState>({ operation: 'timezones.get', evidenceId }),
+        listDirectory(evidenceId),
+        selectedPath
+          ? invoke<FileRecord>({ operation: 'files.get', evidenceId, path: selectedPath })
+          : null,
+      ]);
+      if (epoch !== timezoneEpoch) return;
+      timezone.value = state;
+      if (generation === current) {
+        listing.value = result;
+        cursors.value[page.value + 1] = result.nextCursor ?? null;
+        if (file && selected.value?.path === selectedPath) selected.value = file;
+      }
+    } catch (reason) {
+      if (epoch === timezoneEpoch)
+        timezoneError.value = saved ? `已保存时区，但未能刷新显示：${reason}` : String(reason);
+    } finally {
+      if (epoch === timezoneEpoch) timezoneBusy.value = false;
+    }
+  }
+
+  async function openTimezoneCase() {
+    const view = timezoneView();
+    if (!view || browseBusy.value || nativeFileBusy.value || timezoneReading.value) return;
+    timezoneBusy.value = true;
+    timezoneError.value = '';
+    try {
+      await invoke({
+        operation: 'cases.nativeOpen',
+        caseId: store.activeCaseId,
+        evidenceId: view.evidenceId,
+      });
+      if (view.epoch !== timezoneEpoch) return;
+      viewChanged(selectedVolume.value);
+    } catch (reason) {
+      if (view.epoch === timezoneEpoch) timezoneError.value = String(reason);
+    } finally {
+      if (view.epoch === timezoneEpoch) timezoneBusy.value = false;
+    }
+  }
+
   async function load() {
     match.value = null;
     searchEncoding.value = null;
@@ -344,17 +459,11 @@ export function useEvidenceWorkspace() {
     }
     busy.value = true;
     try {
-      const result = await invoke<FilePage>({
-        operation: 'files.list',
-        evidenceId: selectedEvidence.value,
-        path: path.value,
-        page: page.value,
-        pageSize: 100,
-        cursor: cursors.value[page.value] ?? null,
-      });
+      const result = await listDirectory(selectedEvidence.value);
       if (current === generation) {
         listing.value = result;
         cursors.value[page.value + 1] = result.nextCursor ?? null;
+        if (!timezone.value) void readTimezone();
         if (source.value?.kind === 'native' && !source.value.sourceFingerprint)
           await store.refresh();
       }
@@ -644,6 +753,7 @@ export function useEvidenceWorkspace() {
 
   onBeforeUnmount(() => {
     clearTimeout(noticeTimer);
+    timezoneEpoch++;
     generation++;
     selectionEpoch.value++;
   });
@@ -660,6 +770,12 @@ export function useEvidenceWorkspace() {
     released,
     viewRevision,
     selectedVolume,
+    timezone,
+    timezoneError,
+    timezoneReading,
+    saveTimezone,
+    openTimezoneCase,
+    readTimezone,
     path,
     page,
     listing,

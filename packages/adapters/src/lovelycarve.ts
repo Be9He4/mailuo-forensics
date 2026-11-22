@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from '@domain/errors';
 import { parseLosslessJson, stringifyLosslessJson } from '@domain/json';
 
+type RequestContext = { timezone?: string; assertCurrent?: () => void };
+
 type Pending = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
@@ -33,12 +35,17 @@ export class LovelyCarveSession {
     command: string,
     args: Record<string, unknown> = {},
     timeoutMs?: number,
+    context?: RequestContext,
   ): Promise<unknown> {
     const result = this.queue.then(async () => {
-      if (!this.options.requireV3) return this.send(command, args, timeoutMs);
+      if (!this.options.requireV3) {
+        context?.assertCurrent?.();
+        return this.send(command, args, timeoutMs, context?.timezone);
+      }
       if (command === 'system get') return this.describe(args);
       if (!this.protocolVerified) await this.describe({});
-      return this.send(command, args, timeoutMs);
+      context?.assertCurrent?.();
+      return this.send(command, args, timeoutMs, context?.timezone);
     });
     this.queue = result.catch(() => undefined);
     return result;
@@ -126,9 +133,15 @@ export class LovelyCarveSession {
     command: string,
     args: Record<string, unknown>,
     timeoutMs?: number,
+    timezone?: string,
   ): Promise<unknown> {
     const id = randomUUID();
-    const body = stringifyLosslessJson({ id, command, args });
+    const body = stringifyLosslessJson({
+      id,
+      command,
+      args,
+      ...(timezone === undefined ? {} : { timezone }),
+    });
     if (Buffer.byteLength(body) > maxLineBytes)
       throw new AppError('REQUEST_SIZE', '请求超过协议上限');
     const child = this.start();

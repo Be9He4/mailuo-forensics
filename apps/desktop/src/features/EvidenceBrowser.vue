@@ -6,6 +6,7 @@ import AddEvidenceModal from './evidence/AddEvidenceModal.vue';
 import EvidenceDock from './evidence/EvidenceDock.vue';
 import EvidenceSidebar from './evidence/EvidenceSidebar.vue';
 import FileListPane from './evidence/FileListPane.vue';
+import TimezonePanel from './evidence/TimezonePanel.vue';
 import InspectorPane from './evidence/InspectorPane.vue';
 import { useEvidenceWorkspace } from './evidence/useEvidenceWorkspace';
 import UiSplitPane from '../ui/UiSplitPane.vue';
@@ -24,6 +25,12 @@ const {
   released,
   viewRevision,
   selectedVolume,
+  timezone,
+  timezoneError,
+  timezoneReading,
+  saveTimezone,
+  openTimezoneCase,
+  readTimezone,
   path,
   page,
   listing,
@@ -231,7 +238,19 @@ const {
                       @export-file="exportFile"
                       @bookmark-file="bookmarkFile"
                       @copy-text="copyText"
-                    />
+                    >
+                      <template #timezone>
+                        <TimezonePanel
+                          :key="selectedEvidence"
+                          :state="timezone"
+                          :busy="browseBusy || nativeFileBusy || timezoneReading"
+                          :error="timezoneError"
+                          @save="saveTimezone"
+                          @open-case="openTimezoneCase"
+                          @refresh="readTimezone"
+                        />
+                      </template>
+                    </FileListPane>
                   </template>
 
                   <template #fixed>

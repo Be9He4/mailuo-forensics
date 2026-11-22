@@ -15,6 +15,14 @@ import { timelineRequests } from './timeline';
 export * from './timeline';
 import { recoveryRequests } from './recovery';
 export * from './recovery';
+import {
+  timezoneInputSchema,
+  timezoneScopeSchema,
+  type FileTimestampDisplay,
+  type FileTimestamps,
+  type TimestampDisplay,
+} from './timezone';
+export * from './timezone';
 
 export const reportSections = [
   'adapters',
@@ -80,6 +88,18 @@ export const requestSchema = z.discriminatedUnion('operation', [
   ...timelineRequests,
   ...recoveryRequests,
   ...structuredPreviewRequests,
+  z.object({ operation: z.literal('timezones.get'), evidenceId: idSchema }),
+  z.object({
+    operation: z.literal('timezones.set'),
+    evidenceId: idSchema,
+    zone: timezoneInputSchema,
+    scope: timezoneScopeSchema.optional(),
+  }),
+  z.object({
+    operation: z.literal('files.get'),
+    evidenceId: idSchema,
+    path: z.string().min(1).max(4096),
+  }),
   z.object({
     operation: z.literal('files.csv'),
     evidenceId: idSchema,
@@ -403,6 +423,11 @@ export type FileRecord = {
   size: string;
   modifiedAt: string;
   modifiedAtSource?: FileModifiedAtSource;
+  displayModifiedAt?: string;
+  timestampsOriginal?: FileTimestamps;
+  timestampDisplay?: FileTimestampDisplay;
+  timestampTimeZone?: number;
+  timestampUnconvertedFields?: string[];
   readable: boolean;
   deleted: boolean;
   native?: NativeSource;
@@ -456,6 +481,7 @@ export type NativeSource = {
 };
 export type FilePage = {
   items: FileRecord[];
+  timestampDisplay?: TimestampDisplay;
   total: number | null;
   page: number;
   pageSize: number;

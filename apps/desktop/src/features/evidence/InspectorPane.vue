@@ -9,6 +9,7 @@ import type {
 import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
 import BookmarkButton from '../BookmarkButton.vue';
 import FileModifiedTime from '../FileModifiedTime.vue';
+import { modifiedSourceLabel, nativeFileTime } from '../file-time';
 import HexMatchPreview from '../HexMatchPreview.vue';
 import MatchTextPreview from '../MatchTextPreview.vue';
 import RichPreview from '../RichPreview.vue';
@@ -51,6 +52,8 @@ const sourceLabel = computed(() => {
   return props.selected.native ? '原生节点' : '相对路径';
 });
 
+const fileTime = computed(() => (props.selected?.native ? nativeFileTime(props.selected) : null));
+
 const propertyRows = computed(() => {
   if (!props.selected) return [];
   return [
@@ -62,8 +65,15 @@ const propertyRows = computed(() => {
       mono: true,
     },
     { label: '节点 / 路径', value: props.selected.path, mono: true },
-    { label: '源修改时间', value: props.selected.modifiedAt || '未知', mono: true },
-    { label: '时间来源', value: props.selected.modifiedAtSource ?? '—' },
+    ...(fileTime.value
+      ? [
+          { label: '显示修改时间', value: fileTime.value.display, mono: true },
+          { label: '显示时区与来源', value: fileTime.value.basis },
+        ]
+      : []),
+    { label: '源修改时间（原始值）', value: props.selected.modifiedAt || '未知', mono: true },
+    { label: '时间来源', value: modifiedSourceLabel(props.selected) },
+    ...(fileTime.value?.reason ? [{ label: '未转换', value: fileTime.value.reason }] : []),
     { label: '删除标记', value: props.selected.deleted ? '已删除' : '正常' },
     { label: '可读性', value: props.selected.readable ? '可读' : '不可读' },
     { label: '来源类型', value: sourceLabel.value },
@@ -186,6 +196,7 @@ const propertyRows = computed(() => {
       <!-- Keep direct child <pre> for plain text/hex preview to preserve .preview-panel > pre contract -->
       <div v-if="mode === 'props'" class="preview-body-scroll" style="padding: 12px">
         <UiKeyValue
+          class="inspector-properties"
           :rows="propertyRows"
           :raw="
             selected.native
@@ -248,11 +259,18 @@ const propertyRows = computed(() => {
       }}</pre>
 
       <div class="preview-meta-footer">
-        <p v-if="selected.modifiedAtSource" class="muted" style="margin-bottom: 4px">
-          修改时间：<FileModifiedTime :file="selected" />
-        </p>
+        <div v-if="fileTime" class="time-provenance muted" aria-label="文件时间溯源">
+          <div>显示修改时间：<FileModifiedTime :file="selected" /></div>
+          <div>
+            源修改时间（原始值）：<span class="mono">{{ selected.modifiedAt || '未知' }}</span>
+          </div>
+          <div>显示时区与来源：{{ fileTime.basis }}</div>
+          <div>时间来源：{{ modifiedSourceLabel(selected) }}</div>
+          <div v-if="fileTime.reason">未转换：{{ fileTime.reason }}</div>
+        </div>
         <div class="preview-source mono">
-          来源：{{ source?.sourcePath }} · {{ sourceLabel }} {{ selected.path }}<template v-if="mode !== 'structured'">
+          来源：{{ source?.sourcePath }} · {{ sourceLabel }} {{ selected.path
+          }}<template v-if="mode !== 'structured'">
             · 偏移 {{ preview?.offset ?? '0' }} · 读取 {{ preview?.bytesRead ?? 0 }} 字节{{
               preview?.truncated ? ' · 有界预览' : ''
             }}
@@ -272,3 +290,15 @@ const propertyRows = computed(() => {
     </section>
   </aside>
 </template>
+
+<style scoped>
+.inspector-properties :deep(.ui-kv-grid) {
+  grid-template-columns: minmax(100px, 36%) minmax(0, 1fr);
+}
+.time-provenance {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+</style>

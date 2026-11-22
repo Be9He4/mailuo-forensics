@@ -188,6 +188,13 @@ export interface NativeEvidencePort
   extends NativeSearchPort,
     NativeUnlockPort,
     NativeBitlockerPort {
+  timezonesGet?(evidence: EvidenceRecord): Promise<import('@contracts').TimezoneState>;
+  timezonesSet?(
+    evidence: EvidenceRecord,
+    zone: string,
+    scope?: import('@contracts').TimezoneScope,
+  ): Promise<import('@contracts').TimezoneSaved>;
+  fileMetadata?(evidence: EvidenceRecord, nodeId: string): Promise<import('@contracts').FileRecord>;
   bookmarkFile?(
     evidence: EvidenceRecord,
     nodeId: string,

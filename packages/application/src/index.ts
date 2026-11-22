@@ -80,7 +80,7 @@ const savedReads = new Set([
   'acquisition.raw',
   'acquisition.get',
 ]);
-const exclusiveCaseOperations = new Set(['cases.nativeOpen', 'cases.nativeLock']);
+const exclusiveCaseOperations = new Set(['cases.nativeOpen', 'cases.nativeLock', 'timezones.set']);
 const batchBlockedOperations = new Set([
   'files.hash',
   'files.export',
@@ -696,6 +696,16 @@ export async function createApplication(options: {
           data = await evidence.closeNative(request.evidenceId);
           break;
         }
+        case 'timezones.get':
+          data = await evidence.timezonesGet(request.evidenceId);
+          break;
+        case 'timezones.set':
+          tasks.assertEvidenceIdle(request.evidenceId);
+          data = await evidence.timezonesSet(request.evidenceId, request.zone, request.scope);
+          break;
+        case 'files.get':
+          data = await evidence.fileMetadata(request.evidenceId, request.path);
+          break;
         case 'files.list':
           data = await evidence.list(
             request.evidenceId,

@@ -207,6 +207,7 @@ function handleMenuAction(actionId: string) {
     </div>
 
     <template v-if="source?.kind === 'native' && !released">
+      <slot name="timezone" />
       <IosUnlockPanel
         :evidence-id="selectedEvidence"
         :busy="busy"
@@ -254,7 +255,9 @@ function handleMenuAction(actionId: string) {
           </th>
           <th style="width: 72px">类型</th>
           <th style="width: 96px" class="align-right">大小</th>
-          <th style="width: 170px">修改时间 ({{ tzLabel }})</th>
+          <th style="width: 170px">
+            {{ source?.kind === 'native' ? '显示修改时间' : `修改时间 (${tzLabel})` }}
+          </th>
         </tr>
       </template>
       <template #body>

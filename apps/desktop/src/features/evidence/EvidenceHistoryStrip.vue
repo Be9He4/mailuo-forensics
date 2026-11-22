@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
           <button class="button small" @click="copyText(record.destination)">复制位置</button>
         </p>
         <p v-if="record.result?.node?.modifiedAtSource" class="muted">
-          修改时间：<FileModifiedTime :file="record.result.node" />
+          源修改时间：<FileModifiedTime :file="record.result.node" source-only />
         </p>
         <p v-if="record.error" class="inline-error">{{ record.error }}</p>
         <details>
