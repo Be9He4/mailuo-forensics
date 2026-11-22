@@ -36,6 +36,7 @@ const rows = computed(() => {
   add('卷列表索引', s.volumeIndex);
   add('节点 ID', s.nodeId);
   add('显示路径', s.displayPath);
+  add('归档内成员路径', s.memberPath);
   add('数据库', s.database);
   add('表', s.table);
   add('表号', s.tableNumber);

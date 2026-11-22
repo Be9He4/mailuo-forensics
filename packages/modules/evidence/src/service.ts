@@ -130,6 +130,16 @@ export class EvidenceService {
       ? this.native.preview(record, path, offset, length)
       : this.directories.preview(record.sourcePath, path, offset, length);
   }
+  async structuredPreview(
+    id: string,
+    path: string,
+    request: import('@contracts').StructuredPreviewRequest,
+  ) {
+    const record = await this.withFingerprint(this.require(id));
+    if (record.kind !== 'native' || !this.native.structuredPreview)
+      throw new AppError('UNSUPPORTED_OPERATION', '结构化预览需要登记原生检材并选择文件');
+    return this.native.structuredPreview(record, path, request);
+  }
   async csv(id: string, path: string, delimiter: string) {
     const record = await this.withFingerprint(this.require(id));
     if (record.kind !== 'native' || !this.native.csv)

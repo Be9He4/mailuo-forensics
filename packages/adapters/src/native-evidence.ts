@@ -39,6 +39,8 @@ import { LovelyCarveSession } from './lovelycarve';
 import { fingerprintKey } from '@domain/source-fingerprint';
 import { NativeSearchAdapter, nativeCasePath } from './native-search';
 import { readBcp, type BcpCache } from './native-bcp';
+import { readStructuredResult, structuredCommands } from './native-structured-preview';
+import type { StructuredPreviewRequest, StructuredPreviewResult } from '@contracts';
 import { csvTableSchema, csvDelimiterSchema, type CsvReadResult } from '@contracts';
 import { checkedOutputPath } from './output-path';
 import { NativeRecovery } from './native-recovery';
@@ -935,7 +937,9 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     } catch (error) {
       if (error instanceof AppError && error.code === 'EVIDENCE_REFRESHING') throw error;
       if (
-        (command.startsWith('bcp ') || command.startsWith('carve ')) &&
+        (command.startsWith('bcp ') ||
+          command.startsWith('carve ') ||
+          Object.values(structuredCommands).some((previewCommand) => previewCommand === command)) &&
         error instanceof AppError &&
         !error.code.startsWith('ENGINE_') &&
         error.code !== 'SOURCE_CHANGED' &&
@@ -1214,6 +1218,45 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       request,
       (command, args) => this.request(evidence, state, command, args),
       () => this.sessions.get(evidence.id)?.generation === generation,
+    );
+  }
+  async structuredPreview(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    request: StructuredPreviewRequest,
+  ): Promise<StructuredPreviewResult> {
+    const entry = this.sessions.get(evidence.id);
+    invariant(entry, 'ENGINE_SESSION_CLOSED', '请先打开原生检材并重新选择文件');
+    const generation = entry.generation;
+    const state = await entry.ready;
+    const { imageId, selectedVolume } = state;
+    const assertCurrent = () => {
+      invariant(
+        this.sessions.get(evidence.id)?.generation === generation,
+        'ENGINE_SESSION_CLOSED',
+        '结构化预览所属会话已释放或刷新',
+      );
+      this.readable(state);
+      invariant(
+        state.imageId === imageId && state.selectedVolume === selectedVolume,
+        'NODE_CONTEXT',
+        '原生文件视图已切换，请重新选择文件',
+      );
+    };
+    assertCurrent();
+    await this.fileNode(evidence, state, nodeId);
+    assertCurrent();
+    const args =
+      request.operation === 'files.zipMember'
+        ? { imageId, nodeId, memberPath: request.memberPath, maxBytes: request.maxBytes }
+        : { imageId, nodeId };
+    const raw = await this.request(evidence, state, structuredCommands[request.operation], args);
+    assertCurrent();
+    return readStructuredResult(
+      request,
+      raw,
+      this.source(evidence, state, nodeId),
+      this.displayPath(state, nodeId),
     );
   }
   async csv(evidence: EvidenceRecord, nodeId: string, delimiter: string): Promise<CsvReadResult> {

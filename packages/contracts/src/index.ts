@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { sqliteKeySchema } from './sqlite-preview';
 import { csvDelimiterSchema } from './csv-preview';
 export * from './csv-preview';
+import { structuredPreviewRequests } from './structured-preview';
+export * from './structured-preview';
 export * from './sqlite-preview';
 export * from './realm-preview';
 export * from './rich-preview';
@@ -77,6 +79,7 @@ export const requestSchema = z.discriminatedUnion('operation', [
   }),
   ...timelineRequests,
   ...recoveryRequests,
+  ...structuredPreviewRequests,
   z.object({
     operation: z.literal('files.csv'),
     evidenceId: idSchema,

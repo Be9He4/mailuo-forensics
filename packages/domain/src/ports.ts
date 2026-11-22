@@ -208,6 +208,11 @@ export interface NativeEvidencePort
     request: import('@contracts').TimelineRequest,
     signal?: AbortSignal,
   ): Promise<unknown>;
+  structuredPreview?(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    request: import('@contracts').StructuredPreviewRequest,
+  ): Promise<import('@contracts').StructuredPreviewResult>;
   csv?(
     evidence: EvidenceRecord,
     nodeId: string,

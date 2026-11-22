@@ -403,7 +403,7 @@ export function useEvidenceWorkspace() {
       if (current === generation) {
         preview.value = result;
         if (targetMode) mode.value = targetMode;
-        else if (!['sqlite', 'realm', 'rich', 'csv', 'props'].includes(mode.value))
+        else if (!['sqlite', 'realm', 'rich', 'csv', 'structured', 'props'].includes(mode.value))
           mode.value = result.binary ? 'hex' : 'text';
       }
     } catch (reason) {

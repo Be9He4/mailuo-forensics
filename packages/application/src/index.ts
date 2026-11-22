@@ -720,6 +720,13 @@ export async function createApplication(options: {
             request.length,
           );
           break;
+        case 'files.binary':
+        case 'files.gguf':
+        case 'files.zip':
+        case 'files.zipMember':
+        case 'files.vimSwap':
+          data = await evidence.structuredPreview(request.evidenceId, request.path, request);
+          break;
         case 'files.csv':
           data = await evidence.csv(request.evidenceId, request.path, request.delimiter);
           break;

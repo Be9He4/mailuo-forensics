@@ -1,5 +1,14 @@
 # 开发状态
 
+**2026-11-22 · 阶段 1.4：LC10 剩余结构化预览**
+
+在检材分析中选择原生可读文件，打开「结构化」并读取。LC-084（二进制 PE／ELF／Mach-O）、LC-085（GGUF）、LC-086／087（ZIP 目录与成员读取）、LC-089（Vim Swap）均经固定 LovelyCarve CLI 接入。保留原生诊断和截断标记；大小、偏移与地址无损传输。来源为结构化逻辑定位；ZIP 成员同时显示归档节点和归档内路径。SQLite workspace 保持 schema v10。
+
+- **Linux x86_64 · Ubuntu 24.04 WSL2 / WSLg：** 上游补丁核验、`pnpm check`、`pnpm test:native`、`pnpm test:desktop` 和两条 LC10 验证脚本按顺序通过。新增 7 项 Vitest；全套 45 个文件、236 项通过、4 项跳过。日志：`.work/stage-1.4-x4Yl7h/`。
+- **原生差分：** 固定 JSONL CLI 与 `createApplication()` 的 6 份合成报告逐字段一致（ELF64、PE32+、Mach-O 64、GGUF v3、ZIP、Vim Swap）；5 次 ZIP 成员读取与独立明文逐字节一致，包括 UTF-8、二进制、嵌套路径、5 字节截断和默认 1 MiB 上限。8 个原生失败的错误码和信息一致；12 份样本 SHA-256 未变。差分明细：`.work/lc10-structured-native-Zo5p7U/result.json`。
+- **生产 Electron：** 从登记原生目录到五入口预览，覆盖键盘、ZIP 文本／十六进制、截断提示、加密标记与损坏成员校验错误、Vim Swap 行和来源面板；换文件、换视图和释放会话后的晚到回包不复现旧内容。零 `pageErrors`。截图与结果：`.work/lc10-structured-desktop-E02QY1/`。
+- **已知限制和待办：** ZIP 成员只预览 Stored／Deflate 的普通文件，默认最多 1 MiB；达到上限的结果不代表通过完整 CRC 校验。原生 ZIP 归档读取上限为 128 MiB，中央目录超出读取窗口时不能解析。Vim Swap 文本由原生扫描数据块提取，行序不是原缓冲区顺序。本轮未覆盖复杂真实样本（如 Mach-O universal、复杂 PE 导入／资源、大型 GGUF、ZIP64／大型目录或真实加密归档、不同 Vim Swap 布局），Windows x64 固定 Release CLI 与生产桌面待复验；不更新历史验收回执。
+
 **2026-11-22 · 阶段 1.3：任务中断留痕与结构化来源**
 
 前置提交：`553daeb`（阶段 1.1，P0-09 内存修复）和 `649fd7f`（阶段 1.2，LovelyCarve 补丁收口）。

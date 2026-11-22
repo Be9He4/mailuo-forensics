@@ -14,6 +14,7 @@ import MatchTextPreview from '../MatchTextPreview.vue';
 import RichPreview from '../RichPreview.vue';
 import CsvPreview from '../CsvPreview.vue';
 import RealmPreview from '../RealmPreview.vue';
+import StructuredPreview from '../StructuredPreview.vue';
 import SqlitePreview from '../SqlitePreview.vue';
 import UiEmpty from '../../ui/UiEmpty.vue';
 import UiKeyValue from '../../ui/UiKeyValue.vue';
@@ -112,33 +113,12 @@ const propertyRows = computed(() => {
         </div>
 
         <div class="preview-toolbar">
-          <div class="segmented">
+          <div class="segmented" role="group" aria-label="文件预览">
             <button :class="{ active: mode === 'text' }" @click="emit('update:mode', 'text')">
               文本
             </button>
             <button :class="{ active: mode === 'hex' }" @click="emit('update:mode', 'hex')">
               十六进制
-            </button>
-            <button
-              v-if="source?.kind === 'native'"
-              :class="{ active: mode === 'sqlite' }"
-              @click="emit('update:mode', 'sqlite')"
-            >
-              SQLite
-            </button>
-            <button
-              v-if="source?.kind === 'native'"
-              :class="{ active: mode === 'realm' }"
-              @click="emit('update:mode', 'realm')"
-            >
-              Realm
-            </button>
-            <button
-              v-if="source?.kind === 'native'"
-              :class="{ active: mode === 'csv' }"
-              @click="emit('update:mode', 'csv')"
-            >
-              CSV／TSV
             </button>
             <button
               v-if="source?.kind === 'native'"
@@ -149,6 +129,35 @@ const propertyRows = computed(() => {
             </button>
             <button :class="{ active: mode === 'props' }" @click="emit('update:mode', 'props')">
               属性
+            </button>
+          </div>
+          <div v-if="source?.kind === 'native'" class="segmented" role="group" aria-label="结构化格式">
+            <button
+              :class="{ active: mode === 'sqlite' }"
+              @click="emit('update:mode', 'sqlite')"
+            >
+              SQLite
+            </button>
+            <button
+              :class="{ active: mode === 'realm' }"
+              @click="emit('update:mode', 'realm')"
+            >
+              Realm
+            </button>
+            <button
+              :class="{ active: mode === 'csv' }"
+              @click="emit('update:mode', 'csv')"
+            >
+              CSV／TSV
+            </button>
+            <button
+              v-if="source?.kind === 'native' && selected.kind === 'file' && selected.readable"
+              :disabled="released"
+              :class="{ active: mode === 'structured' }"
+              :aria-pressed="mode === 'structured'"
+              @click="emit('update:mode', 'structured')"
+            >
+              结构化
             </button>
           </div>
         </div>
@@ -184,6 +193,15 @@ const propertyRows = computed(() => {
               : undefined
           "
           raw-label="原生来源与原始元数据"
+        />
+      </div>
+      <div v-else-if="mode === 'structured'" class="preview-body-scroll">
+        <StructuredPreview
+          v-if="source?.kind === 'native' && selected.kind === 'file' && selected.readable && !released"
+          :evidence-id="selectedEvidence"
+          :path="selected.path"
+          :name="selected.name"
+          :revision="viewRevision"
         />
       </div>
       <div v-else-if="mode === 'rich'" class="preview-body-scroll">
@@ -234,10 +252,11 @@ const propertyRows = computed(() => {
           修改时间：<FileModifiedTime :file="selected" />
         </p>
         <div class="preview-source mono">
-          来源：{{ source?.sourcePath }} · {{ sourceLabel }} {{ selected.path }} · 偏移
-          {{ preview?.offset ?? '0' }} · 读取 {{ preview?.bytesRead ?? 0 }} 字节{{
-            preview?.truncated ? ' · 有界预览' : ''
-          }}
+          来源：{{ source?.sourcePath }} · {{ sourceLabel }} {{ selected.path }}<template v-if="mode !== 'structured'">
+            · 偏移 {{ preview?.offset ?? '0' }} · 读取 {{ preview?.bytesRead ?? 0 }} 字节{{
+              preview?.truncated ? ' · 有界预览' : ''
+            }}
+          </template>
         </div>
         <details v-if="selected.native && mode !== 'props'" class="native-details">
           <summary>原生来源与原始元数据</summary>
