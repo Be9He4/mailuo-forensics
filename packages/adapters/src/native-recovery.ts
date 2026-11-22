@@ -13,11 +13,13 @@ import type {
   RecoveryScan,
 } from '@contracts';
 import { invariant } from '@domain/errors';
+import { sourceRefSchema, sourceU64 } from '@contracts';
 
 const uuid = z.string().uuid();
 const unsigned = z
   .union([z.number().int().nonnegative().refine(Number.isSafeInteger), z.string().regex(/^\d+$/)])
-  .transform(String);
+  .transform(String)
+  .pipe(sourceU64);
 const counts = z.object({
   recovered: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
@@ -85,7 +87,7 @@ const files = z.object({
   candidates: z.array(
     z.object({
       id: z.string(),
-      volumeIndex: z.number().int().nonnegative(),
+      volumeIndex: z.number().int().nonnegative().refine(Number.isSafeInteger),
       path: z.string(),
       readable: z.boolean(),
       node: z.object({ name: z.string(), id: z.string(), size: unsigned, deleted: z.boolean() }),
@@ -126,6 +128,7 @@ export class NativeRecovery {
     private readonly query: Query,
     private readonly imageId: string,
     private readonly scratchRoot: string,
+    private readonly evidenceId?: string,
   ) {}
 
   async options() {
@@ -214,6 +217,7 @@ export class NativeRecovery {
           size: item.node.size,
           readable: item.readable,
           warning: allocationWarning(item.clusterAllocation),
+          sourceRef: this.ntfsSource(item, partition),
         });
       }
     }
@@ -226,6 +230,43 @@ export class NativeRecovery {
     };
     this.scans.set(mode, { summary, items });
     return summary;
+  }
+
+  private ntfsSource(item: z.infer<typeof files>['candidates'][number], partition?: number) {
+    const result = item.clusterAllocation;
+    const location = {
+      evidenceId: this.evidenceId,
+      volumeIndex: String(item.volumeIndex),
+      partitionId: partition === undefined ? undefined : String(partition),
+      nodeId: item.node.id,
+      displayPath: item.path,
+    };
+    if (result?.status === 'checked' && result.allocatedRanges.length) {
+      return sourceRefSchema.parse({
+        ...location,
+        basis: 'physical-ranges',
+        ranges: result.allocatedRanges.map(({ startLcn, clusterCount }) => ({
+          offset: startLcn,
+          length: clusterCount,
+          unit: 'clusters',
+          allocated: true,
+        })),
+        rangesTruncated: result.rangesTruncated,
+        limitation:
+          '仅列出 $Bitmap 显示已分配的卷内簇；这些区间不是完整文件布局，也不能证明原字节已被覆盖',
+      });
+    }
+    return sourceRefSchema.parse({
+      ...location,
+      basis: 'logical-only',
+      rangesTruncated: result?.status === 'checked' ? result.rangesTruncated : undefined,
+      limitation:
+        result?.status === 'checked'
+          ? '没有返回已分配的簇区间；$Bitmap 核对不提供完整文件布局'
+          : result?.status === 'notApplicable'
+            ? '此候选不适用簇分配核对，未返回物理区间'
+            : '簇分配状态未知，未返回可核对的物理区间',
+    });
   }
 
   private get(scanId: string) {
@@ -245,6 +286,13 @@ export class NativeRecovery {
           id: row.id,
           name: row.formatId.toUpperCase(),
           source: '检材字节偏移 ' + row.offset,
+          sourceRef: sourceRefSchema.parse({
+            basis: 'carved-offset',
+            evidenceId: this.evidenceId,
+            partitionId: summary.partition === undefined ? undefined : String(summary.partition),
+            ranges: [{ offset: row.offset, length: row.length, unit: 'bytes' }],
+            limitation: '偏移位于引擎扫描的检材字节流，不是宿主文件或设备的绝对物理地址',
+          }),
           size: row.length,
           readable: true,
           ...(row.readFault ? { warning: badRead } : {}),

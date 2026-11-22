@@ -42,7 +42,7 @@ it('migrates v1 with a standalone snapshot including committed WAL data and back
     } finally {
       snapshot.close();
     }
-    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(9);
+    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
     repository.close();
     repository = new SqliteWorkspaceRepository(root);
     expect((await readdir(root)).filter((file) => file.startsWith('workspace.v1-backup-'))).toEqual(
@@ -163,7 +163,7 @@ it('migrates v4 once with a complete WAL backup and refuses future schema versio
   const repository = new SqliteWorkspaceRepository(root);
   try {
     expect(repository.listEvidenceOperations('e', 0, 20).items).toEqual([]);
-    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(9);
+    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
     const name = (await readdir(root)).find((n) => n.startsWith('workspace.v4-backup-'))!;
     const backup = new DatabaseSync(join(root, name), { readOnly: true });
     try {
@@ -176,10 +176,10 @@ it('migrates v4 once with a complete WAL backup and refuses future schema versio
   } finally {
     repository.close();
   }
-  writer.exec('PRAGMA user_version=10');
+  writer.exec('PRAGMA user_version=11');
   try {
     expect(() => new SqliteWorkspaceRepository(root)).toThrow(/拒绝降级/);
-    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
   } finally {
     writer.close();
   }
@@ -203,6 +203,7 @@ it('migrates v8 without changing archived cases or detached evidence, and preser
   initial.close();
   const writer = new DatabaseSync(join(root, 'workspace.sqlite'));
   writer.exec(`
+    DROP TABLE task_runs;
     DROP TABLE case_bookmarks;
     PRAGMA user_version=8;
     INSERT INTO cases VALUES ('c','归档案件','created','archived');
@@ -212,7 +213,7 @@ it('migrates v8 without changing archived cases or detached evidence, and preser
   `);
   const repository = new SqliteWorkspaceRepository(root);
   try {
-    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(9);
+    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
     expect(repository.getCase('c')?.archivedAt).toBe('archived');
     expect(repository.getEvidence('e')?.detachedAt).toBe('detached');
     expect(repository.listBookmarks('c')).toEqual([]);

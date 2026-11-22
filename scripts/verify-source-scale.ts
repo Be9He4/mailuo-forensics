@@ -201,7 +201,7 @@ try {
 
     const db = new DatabaseSync(join(dataRoot, 'workspace.sqlite'), { readOnly: true });
     try {
-      assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 9);
+      assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 10);
       const records = db
         .prepare('SELECT record FROM evidence_operations WHERE evidenceId=?')
         .all(e.id)

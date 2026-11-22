@@ -231,7 +231,7 @@ describe('schema v6 migration and recovery', () => {
     f.repo.close();
     const writer = new DatabaseSync(join(f.root, 'workspace.sqlite'));
     writer.exec(
-      'DROP TABLE collection_jobs;DROP TABLE acquisition_runs;DROP TABLE acquisition_attachments;DROP TABLE acquisition_bundles;ALTER TABLE cases DROP COLUMN archivedAt;ALTER TABLE evidence DROP COLUMN detachedAt;PRAGMA user_version=5;PRAGMA journal_mode=WAL;PRAGMA wal_autocheckpoint=0;',
+      'DROP TABLE task_runs;DROP TABLE collection_jobs;DROP TABLE acquisition_runs;DROP TABLE acquisition_attachments;DROP TABLE acquisition_bundles;ALTER TABLE cases DROP COLUMN archivedAt;ALTER TABLE evidence DROP COLUMN detachedAt;PRAGMA user_version=5;PRAGMA journal_mode=WAL;PRAGMA wal_autocheckpoint=0;',
     );
     writer
       .prepare('INSERT INTO acquisitions VALUES(?,?,?,?)')
@@ -239,7 +239,7 @@ describe('schema v6 migration and recovery', () => {
     let migrated: SqliteWorkspaceRepository | undefined;
     try {
       migrated = new SqliteWorkspaceRepository(f.root);
-      expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(9);
+      expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
       const backups = (await readdir(f.root)).filter((n) => n.startsWith('workspace.v5-backup-'));
       expect(backups).toHaveLength(1);
       const snapshot = new DatabaseSync(join(f.root, backups[0]), { readOnly: true });
@@ -267,7 +267,7 @@ describe('schema v6 migration and recovery', () => {
     const writer = new DatabaseSync(join(f.root, 'workspace.sqlite'));
     try {
       writer.exec(
-        'DROP TABLE collection_jobs;DROP TABLE acquisition_runs;DROP TABLE acquisition_attachments;DROP TABLE acquisition_bundles;PRAGMA user_version=5;CREATE INDEX acquisition_bundles_report ON cases(name);',
+        'DROP TABLE task_runs;DROP TABLE collection_jobs;DROP TABLE acquisition_runs;DROP TABLE acquisition_attachments;DROP TABLE acquisition_bundles;PRAGMA user_version=5;CREATE INDEX acquisition_bundles_report ON cases(name);',
       );
       expect(() => new SqliteWorkspaceRepository(f.root)).toThrow();
       expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(5);

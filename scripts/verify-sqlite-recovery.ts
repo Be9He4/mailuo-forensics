@@ -56,6 +56,19 @@ try {
   const recovered = await call('files.sqliteRecovery', await args('deleted.sqlite'));
   assert.equal(recovered.kind, 'recovery');
   assert.equal(recovered.readBasis, 'native-recovery-read');
+  for (const { sourceRef, page, offset, walFrame, overflowPages, rowid, link, origin } of recovered
+    .data.records) {
+    assert.equal(sourceRef.basis, 'logical-only');
+    assert.equal(sourceRef.recordBasis, 'sqlite-recovery');
+    assert.equal(sourceRef.page, page ?? undefined);
+    assert.equal(sourceRef.pageOffset, offset ?? undefined);
+    assert.equal(sourceRef.walFrame, walFrame ?? undefined);
+    assert.equal(sourceRef.rowId, rowid ?? undefined);
+    assert.deepEqual(sourceRef.overflowPages, overflowPages);
+    assert.equal(sourceRef.link, link);
+    assert.equal(sourceRef.origin, origin);
+    assert.equal(sourceRef.ranges, undefined);
+  }
   const markers = recovered.data.records
     .flatMap((r: any) =>
       r.values.filter((v: any) => v.kind === 'text').map((v: any) => String(v.value)),

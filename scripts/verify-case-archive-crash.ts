@@ -225,7 +225,7 @@ async function scenario(root: string, operation: Operation, boundary: Boundary) 
     await app.close();
   }
   const before = readWorkspace(dataRoot, a.id, target.id);
-  assert.equal(before.schema, 9);
+  assert.equal(before.schema, 10);
   assert.equal(before.journal, 'wal');
   assert.equal(before.integrity, 'ok');
   assert.deepEqual(before.brokenReferences, []);
@@ -373,7 +373,7 @@ if (process.argv[2] === '--child') {
       {
         passed: true,
         gate: 'P1-04',
-        schemaVersion: 9,
+        schemaVersion: 10,
         journal: 'wal',
         surface: 'application-process-with-fixed-lovelycarve-cli',
         platform: process.platform,

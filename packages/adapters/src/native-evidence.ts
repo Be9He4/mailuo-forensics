@@ -43,6 +43,12 @@ import { csvTableSchema, csvDelimiterSchema, type CsvReadResult } from '@contrac
 import { checkedOutputPath } from './output-path';
 import { NativeRecovery } from './native-recovery';
 import {
+  databaseSource,
+  sqliteRowSources,
+  sqliteRecoverySource,
+  realmRowSource,
+} from './database-source-ref';
+import {
   nativeTimelineBuild,
   nativeTimelineExport,
   timelineQuery,
@@ -998,6 +1004,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
             ),
           imageId,
           this.dataRoot,
+          evidence.id,
         ),
       };
     }
@@ -1254,7 +1261,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   ): Promise<RealmReadResult> {
     const state = await this.state(evidence);
     this.readable(state);
-    await this.fileNode(evidence, state, nodeId);
+    const node = await this.fileNode(evidence, state, nodeId);
     const args: Record<string, unknown> = { nodeId };
     if (options.kind === 'rows') {
       invariant(options.tableNumber !== undefined, 'REALM_TABLE', '请选择 Realm 表');
@@ -1298,7 +1305,20 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       'ENGINE_SCHEMA',
       'Realm 分页的行号、列数或返回条数不一致',
     );
-    return { kind: 'rows', readBasis: 'native-cached-bytes', source, requestedOffset, data };
+    const ref = databaseSource(source, this.displayPath(state, nodeId), node.name);
+    return {
+      kind: 'rows',
+      readBasis: 'native-cached-bytes',
+      source,
+      requestedOffset,
+      data: {
+        ...data,
+        rows: data.rows.map((row) => ({
+          ...row,
+          sourceRef: realmRowSource(ref, options.tableNumber!, row.index),
+        })),
+      },
+    };
   }
   async sqlite(
     evidence: EvidenceRecord,
@@ -1339,13 +1359,22 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       'SQLite 分析所属会话已释放',
     );
     const source = this.source(evidence, state, nodeId);
-    if (options.kind === 'recovery')
+    const ref = databaseSource(source, this.displayPath(state, nodeId), node.name);
+    if (options.kind === 'recovery') {
+      const data = checked(sqliteRecoverySchema, raw);
       return {
         kind: 'recovery',
         readBasis: 'native-recovery-read',
         source,
-        data: checked(sqliteRecoverySchema, raw),
+        data: {
+          ...data,
+          records: data.records.map((row) => ({
+            ...row,
+            sourceRef: sqliteRecoverySource(ref, row),
+          })),
+        },
       };
+    }
     if (options.kind === 'schema')
       return {
         kind: 'schema',
@@ -1367,7 +1396,13 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       'ENGINE_SCHEMA',
       'SQLite 分页返回的偏移或条数不一致',
     );
-    return { kind: 'rows', source, readBasis: 'native-cached-import', data };
+    return {
+      kind: 'rows',
+      source,
+      readBasis: 'native-cached-import',
+      data,
+      rowSources: sqliteRowSources(ref, options.table!, data.offset, data.rows.length),
+    };
   }
   async preview(
     evidence: EvidenceRecord,

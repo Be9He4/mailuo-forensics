@@ -51,6 +51,12 @@ try {
   await panel.getByLabel('Realm 表', { exact: true }).selectOption('0');
   await panel.locator('.realm-rows').waitFor();
   assert.equal(await panel.locator('tbody tr').count(), 50);
+  await panel.getByRole('button', { name: '定位 Realm 第 0 行', exact: true }).click();
+  const source = panel.getByRole('region', { name: '来源定位' });
+  assert.match(await source.innerText(), /仅逻辑定位[\s\S]*Realm 表记录/);
+  await source.getByLabel('来源定位字段').selectOption({ index: 1 });
+  assert.match(await source.innerText(), /字段序号（从 0 起）/);
+  await panel.getByRole('button', { name: '定位 Realm 第 0 行', exact: true }).click();
   assert(
     (await panel.locator('.realm-rows').innerText()).includes(
       '1970-01-01T00:02:03.000000456+00:00',

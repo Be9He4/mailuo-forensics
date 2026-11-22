@@ -22,6 +22,7 @@ import type {
 } from '@contracts';
 import type { WorkspaceRepository } from '@domain/ports';
 import { EvidenceHashJournal } from './evidence-hash-journal';
+import { SqliteTaskJournal, taskRunTables } from './task-journal';
 
 export class SqliteWorkspaceRepository implements WorkspaceRepository {
   deliveryRows(caseId: string): import('@contracts').DeliveryRows {
@@ -85,70 +86,64 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     }
   }
   private readonly database: DatabaseSync;
+  readonly taskJournal: SqliteTaskJournal;
   private readonly hashJournalPath: string;
   private hashJournal?: EvidenceHashJournal;
   constructor(root: string) {
     mkdirSync(root, { recursive: true });
     this.hashJournalPath = join(root, 'pending-evidence-hashes.sqlite');
     this.database = new DatabaseSync(join(root, 'workspace.sqlite'));
+    this.taskJournal = new SqliteTaskJournal(this.database);
     const version = this.database.prepare('PRAGMA user_version').get()?.user_version;
-    if (
-      version !== 0 &&
-      version !== 1 &&
-      version !== 2 &&
-      version !== 3 &&
-      version !== 4 &&
-      version !== 5 &&
-      version !== 6 &&
-      version !== 7 &&
-      version !== 8 &&
-      version !== 9
-    ) {
+    if (typeof version !== 'number' || !Number.isInteger(version) || version < 0 || version > 10) {
       this.database.close();
       throw new Error('此工作区数据库版本不受当前应用支持，拒绝降级写入');
     }
     try {
-      if (
-        version === 1 ||
-        version === 2 ||
-        version === 3 ||
-        version === 4 ||
-        version === 5 ||
-        version === 6 ||
-        version === 7 ||
-        version === 8
-      ) {
+      this.database.exec('PRAGMA busy_timeout=5000;');
+      if (version > 0 && version < 10) {
         // VACUUM INTO includes committed WAL contents in a standalone snapshot.
         this.database
           .prepare('VACUUM INTO ?')
           .run(join(root, `workspace.v${version}-backup-${randomUUID()}.sqlite`));
         this.database.exec('BEGIN IMMEDIATE');
-        if (version === 1)
-          this.database.exec('ALTER TABLE evidence ADD COLUMN sourceFingerprint TEXT');
-        if (version < 3)
-          this.database.exec(
-            'CREATE TABLE file_operations (id TEXT PRIMARY KEY, caseId TEXT NOT NULL REFERENCES cases(id), evidenceId TEXT NOT NULL REFERENCES evidence(id), finishedAt TEXT NOT NULL, record TEXT NOT NULL); CREATE INDEX file_operations_case_time ON file_operations(caseId, finishedAt DESC, id);',
-          );
-        if (version < 4)
-          this.database.exec(
-            'CREATE TABLE search_runs (id TEXT PRIMARY KEY, evidenceId TEXT NOT NULL REFERENCES evidence(id), record TEXT NOT NULL); CREATE INDEX search_runs_evidence ON search_runs(evidenceId); ',
-          );
-        if (version < 5)
-          this.database.exec(
-            'CREATE TABLE evidence_operations (id TEXT PRIMARY KEY, evidenceId TEXT NOT NULL REFERENCES evidence(id), finishedAt TEXT NOT NULL, record TEXT NOT NULL); CREATE INDEX evidence_operations_time ON evidence_operations(evidenceId, finishedAt DESC, id); ',
-          );
-        if (version < 7)
-          this.database.exec(
-            (version < 6 ? this.bundleTables().replaceAll('IF NOT EXISTS ', '') : '') +
-              this.collectionTables().replaceAll('IF NOT EXISTS ', ''),
-          );
-        if (version < 8)
-          this.database.exec(
-            'ALTER TABLE cases ADD COLUMN archivedAt TEXT; ALTER TABLE evidence ADD COLUMN detachedAt TEXT;',
-          );
-        this.database.exec(this.bookmarkTable() + 'PRAGMA user_version=9; COMMIT;');
+        const current = this.database.prepare('PRAGMA user_version').get()?.user_version;
+        if (current === version) {
+          if (version === 1)
+            this.database.exec('ALTER TABLE evidence ADD COLUMN sourceFingerprint TEXT');
+          if (version < 3)
+            this.database.exec(
+              'CREATE TABLE file_operations (id TEXT PRIMARY KEY, caseId TEXT NOT NULL REFERENCES cases(id), evidenceId TEXT NOT NULL REFERENCES evidence(id), finishedAt TEXT NOT NULL, record TEXT NOT NULL); CREATE INDEX file_operations_case_time ON file_operations(caseId, finishedAt DESC, id);',
+            );
+          if (version < 4)
+            this.database.exec(
+              'CREATE TABLE search_runs (id TEXT PRIMARY KEY, evidenceId TEXT NOT NULL REFERENCES evidence(id), record TEXT NOT NULL); CREATE INDEX search_runs_evidence ON search_runs(evidenceId); ',
+            );
+          if (version < 5)
+            this.database.exec(
+              'CREATE TABLE evidence_operations (id TEXT PRIMARY KEY, evidenceId TEXT NOT NULL REFERENCES evidence(id), finishedAt TEXT NOT NULL, record TEXT NOT NULL); CREATE INDEX evidence_operations_time ON evidence_operations(evidenceId, finishedAt DESC, id); ',
+            );
+          if (version < 7)
+            this.database.exec(
+              (version < 6 ? this.bundleTables().replaceAll('IF NOT EXISTS ', '') : '') +
+                this.collectionTables().replaceAll('IF NOT EXISTS ', ''),
+            );
+          if (version < 8)
+            this.database.exec(
+              'ALTER TABLE cases ADD COLUMN archivedAt TEXT; ALTER TABLE evidence ADD COLUMN detachedAt TEXT;',
+            );
+          if (version < 9) this.database.exec(this.bookmarkTable());
+          this.database.exec(taskRunTables + 'PRAGMA user_version=10;');
+        } else if (current !== 10) {
+          throw new Error('备份期间工作区数据库版本发生变化，请重新打开');
+        }
+        this.database.exec('COMMIT');
       }
-      this.database.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;
+      this.database.exec(
+        'PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;',
+      );
+      if (version === 0) this.database.exec('BEGIN IMMEDIATE');
+      this.database.exec(`
       CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, name TEXT NOT NULL, createdAt TEXT NOT NULL, archivedAt TEXT);
       CREATE TABLE IF NOT EXISTS evidence (id TEXT PRIMARY KEY, caseId TEXT NOT NULL REFERENCES cases(id), name TEXT NOT NULL, sourcePath TEXT NOT NULL, kind TEXT NOT NULL, createdAt TEXT NOT NULL, sourceFingerprint TEXT, detachedAt TEXT, UNIQUE(caseId, sourcePath));
       CREATE TABLE IF NOT EXISTS acquisitions (id TEXT PRIMARY KEY, caseId TEXT NOT NULL REFERENCES cases(id), record TEXT NOT NULL, raw TEXT NOT NULL);
@@ -159,9 +154,15 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       CREATE TABLE IF NOT EXISTS evidence_operations (id TEXT PRIMARY KEY, evidenceId TEXT NOT NULL REFERENCES evidence(id), finishedAt TEXT NOT NULL, record TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS evidence_operations_time ON evidence_operations(evidenceId, finishedAt DESC, id);
       ${this.bookmarkTable()}
-      PRAGMA user_version=9;`);
+      `);
       this.database.exec(this.bundleTables());
       this.database.exec(this.collectionTables());
+      if (version === 0) {
+        const current = this.database.prepare('PRAGMA user_version').get()?.user_version;
+        if (current === 0) this.database.exec(taskRunTables + 'PRAGMA user_version=10;');
+        else if (current !== 10) throw new Error('初始化期间数据库版本发生变化，请重新打开');
+        this.database.exec('COMMIT');
+      }
       for (const row of this.database.prepare('SELECT record FROM collection_jobs').all()) {
         const job = JSON.parse(String(row.record)) as CollectionJob;
         if (['running', 'importing'].includes(job.state))
@@ -193,6 +194,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
             finishedAt: new Date().toISOString(),
           });
       }
+      this.taskJournal.reconcile(new Date().toISOString());
       if (existsSync(this.hashJournalPath)) {
         this.hashJournal = new EvidenceHashJournal(this.hashJournalPath);
         this.hashJournal.reconcile((record) => {

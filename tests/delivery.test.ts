@@ -390,7 +390,7 @@ describe('immutable case delivery snapshot', () => {
       f.service.export(f.caseId, snap.snapshotId, f.root);
       await f.tasks.close();
       const s = f.capture()!;
-      expect(s.tool.databaseVersion).toBe(9);
+      expect(s.tool.databaseVersion).toBe(10);
       for (const section of [
         'physicalHashes',
         'logicalHashes',

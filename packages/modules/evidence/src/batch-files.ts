@@ -164,6 +164,7 @@ export class BatchFileService {
         progress();
         return result;
       },
+      destinationRoot ? 'batch-export' : 'batch-hash',
     );
   }
 }

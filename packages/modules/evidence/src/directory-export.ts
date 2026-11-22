@@ -260,6 +260,7 @@ export class DirectoryExportService {
         progress();
         return result;
       },
+      'directory-export',
     );
   }
 }

@@ -108,6 +108,9 @@ try {
     });
     const before = snapshot(v8);
     assert.equal(before.history.length, 1);
+    const currentSchema = v8.prepare('PRAGMA user_version').get()?.user_version;
+    assert(appRoot ? currentSchema === 9 || currentSchema === 10 : currentSchema === 10);
+    if (currentSchema === 10) v8.exec('DROP TABLE task_runs');
     v8.exec('DROP TABLE case_bookmarks; PRAGMA user_version=8');
     v8.close();
     app = await launch();
@@ -119,7 +122,7 @@ try {
     const migrated = new DatabaseSync(dbPath, { readOnly: true });
     try {
       assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version, 8);
-      assert.equal(migrated.prepare('PRAGMA user_version').get()?.user_version, 9);
+      assert.equal(migrated.prepare('PRAGMA user_version').get()?.user_version, currentSchema);
       assert.deepEqual(snapshot(backup), before);
       assert.deepEqual(snapshot(migrated), before);
     } finally {

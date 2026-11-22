@@ -120,7 +120,7 @@ try {
 for (const input of inputs) assert.equal(sha(await readFile(input.path)), input.sha256);
 const readOnly = new DatabaseSync(dbPath, { readOnly: true });
 try {
-  assert.equal(readOnly.prepare('PRAGMA user_version').get()!.user_version, 9);
+  assert.equal(readOnly.prepare('PRAGMA user_version').get()!.user_version, 10);
   const names = readOnly.prepare('SELECT id, name FROM cases ORDER BY id').all();
   assert.deepEqual(
     names.map((row) => ({ ...row })),

@@ -229,7 +229,10 @@ const deliveryNotes = [
   'manifest.json 清单列出 summary.json / summary.html；清单自身大小与 SHA-256 在任务完成结果中返回，避免自引用。',
 ];
 
-function pickKeys(source: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+function pickKeys(
+  source: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i]!;
@@ -523,6 +526,8 @@ export class DeliveryService {
       (signal, progress) => this.output.export(snapshot, destination, signal, progress),
       caseId,
       true,
+      undefined,
+      { journalKind: 'delivery-export' },
     );
   }
 }

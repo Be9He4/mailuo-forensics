@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { NativeSource } from './index';
+import { sourceRefSchema } from './source-ref';
 export const realmCount = z
   .union([z.number().int().nonnegative().refine(Number.isSafeInteger), z.string().regex(/^\d+$/)])
   .transform(String)
@@ -83,7 +84,15 @@ export const realmRowsSchema = z
   .object({
     columns: z.array(column),
     rows: z
-      .array(z.object({ index: realmCount, cells: z.array(realmCell) }).passthrough())
+      .array(
+        z
+          .object({
+            index: realmCount,
+            cells: z.array(realmCell),
+            sourceRef: sourceRefSchema.optional(),
+          })
+          .passthrough(),
+      )
       .max(500),
     total: realmCount,
     offset: realmCount,

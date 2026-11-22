@@ -53,7 +53,7 @@ async function finish(request: AppRequest) {
 function rows() {
   const db = new DatabaseSync(join(workspace, 'workspace.sqlite'), { readOnly: true });
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 9);
+    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 10);
     return {
       cases: db.prepare('SELECT * FROM cases ORDER BY id').all().map((row) => ({ ...row })),
       evidence: db.prepare('SELECT * FROM evidence ORDER BY id').all(),
@@ -147,7 +147,7 @@ try {
       passed: true,
       gate: 'P1-04',
       scenario: 'rename-close-reopen',
-      schemaVersion: 9,
+      schemaVersion: 10,
       cases: 2,
       unchangedFileOperations: 2,
       nativeCaseIdPreserved: true,

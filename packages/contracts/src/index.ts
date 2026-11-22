@@ -578,6 +578,7 @@ export type TaskRecord = {
   total?: string;
   result?: string;
   error?: string;
+  errorCode?: string;
   stage?: string;
   caseId?: string;
   evidenceId?: string;
@@ -587,6 +588,34 @@ export type TaskRecord = {
   unlockResult?: IosUnlockState;
   bitlockerResult?: BitlockerState;
   progressUnit?: 'files' | 'entries';
+};
+export type PersistedTaskKind =
+  | 'directory-export'
+  | 'batch-hash'
+  | 'batch-export'
+  | 'file-hash'
+  | 'file-export'
+  | 'recovery-scan'
+  | 'recovery-export'
+  | 'delivery-export';
+
+export type PersistedTaskRun = {
+  id: string;
+  kind: PersistedTaskKind;
+  caseId: string;
+  evidenceId?: string;
+  title: string;
+  ownerPid: number;
+  state: TaskRecord['state'];
+  startedAt: string;
+  finishedAt?: string;
+  progress: string;
+  total?: string;
+  stage?: string;
+  resumable: false;
+  summary?: string;
+  error?: string;
+  errorCode?: string;
 };
 export type SearchRun = {
   volumeKey?: string;
@@ -876,3 +905,5 @@ export type CollectionJob = {
   stage?: string;
   completedStages: string[];
 };
+
+export * from './source-ref';

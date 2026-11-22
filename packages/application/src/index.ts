@@ -125,10 +125,27 @@ export async function createApplication(options: {
     native,
   );
   const acquisition = new AcquisitionService(repository, new ReportFileAdapter(), randomUUID, now);
-  const tasks = new TaskService(
-    randomUUID,
-    now,
-    repository.listInterruptedEvidenceHashes().map((record) => ({
+  const maxSettled = 200;
+  const recovered = new Map<string, TaskRecord>();
+  for (const run of repository.taskJournal.listInterrupted(maxSettled)) {
+    recovered.set(run.id, {
+      id: run.id,
+      title: run.title,
+      state: 'interrupted',
+      cancellable: false,
+      caseId: run.caseId,
+      evidenceId: run.evidenceId,
+      startedAt: run.startedAt,
+      finishedAt: run.finishedAt,
+      progress: run.progress,
+      total: run.total,
+      stage: run.stage,
+      error: run.error,
+      errorCode: run.errorCode,
+    });
+  }
+  for (const record of repository.listInterruptedEvidenceHashes()) {
+    recovered.set(record.id, {
       id: record.id,
       title: record.scope === 'source-file' ? '源文件 SHA-256' : '逻辑磁盘 SHA-256',
       state: 'interrupted',
@@ -140,8 +157,20 @@ export async function createApplication(options: {
       finishedAt: record.finishedAt,
       progress: record.result.bytes ?? '—',
       error: record.result.error,
+      errorCode: record.result.errorCode,
       evidenceOperation: record,
-    })),
+    });
+  }
+  const tasks = new TaskService(
+    randomUUID,
+    now,
+    [...recovered.values()].sort(
+      (a, b) =>
+        (a.finishedAt ?? a.startedAt).localeCompare(b.finishedAt ?? b.startedAt) ||
+        a.id.localeCompare(b.id),
+    ),
+    maxSettled,
+    { port: repository.taskJournal, ownerPid: process.pid },
   );
   const bundles = new BundleImportService(
     repository,
@@ -408,6 +437,8 @@ export async function createApplication(options: {
                 action.operation === 'recovery.export',
                 record.id,
                 {
+                  journalKind:
+                    action.operation === 'recovery.scan' ? 'recovery-scan' : 'recovery-export',
                   cancellable: action.operation === 'recovery.scan',
                   outcome: (result) => {
                     const observed = JSON.parse(result) as RecoveryScan | RecoveryExport;
@@ -743,6 +774,7 @@ export async function createApplication(options: {
                   signal,
                   progress,
                 ),
+              'file-hash',
             );
           } else
             data = tasks.start(
@@ -752,6 +784,7 @@ export async function createApplication(options: {
               record.caseId,
               false,
               record.id,
+              { journalKind: 'file-hash' },
             );
           break;
         }
@@ -774,6 +807,7 @@ export async function createApplication(options: {
                 signal,
                 progress,
               ),
+            'file-export',
           );
           break;
         }

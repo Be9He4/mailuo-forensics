@@ -1,5 +1,7 @@
 import type {
   TaskRecord,
+  PersistedTaskKind,
+  PersistedTaskRun,
   CollectionJob,
   BundleRecord,
   EvidenceHashRecord,
@@ -12,6 +14,7 @@ import type {
   IosUnlockState,
   BitlockerState,
 } from '@contracts';
+import type { TaskJournalPort } from '@domain/ports';
 import { AppError, errorMessage } from '@domain/errors';
 function terminalOutcome(state: string, success: string): TaskRecord['state'] {
   if (state === success) return 'succeeded';
@@ -30,8 +33,66 @@ export class TaskService {
     private readonly now: () => string,
     recovered: TaskRecord[] = [],
     private readonly maxSettled = 200,
+    private readonly journal?: { port: TaskJournalPort; ownerPid: number },
   ) {
     for (const task of recovered) this.records.set(task.id, task);
+    this.pruneSettled();
+  }
+  private snapshot(task: TaskRecord, kind: PersistedTaskKind, ownerPid: number): PersistedTaskRun {
+    if (!task.caseId) throw new AppError('TASK_JOURNAL_CASE', '持久任务必须归属案件');
+    const {
+      id,
+      caseId,
+      evidenceId,
+      title,
+      state,
+      startedAt,
+      finishedAt,
+      progress,
+      total,
+      stage,
+      error,
+      errorCode,
+    } = task;
+    return {
+      id,
+      kind,
+      caseId,
+      evidenceId,
+      title,
+      ownerPid,
+      state,
+      startedAt,
+      finishedAt,
+      progress,
+      total,
+      stage,
+      resumable: false,
+      summary: task.batch?.manifest ?? task.result,
+      error,
+      errorCode,
+    };
+  }
+
+  private admit(task: TaskRecord, kind?: PersistedTaskKind): void {
+    if (kind && this.journal)
+      this.journal.port.begin(this.snapshot(task, kind, this.journal.ownerPid));
+  }
+
+  private settle(task: TaskRecord, kind?: PersistedTaskKind): void {
+    task.finishedAt = this.now();
+    if (kind && this.journal) {
+      try {
+        this.journal.port.finish(this.snapshot(task, kind, this.journal.ownerPid));
+      } catch (error) {
+        const prior = task.error ? `；原任务错误：${task.error}` : '';
+        task.state = 'failed';
+        task.errorCode = 'TASK_JOURNAL_WRITE';
+        task.error = `任务终态未能持久保存，输出可能已写入：${errorMessage(error)}${prior}`;
+        task.result = undefined;
+      }
+    }
+    this.controllers.delete(task.id);
     this.pruneSettled();
   }
   private isActive(state: TaskRecord['state']): boolean {
@@ -188,6 +249,7 @@ export class TaskService {
       signal: AbortSignal,
       publish: (progress: BatchProgress) => void,
     ) => Promise<BatchResult>,
+    kind?: PersistedTaskKind,
   ): TaskRecord {
     this.assertEvidenceIdle(evidenceId);
     const task: TaskRecord = {
@@ -202,6 +264,7 @@ export class TaskService {
       progressUnit: 'files',
       batch: { total, completed: 0, succeeded: 0, failed: 0, cancelled: 0 },
     };
+    this.admit(task, kind);
     const controller = new AbortController();
     this.records.set(task.id, task);
     this.controllers.set(task.id, controller);
@@ -228,10 +291,9 @@ export class TaskService {
       } catch (error) {
         task.state = 'failed';
         task.error = errorMessage(error);
+        if (error instanceof AppError) task.errorCode = error.code;
       } finally {
-        task.finishedAt = this.now();
-        this.controllers.delete(task.id);
-        this.pruneSettled();
+        this.settle(task, kind);
       }
     })();
     this.batchDone.set(task.id, promise);
@@ -257,7 +319,11 @@ export class TaskService {
     caseId?: string,
     committedOnReturn = false,
     evidenceId?: string,
-    options: { cancellable?: boolean; outcome?: (result: string) => TaskRecord['state'] } = {},
+    options: {
+      cancellable?: boolean;
+      outcome?: (result: string) => TaskRecord['state'];
+      journalKind?: PersistedTaskKind;
+    } = {},
   ): TaskRecord {
     const task: TaskRecord = {
       id: this.id(),
@@ -269,6 +335,7 @@ export class TaskService {
       startedAt: this.now(),
       progress: '0',
     };
+    this.admit(task, options.journalKind);
     const controller = new AbortController();
     this.records.set(task.id, task);
     this.controllers.set(task.id, controller);
@@ -286,10 +353,9 @@ export class TaskService {
       } catch (error) {
         task.state = controller.signal.aborted ? 'cancelled' : 'failed';
         if (task.state === 'failed') task.error = errorMessage(error);
+        if (error instanceof AppError) task.errorCode = error.code;
       } finally {
-        task.finishedAt = this.now();
-        this.controllers.delete(task.id);
-        this.pruneSettled();
+        this.settle(task, options.journalKind);
       }
     })();
     this.track(task.id, promise);
@@ -318,6 +384,7 @@ export class TaskService {
       signal: AbortSignal,
       progress: FileProgress,
     ) => Promise<FileOperationRecord>,
+    kind?: PersistedTaskKind,
   ): TaskRecord {
     this.assertNoBatch(evidenceId);
     const task: TaskRecord = {
@@ -329,6 +396,7 @@ export class TaskService {
       startedAt: this.now(),
       progress: '0',
     };
+    this.admit(task, kind);
     const controller = new AbortController();
     this.records.set(task.id, task);
     this.controllers.set(task.id, controller);
@@ -349,13 +417,13 @@ export class TaskService {
         task.fileOperation = record;
         task.result = record.result?.sha256;
         task.error = record.error;
+        task.errorCode = record.errorCode;
       } catch (error) {
         task.state = 'failed';
         task.error = errorMessage(error);
+        if (error instanceof AppError) task.errorCode = error.code;
       } finally {
-        task.finishedAt = this.now();
-        this.controllers.delete(task.id);
-        this.pruneSettled();
+        this.settle(task, kind);
       }
     })();
     this.track(task.id, promise);

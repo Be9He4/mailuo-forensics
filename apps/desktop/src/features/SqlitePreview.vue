@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount, computed } from 'vue';
 import type { SqliteReadResult } from '../../../../packages/contracts/src/index';
+import SourceRefDetails from './SourceRefDetails.vue';
 import { invoke } from '../lib/bridge';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 
@@ -11,6 +12,7 @@ const sqliteRecoveryColumns: DataTableColumn[] = [
   { key: 'rowid', label: 'rowid／confidence', align: 'right', mono: true },
   { key: 'wal', label: 'WAL帧／溢出页', mono: true },
   { key: 'values', label: '候选值／当前值' },
+  { key: 'source-ref', label: '来源', width: '80px' },
 ];
 const props = defineProps<{ evidenceId: string; path: string; revision: number }>();
 const digest = ref<Extract<SqliteReadResult, { kind: 'schema' }>>(),
@@ -21,6 +23,33 @@ const recoveryRows = computed(
   () =>
     recovery.value?.data.records.slice(recoveryPage.value * 50, (recoveryPage.value + 1) * 50) ??
     [],
+);
+const selectedRow = ref<number>();
+const selectedRecovery = ref<number>();
+watch(result, () => {
+  selectedRow.value = undefined;
+});
+watch(recoveryRows, () => {
+  selectedRecovery.value = undefined;
+});
+const liveSource = computed(() =>
+  selectedRow.value === undefined ? undefined : result.value?.rowSources?.[selectedRow.value],
+);
+const recoveredSource = computed(() =>
+  selectedRecovery.value === undefined
+    ? undefined
+    : recoveryRows.value[selectedRecovery.value]?.sourceRef,
+);
+const rowColumns = computed(() =>
+  result.value?.data.columns.map((c, i) => ({ name: c.name, index: String(i) })),
+);
+const recoveredColumns = computed(() =>
+  selectedRecovery.value === undefined
+    ? undefined
+    : recoveryRows.value[selectedRecovery.value]?.values.map((_, i) => ({
+        name: '候选值',
+        index: String(i),
+      })),
 );
 const busy = ref(false),
   error = ref(''),
@@ -200,6 +229,11 @@ function turn(delta: bigint) {
         分别表示页表已知、推测、多表歧义、未归属；confidence
         为原生启发式评分。页、原生偏移、WAL帧和溢出页链原样保留，不推导宿主绝对位置。
       </p>
+      <SourceRefDetails
+        v-if="recoveredSource"
+        :source="recoveredSource"
+        :columns="recoveredColumns"
+      />
       <UiDataTable
         :columns="sqliteRecoveryColumns"
         max-height="360px"
@@ -216,6 +250,16 @@ function turn(delta: bigint) {
               {{ JSON.stringify(r.values) }}<br v-if="r.currentValues" />{{
                 r.currentValues ? JSON.stringify(r.currentValues) : ''
               }}
+            </td>
+            <td>
+              <button
+                v-if="r.sourceRef"
+                class="button small"
+                :aria-pressed="selectedRecovery === i"
+                @click="selectedRecovery = selectedRecovery === i ? undefined : i"
+              >
+                定位
+              </button>
             </td>
           </tr>
         </template>
@@ -298,8 +342,15 @@ function turn(delta: bigint) {
         偏移 {{ result.data.offset }} · 本页 {{ result.data.returned }} · 总行数
         {{ result.data.total }}
       </p>
+      <SourceRefDetails v-if="liveSource" :source="liveSource" :columns="rowColumns" />
       <UiDataTable
-        :columns="result.data.columns.map((c) => ({ key: c.name, label: `${c.name} · ${c.typeName}` }))"
+        :columns="[
+          ...result.data.columns.map((c, i) => ({
+            key: `field:${i}`,
+            label: `${c.name} · ${c.typeName}`,
+          })),
+          ...(result.rowSources ? [{ key: 'source-ref', label: '来源', width: '80px' }] : []),
+        ]"
         nowrap
         max-height="360px"
         wrap-class="sqlite-table-scroll"
@@ -314,6 +365,16 @@ function turn(delta: bigint) {
                     ? `[BLOB ${cell.value.size} bytes]`
                     : cell.value
               }}
+            </td>
+            <td v-if="result.rowSources">
+              <button
+                v-if="result.rowSources[i]"
+                class="button small"
+                :aria-pressed="selectedRow === i"
+                @click="selectedRow = selectedRow === i ? undefined : i"
+              >
+                定位
+              </button>
             </td>
           </tr>
         </template>

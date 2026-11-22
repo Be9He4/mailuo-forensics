@@ -126,10 +126,10 @@ it('migrates v6 with a complete backup and recovers unfinished jobs without reru
   const db = new DatabaseSync(join(root, 'workspace.sqlite'));
   try {
     db.exec(
-      'DROP TABLE collection_jobs;ALTER TABLE cases DROP COLUMN archivedAt;ALTER TABLE evidence DROP COLUMN detachedAt;PRAGMA user_version=6;PRAGMA journal_mode=WAL;PRAGMA wal_autocheckpoint=0;',
+      'DROP TABLE task_runs;DROP TABLE collection_jobs;ALTER TABLE cases DROP COLUMN archivedAt;ALTER TABLE evidence DROP COLUMN detachedAt;PRAGMA user_version=6;PRAGMA journal_mode=WAL;PRAGMA wal_autocheckpoint=0;',
     );
     repo = new SqliteWorkspaceRepository(root);
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(9);
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
     const backups = (await readdir(root)).filter((n) => n.startsWith('workspace.v6-backup'));
     expect(backups).toHaveLength(1);
     const backup = new DatabaseSync(join(root, backups[0]), { readOnly: true });
@@ -164,7 +164,7 @@ it('rolls back v6 migration when the new job index conflicts', async () => {
   const db = new DatabaseSync(join(root, 'workspace.sqlite'));
   try {
     db.exec(
-      'DROP TABLE collection_jobs;PRAGMA user_version=6;CREATE INDEX collection_jobs_case ON cases(name);',
+      'DROP TABLE task_runs;DROP TABLE collection_jobs;PRAGMA user_version=6;CREATE INDEX collection_jobs_case ON cases(name);',
     );
     expect(() => new SqliteWorkspaceRepository(root)).toThrow();
     expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(6);

@@ -53,6 +53,15 @@ try {
   await panel.locator('.sqlite-rows').waitFor();
   assert((await panel.locator('.sqlite-rows').innerText()).includes('9223372036854775807'));
   assert((await panel.locator('.sqlite-rows').innerText()).includes('[BLOB 3 bytes]'));
+  await panel.getByRole('button', { name: '定位', exact: true }).first().click();
+  const sourceRef = panel.getByRole('region', { name: '来源定位' });
+  assert.match(await sourceRef.innerText(), /仅逻辑定位[\s\S]*SQLite 表记录/);
+  await sourceRef.getByLabel('来源定位字段').selectOption('2');
+  assert.match(await sourceRef.innerText(), /字段[\s\S]*precise/);
+  await sourceRef.screenshot({
+    path: join(process.env.MAILUO_PREVIEW_RECEIPT_DIR ?? 'artifacts', 'sqlite-source-ref.png'),
+  });
+  await panel.getByRole('button', { name: '定位', exact: true }).first().click();
   await panel.getByRole('button', { name: '下一页', exact: true }).click();
   await page.waitForFunction(() =>
     document.querySelector('.sqlite-rows')?.textContent?.includes('偏移 50'),

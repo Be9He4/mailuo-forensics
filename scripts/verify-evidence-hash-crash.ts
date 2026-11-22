@@ -281,7 +281,7 @@ try {
   assert.equal(historyText(seed.id), original);
   assert.equal(
     readOnly(dbPath, (db) => db.prepare('PRAGMA user_version').get()?.user_version),
-    9,
+    10,
   );
   await app.close();
 
@@ -335,7 +335,7 @@ const result = {
     target,
     passed: true,
   })),
-  workspaceSchema: 9,
+  workspaceSchema: 10,
   independentSourceHashes: expected,
   priorCommittedRecordUnchanged: true,
   liveOwnerPreserved: true,

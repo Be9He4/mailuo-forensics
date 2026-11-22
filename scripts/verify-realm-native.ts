@@ -30,7 +30,11 @@ await writeFile(join(source, 'unsupported.synthetic.realm'), bad);
 await writeFile(join(source, 'broken.synthetic.realm'), 'NOT_REALM');
 const app = await createApplication({ dataRoot: join(root, 'workspace'), repoRoot: resolve('.') });
 const native = new LovelyCarveSession(
-  resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  process.env.MAILUO_LC_CLI ??
+    resolve(
+      'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' +
+        (process.platform === 'win32' ? '.exe' : ''),
+    ),
   { timeoutMs: 60000 },
 );
 const call = async (operation: string, args: any = {}) => {
@@ -113,7 +117,18 @@ try {
           tableNumber: t.tableNumber,
           offset: String(offset),
         });
-        assert.deepEqual(rows.data, normalize(rawRows));
+        const data = {
+          ...rows.data,
+          rows: rows.data.rows.map(({ sourceRef, ...row }: any) => {
+            assert.equal(sourceRef.basis, 'logical-only');
+            assert.equal(sourceRef.recordBasis, 'realm-record');
+            assert.equal(sourceRef.tableNumber, t.tableNumber);
+            assert.equal(sourceRef.rowIndex, row.index);
+            assert.equal(sourceRef.ranges, undefined);
+            return row;
+          }),
+        };
+        assert.deepEqual(data, normalize(rawRows));
         assert.equal(rows.data.rows.length, Math.min(50, count - offset));
         assert.equal(rows.data.total, t.rowCount);
         for (const row of rows.data.rows) for (const cell of row.cells) kinds.add(cell.kind);
@@ -137,7 +152,8 @@ try {
       rowsCompared: totalRows,
       pagesCompared: pages,
       cellKindsObserved: [...kinds],
-      nativeAppWireIdentical: true,
+      nativeAppWireIdentical: true, // Native projection excluding the asserted app-only SourceRef.
+      sourceRefsVerified: true,
       sourceUnchanged: true,
     });
   }

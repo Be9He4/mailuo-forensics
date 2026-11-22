@@ -1,11 +1,22 @@
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount } from 'vue';
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import type { RealmReadResult, RealmCell } from '../../../../packages/contracts/src/index';
+import SourceRefDetails from './SourceRefDetails.vue';
 import { invoke } from '../lib/bridge';
 import UiDataTable from '../ui/UiDataTable.vue';
 const props = defineProps<{ evidenceId: string; path: string; revision: number }>();
 const digest = ref<Extract<RealmReadResult, { kind: 'schema' }>>(),
   result = ref<Extract<RealmReadResult, { kind: 'rows' }>>();
+const selectedRow = ref<string>();
+watch(result, () => {
+  selectedRow.value = undefined;
+});
+const rowSource = computed(
+  () => result.value?.data.rows.find((row) => row.index === selectedRow.value)?.sourceRef,
+);
+const columns = computed(() =>
+  result.value?.data.columns.map((col) => ({ index: col.index, name: col.name ?? '未命名列' })),
+);
 const table = ref(''),
   busy = ref(false),
   error = ref('');
@@ -115,6 +126,7 @@ function text(cell: RealmCell): string {
         请求偏移 {{ result.requestedOffset }} · 返回偏移 {{ result.data.offset }} · 本页
         {{ result.data.returned }} · 总行数 {{ result.data.total }}
       </p>
+      <SourceRefDetails v-if="rowSource" :source="rowSource" :columns="columns" />
       <UiDataTable nowrap wrap-class="realm-scroll">
         <template #head>
           <tr>
@@ -127,7 +139,18 @@ function text(cell: RealmCell): string {
         </template>
         <template #body>
           <tr v-for="r in result.data.rows" :key="r.index">
-            <td class="num">{{ r.index }}</td>
+            <td class="num">
+              <button
+                v-if="r.sourceRef"
+                class="button small mono"
+                :aria-label="`定位 Realm 第 ${r.index} 行`"
+                :aria-pressed="selectedRow === r.index"
+                @click="selectedRow = selectedRow === r.index ? undefined : r.index"
+              >
+                {{ r.index }}
+              </button>
+              <template v-else>{{ r.index }}</template>
+            </td>
             <td
               v-for="(c, i) in r.cells"
               :key="i"

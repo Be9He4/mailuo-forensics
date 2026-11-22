@@ -229,7 +229,7 @@ try {
   assert.deepEqual(await readFile(join(source, 'known.txt')), original);
   assert.equal(digest(await readFile(join(source, 'large.bin'))), bDone.result);
   const db = new DatabaseSync(join(dataRoot, 'workspace.sqlite'), { readOnly: true });
-  assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 9);
+  assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 10);
   const ids = db.prepare('SELECT id,caseId,sourcePath FROM evidence').all();
   assert.equal(ids[0].caseId, c.id);
   for (const row of history)
@@ -271,7 +271,7 @@ try {
           'closed case gates source access',
           'repeat close idempotent',
           'reopen preserves lock identity and source time',
-          'schema v9 and source unchanged',
+          'schema v10 and source unchanged',
         ],
         newCollectionExecuted: false,
       },

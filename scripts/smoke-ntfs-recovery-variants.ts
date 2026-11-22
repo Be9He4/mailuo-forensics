@@ -1,5 +1,6 @@
 /** Validate disclosure and failure behavior against an unmodified extracted trial. */
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { ntfsSmokeRuntime } from './local-ntfs-smoke';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -88,6 +89,16 @@ try {
     await panel.getByRole('button', { name: '扫描删除文件' }).click();
     const candidate = panel.getByRole('row').filter({ hasText: 'deleted-nonresident.bin' });
     await expect(candidate).toBeVisible();
+    if (local && allocation) {
+      await candidate.getByRole('button', { name: '定位', exact: true }).click();
+      const sourceRef = panel.getByRole('region', { name: '来源定位' });
+      await expect(sourceRef).toContainText(
+        variant === 'overwritten' ? `起始 ${inputs.lcn + 1} · 长度 1 簇 · 已分配` : '仅逻辑定位',
+      );
+      if (variant === 'overwritten')
+        await sourceRef.screenshot({ path: join(run, 'source-ref.png') });
+      await candidate.getByRole('button', { name: '定位', exact: true }).click();
+    }
     await expect(candidate).toContainText(`ntfs:part:0:${inputs.inode}`);
     await expect(candidate).toContainText(String(expected.length));
     const overwrite = /1 \/ 2 个数据簇当前已分配.*4001/;
@@ -123,6 +134,27 @@ try {
     );
     assert.equal(exports.length, 1);
     const task: TaskRecord = exports[0];
+    if (local && allocation) {
+      const db = new DatabaseSync(join(run, 'workspace', 'workspace.sqlite'), { readOnly: true });
+      try {
+        const scan = (await call<Workspace>({ operation: 'workspace.get' })).tasks.find(
+          (item) => item.title === '扫描 NTFS 删除文件' && item.evidenceId === evidenceId,
+        );
+        assert(scan?.finishedAt);
+        for (const [journalTask, kind] of [
+          [scan, 'recovery-scan'],
+          [task, 'recovery-export'],
+        ] as const) {
+          const stored = db.prepare('SELECT record FROM task_runs WHERE id=?').get(journalTask.id);
+          const record = JSON.parse(String(stored?.record));
+          assert.equal(record.kind, kind);
+          assert.equal(record.state, journalTask.state);
+          assert.equal(record.finishedAt, journalTask.finishedAt);
+        }
+      } finally {
+        db.close();
+      }
+    }
     const result = JSON.parse(task.result ?? 'null') as RecoveryExport;
     assert(result.reportPath);
     const [header, entry] = (await readFile(result.reportPath, 'utf8'))

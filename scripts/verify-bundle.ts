@@ -101,7 +101,7 @@ try {
   const auditDb = new DatabaseSync(join(root, 'workspace', 'workspace.sqlite'), { readOnly: true });
   const schema = Number(auditDb.prepare('PRAGMA user_version').get()!.user_version);
   auditDb.close();
-  assert.equal(schema, 7);
+  assert.equal(schema, 10);
   await writeFile(
     `artifacts/bundle-${version}-api.json`,
     JSON.stringify(

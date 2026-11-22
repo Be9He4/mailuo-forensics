@@ -1,10 +1,14 @@
 import { z } from 'zod';
 import type { NativeSource } from './index';
+import { sourceRefSchema, sourceU64, type SourceRef } from './source-ref';
 const integer = z
   .union([z.number().int().refine(Number.isSafeInteger), z.string().regex(/^-?\d+$/)])
   .transform(String)
   .refine((v) => BigInt(v) >= -9223372036854775808n && BigInt(v) <= 9223372036854775807n);
-const count = integer.refine((v) => BigInt(v) >= 0n);
+const count = z
+  .union([z.number().int().nonnegative().refine(Number.isSafeInteger), z.string()])
+  .transform(String)
+  .pipe(sourceU64);
 const column = z
   .object({
     name: z.string(),
@@ -78,6 +82,7 @@ export const sqliteRecoverySchema = z
         z
           .object({
             table: z.string().nullable(),
+            sourceRef: sourceRefSchema.optional(),
             link: z.enum(['known', 'inferred', 'ambiguous', 'unattributed']),
             origin: z.enum([
               'freelist_page',
@@ -145,7 +150,12 @@ export type SqliteReadOptions = {
 };
 export type SqliteReadResult = { source: NativeSource } & (
   | { kind: 'schema'; readBasis: 'native-cached-import'; data: z.infer<typeof sqliteDigestSchema> }
-  | { kind: 'rows'; readBasis: 'native-cached-import'; data: z.infer<typeof sqliteRowsSchema> }
+  | {
+      kind: 'rows';
+      readBasis: 'native-cached-import';
+      data: z.infer<typeof sqliteRowsSchema>;
+      rowSources?: SourceRef[];
+    }
   | {
       kind: 'recovery';
       readBasis: 'native-recovery-read';

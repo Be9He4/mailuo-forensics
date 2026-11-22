@@ -12,6 +12,7 @@ import type {
 } from '@contracts';
 import { bridge, invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
+import SourceRefDetails from './SourceRefDetails.vue';
 import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import UiDisclosure from '../ui/UiDisclosure.vue';
@@ -19,7 +20,7 @@ import UiDisclosure from '../ui/UiDisclosure.vue';
 const recoveryColumns: DataTableColumn[] = [
   { key: 'candidate', label: '候选与来源' },
   { key: 'size', label: '字节', width: '120px', align: 'right', mono: true },
-  { key: 'actions', label: '操作', width: '140px' },
+  { key: 'actions', label: '操作', width: '185px' },
 ];
 
 const props = defineProps<{ evidenceId: string }>();
@@ -32,6 +33,10 @@ const scan = ref<RecoveryScan>();
 const results = ref<RecoveryPage>();
 const cursors = ref<(string | undefined)[]>([undefined]);
 const preview = ref<{ item: RecoveryItem; result: RecoveryPreview }>();
+const sourceItem = ref<RecoveryItem>();
+watch(results, () => {
+  sourceItem.value = undefined;
+});
 const exported = ref<RecoveryExport>();
 const error = ref('');
 const pending = ref(false);
@@ -286,9 +291,18 @@ const hexLines = computed(
               <small v-if="item.warning" class="recovery-warning">{{ item.warning }}</small>
             </td>
             <td class="num">{{ item.size }}</td>
-            <td v-if="item.readable">
+            <td>
               <div class="recovery-actions">
                 <button
+                  v-if="item.sourceRef"
+                  class="button small"
+                  :aria-pressed="sourceItem?.id === item.id"
+                  @click="sourceItem = sourceItem?.id === item.id ? undefined : item"
+                >
+                  定位
+                </button>
+                <button
+                  v-if="item.readable"
                   class="button small"
                   :disabled="busy || (mode === 'ntfs' && BigInt(item.size) > 1048576n)"
                   :title="
@@ -300,12 +314,17 @@ const hexLines = computed(
                 >
                   预览
                 </button>
-                <button class="button small" :disabled="busy" @click="exportItem(item)">
+                <button
+                  v-if="item.readable"
+                  class="button small"
+                  :disabled="busy"
+                  @click="exportItem(item)"
+                >
                   导出
                 </button>
               </div>
+              <small v-if="!item.readable" class="muted">无可读数据映射</small>
             </td>
-            <td v-else class="muted">无可读数据映射</td>
           </tr>
         </template>
       </UiDataTable>
@@ -328,6 +347,8 @@ const hexLines = computed(
         </button>
       </div>
     </template>
+
+    <SourceRefDetails v-if="sourceItem?.sourceRef" :source="sourceItem.sourceRef" />
 
     <div v-if="preview" class="recovery-detail">
       <div class="recovery-detail-head">

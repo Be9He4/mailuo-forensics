@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { SourceRef } from './source-ref';
 
 const evidenceId = z.string().uuid();
 const scanId = z.string().uuid();
@@ -54,6 +55,7 @@ export type RecoveryItem = {
   id: string;
   name: string;
   source: string;
+  sourceRef?: SourceRef;
   size: string;
   readable: boolean;
   warning?: string;

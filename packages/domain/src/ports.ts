@@ -1,6 +1,7 @@
 import type {
   EvidenceOperationRecord,
   EvidenceHashRecord,
+  PersistedTaskRun,
   EvidenceOperationPage,
   AcquisitionRecord,
   BundleRecord,
@@ -23,6 +24,13 @@ import type {
   IosUnlockState,
   BitlockerState,
 } from '@contracts';
+
+export interface TaskJournalPort {
+  begin(run: PersistedTaskRun): void;
+  update?(run: PersistedTaskRun): void;
+  finish(run: PersistedTaskRun): void;
+  listInterrupted(limit?: number): PersistedTaskRun[];
+}
 
 export interface CaseLookup {
   getCase(id: string): CaseRecord | undefined;

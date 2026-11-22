@@ -36,7 +36,11 @@ const hashes = async () =>
   );
 const before = await hashes();
 const session = new LovelyCarveSession(
-  resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  process.env.MAILUO_LC_CLI ??
+    resolve(
+      'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' +
+        (process.platform === 'win32' ? '.exe' : ''),
+    ),
   { timeoutMs: 60_000 },
 );
 try {
@@ -87,6 +91,12 @@ try {
   assert.equal(digest.data.tables.find((t: any) => t.name === 'known').rowCount, '125');
   const first = await call('files.sqliteRows', { ...args, table: 'known', orderBy: 'id' });
   assert.equal(first.data.returned, 50);
+  assert.equal(first.rowSources.length, first.data.rows.length);
+  assert.equal(first.rowSources[0].basis, 'logical-only');
+  assert.equal(first.rowSources[0].recordBasis, 'sqlite-record');
+  assert.equal(first.rowSources[0].rowIndex, '0');
+  assert.equal(first.rowSources[0].rowId, undefined);
+  assert.equal(first.rowSources[0].ranges, undefined);
   assert.equal(first.data.total, '125');
   assert.equal(first.data.rows[0][2].value, '9223372036854775807');
   assert.equal(first.data.rows[1][2].value, '-9223372036854775808');

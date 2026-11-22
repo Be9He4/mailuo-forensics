@@ -185,7 +185,7 @@ try {
         captureVersion: '0.8.0',
         privateWorkspace: root.split(/[\\/]/).at(-1),
         hostCollectionExecuted: false,
-        schema: 7,
+        schema: 10,
       },
       null,
       2,

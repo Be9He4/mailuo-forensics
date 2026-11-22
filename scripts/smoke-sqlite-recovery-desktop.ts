@@ -52,6 +52,12 @@ try {
   await panel.locator('.sqlite-recovery').waitFor();
   assert.equal(await panel.locator('.sqlite-recovery tbody tr').count(), 50);
   assert((await panel.locator('.sqlite-recovery').innerText()).includes('原生偏移'));
+  await panel.getByRole('button', { name: '定位', exact: true }).first().click();
+  const source = panel.getByRole('region', { name: '来源定位' });
+  assert.match(await source.innerText(), /仅逻辑定位[\s\S]*SQLite 恢复候选/);
+  await source.getByLabel('来源定位字段').selectOption('0');
+  assert.match(await source.innerText(), /字段序号（从 0 起）[\s\S]*0/);
+  await panel.getByRole('button', { name: '定位', exact: true }).first().click();
   await panel.getByRole('button', { name: '下一页候选', exact: true }).click();
   await panel.getByRole('button', { name: '下一页候选', exact: true }).click();
   assert.equal(

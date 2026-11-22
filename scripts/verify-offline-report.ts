@@ -88,7 +88,7 @@ try {
     assert(!body.includes('event_query_diagnostics') && !body.includes('<Event xmlns'));
   }
   const db = new DatabaseSync(dbPath, { readOnly: true });
-  assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 9);
+  assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 10);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM collection_jobs').get()!.n, 0);
   db.close();
   // Legacy-shaped control is public synthetic data; prior private reports remain untouched.
@@ -118,7 +118,7 @@ try {
     rawPreserved: true,
     caseIsolation: true,
     legacyDiagnosticUnknown: true,
-    schema: 7,
+    schema: 10,
     newCollectionExecuted: false,
   };
   await writeFile(join(receiptDir, 'wi-offline-report.json'), JSON.stringify(result, null, 2));
