@@ -1,0 +1,7 @@
+{
+  "files": ["apps/desktop/index.html"],
+  "exclude": ["apps/desktop/rich-preview.html", "third-party/**"],
+  "insertBefore": "</body>",
+  "commentSyntax": "html",
+  "cspChecked": true
+}

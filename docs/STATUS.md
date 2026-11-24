@@ -1,5 +1,15 @@
 # 开发状态
 
+**2026-11-24 · 桌面工作台双代理设计评审与分阶段改进计划（`/impeccable critique`）**
+
+- 完成 `apps/desktop` 双代理隔离评审（Assessment A 未锚定设计走查 + Assessment B 静态扫描与 WSLg Electron 45 `--cdp 9222` 11 视图渲染扫描），基线总分 **24 / 40（Acceptable）**，快照存档于 `.impeccable/critique/2026-11-24T02-31-30Z__apps-desktop.md`。
+- 将全部评审发现拆解为四阶段可执行路线图 [PLAN-UI-REFINEMENT-0.10.0.md](PLAN-UI-REFINEMENT-0.10.0.md)（**U1** 无障碍对比度、`<dialog>` 统一、组件样式收口与 `pnpm dev:web` `@contracts` 别名修复 → **U2** 双轨案件/标注概念澄清、节点文件名/`volId` 映射与 `CapabilityMatrix` 153 项真实状态及开源署名校准 → **U3** 检材分析垂直镀铬减负、浮层任务中心与 `≤1000px`/键盘分栏适配 → **U4** 检视器 15 按钮与底栏 12 标签信息架构提纯及键盘流打磨）。本轮仅新增规划文档并清理临时验证进程与缓存，未改动业务源码或固定上游基线。
+
+**2026-11-24 · Impeccable 产品上下文初始化（`/impeccable init`）**
+
+- 新增仓库根共享产品基线 `PRODUCT.md`（schema v1，平台 `web`，供 `apps/desktop` 及后续子应用继承），固化脉络智证的目标用户（实战 DFIR 分析人员兼顾竞赛演示与实训）、固定上游基线定位、原始证据只读与目录隔离、64 位整数与时间语义无损规则、诚实披露缺口原则及可访问性基线。
+- 新增 `.impeccable/config.json`（`buildPath: "code"`，并经 `/impeccable hooks on` 启用设计检测钩子 `hook.enabled: true`）与 `.impeccable/live/config.json`（仅指向 `apps/desktop/index.html`，显式排除受限证据预览页 `apps/desktop/rich-preview.html` 与 `third-party/**`，标记 `cspChecked: true`）；确认本机同意记录于 `.impeccable/config.local.json` 并核验 `.github/hooks/impeccable.json` 清单。保留生产与开发 HTML 的原始 `<meta http-equiv="Content-Security-Policy">` 未做自动放宽，未改动应用源码、数据库 schema 或固定上游补丁。
+
 **2026-11-24 · 阶段 1.12（E5）：9 个派生镜像入口，E4 审查收口**
 
 E1–E4 检查点：`e190b7d`。在「检材分析 → 派生镜像」选择加密容器、NTFS 卷影副本、BitLocker 进阶或多盘 RAID；「活动只读视图」可回到原始镜像。原生派生会话随检材释放，保留主工作台最多四份同时打开的原生检材上限。

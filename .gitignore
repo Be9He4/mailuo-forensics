@@ -11,3 +11,4 @@ engines/runtime/
 .work/
 __pycache__/
 /SOURCE_MANIFEST.json
+/.impeccable/config.local.json

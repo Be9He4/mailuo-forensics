@@ -1,0 +1,83 @@
+# 桌面工作台体验与设计系统分阶段改进计划（0.10.0）
+
+编制日期：2026-11-24  
+依据快照：`.impeccable/critique/2026-11-24T02-31-30Z__apps-desktop.md`（双代理独立评审基线分：**24 / 40 · Acceptable**）  
+适用范围：`apps/desktop/`、`vite.config.ts` 及受界面定位器影响的 `tests/`、`scripts/smoke-*.ts`
+
+---
+
+## 1. 推进原则与架构红线
+
+1. **零后端语义损耗与边界不变**：严格维持 `renderer → bridge → application → port → adapter` 单向依赖；不改动固定上游（`LovelyCarve` / `LovelyWinInspect`）源码、补丁锁 `baseline.lock.json` 或 `workspace.sqlite` 既有 schema v10 数据语义。
+2. **证据只读与诚实披露**：所有视觉收口不得弱化原始检材只读标识、64 位十进制无损展示、多源时间戳角色（如 `$FILE_NAME(MFT)` 与 `$FILE_NAME(索引)`）、结构化 `SourceRef` 以及截断／坏区／权限缺口提示；未在 Windows 实机复验的显示缩放或交互项必须如实标记。
+3. **风险从低到高、冒烟兼容先行**：先完成**不改变现有冒烟脚本按钮/标签选择器**的对比度、无障碍语义、弹窗统一、运行态修复与术语澄清（阶段 U1–U2），再推进布局减负与导航归并并同步更新对应冒烟脚本（阶段 U3–U4），每阶段独立闭环、独立可回退。
+4. **最小必要验证**：每阶段必过 `pnpm check` 与 `impeccable detect`（含 WSLg Electron `--cdp 9222` 渲染扫描），并按改动面定向执行关联合成样本桌面冒烟脚本；不启动宿主全盘扫描，不触发本机现场采集或处置。
+
+---
+
+## 2. 四阶段路线总览
+
+| 阶段 | 阶段名称 | 对应 Impeccable 命令 | 核心目标 | 对既有 `smoke-*.ts` 选择器影响 | 阶段验收门槛 |
+| --- | --- | --- | --- | --- | --- |
+| **U1** | 无障碍对比度、组件规范收口与开发入口修复 | `/impeccable audit` · `/impeccable harden` | 消除全部 WCAG AA 对比度硬伤与标题跳级，统一 `<dialog>` 弹窗与表单样式，修复 `pnpm dev:web` `@contracts` 报错与长任务计时 | 无（保留全部既有按钮与标签名） | `pnpm check` 通过；`pnpm dev:web` 0 报错挂载；Electron CDP 扫描 `low-contrast` / `skipped-heading` / `tiny-text` / `side-tab` 归零 |
+| **U2** | 双轨概念澄清、可读性补齐与能力矩阵校准 | `/impeccable clarify` | 消除未开原生库时的红字 `CASE_NOT_OPEN` 惊吓，补齐节点文件名与 `volId` 映射，校准 `关于` 页 153 项真实状态、中文化展示与开源署名入口 | 极低（仅状态徽章与空态引导文案优化，保留操作按钮名） | `pnpm check` + E3/E4/E5 及基础桌面冒烟通过；`CapabilityMatrix` 接入状态与 `STATUS.md` 逐项一致 |
+| **U3** | 垂直镀铬减负、视口空间释放与窄屏/键盘分栏适配 | `/impeccable layout` · `/impeccable adapt` | `1440×900` 下打开底栏时中间文件表保底可见 ≥12 行、`NTFS 时间线` 首屏可见 ≥5 行；`任务中心` 改为浮层；修复 `≤1000px` 搜索与分栏及键盘调节 | 低（局部收起触发器调整，按清单同步受影响冒烟脚本） | `pnpm check` + 布局/时区/时间线/批量冒烟通过；`1440×900` 与 `1024×768` 实测行数达标且 0 溢出 |
+| **U4** | 检视器与底部停靠栏信息架构提纯及全键盘流打磨 | `/impeccable distill` · `/impeccable polish` | 将检视器 15 按钮收口为 4 个一级视图（支持轻量检视自动读取），将底栏 12 标签归并为 5 个领域工作区并按文件系统智能启停，支持文件表 `↑`/`↓` 游走 | 中（集中更新 `smoke-lc*` 等脚本的标签导航辅助函数） | 全套受影响桌面冒烟与 `pnpm check` 通过；复跑 `/impeccable critique` 目标总分 **≥ 33 / 40（Good）** |
+
+---
+
+## 3. 全量问题拆解与详细任务表
+
+### 阶段 U1：无障碍对比度、组件规范收口与开发入口修复（基础底座）
+
+| 编号 | 优先级 | 问题与现状定位 | 涉及入口与源码文件 | 具体修改方案 | 错误／边界与关联验证 |
+| --- | --- | --- | --- | --- | --- |
+| **U1-01** | P2（开发阻塞） | `pnpm dev:web` 加载 `ImageMultiHashPanel.vue` 等导入 `@contracts` 的组件时报 Vite `500` `script-error` | 开发网页入口；`vite.config.ts`、`tsconfig.json` | 在 `vite.config.ts` 的 `resolve.alias` 中同步注册 `@contracts`（指向 `packages/contracts/src/index.ts`），保持 `check:boundaries` 对渲染层禁止导入特权包的约束不变 | 验证 `pnpm dev:web` 在浏览器/CDP 下 `0` `script-error` 正常渲染，且 `pnpm check:boundaries` 通过 |
+| **U1-02** | P1 | 暗色 `.button.primary`（`#ffffff` / `#4c8dff` = `3.2:1`）、激活侧栏 `.nav-item.active`（`3.8:1`）、选中检材 `.tree-item-kind`（暗 `3.1:1` / 亮 `3.7:1`）及 `--text-3`（`4.2:1`）低于 WCAG AA `4.5:1` | 全局双主题令牌与列表选中态；`src/styles/tokens.css`、`src/styles/base.css`、`src/styles/evidence.css` | 拆分实底按钮主色 `--accent-solid`（暗色如 `#2563eb` / 悬停 `#1d4ed8` 配白字 `≥4.8:1`）与文字强调色 `--accent`；`.nav-item.active` 文本改用 `var(--text)` 并去掉 `scale(0.92)`；`.tree-item-row.active .tree-item-kind` 改用 `var(--text-2)`；微调暗/亮 `--text-3` 使 `--pane` / `--pane-2` 上均 `≥4.5:1` | Electron `--cdp 9222` 在暗/亮双主题扫描全部视图，`low-contrast` 初级与提示项全部清零 |
+| **U1-03** | P1 | `Overview.vue` 从 `<h1>` 直接跳至 `<h3>`（`skipped-heading`），且 `base.css` 中 `h2` 与 `h3` 字号字重完全相同；侧栏检材路径 `11px` 触发 `tiny-text` | 案件概览、检材侧栏；`src/features/Overview.vue`、`src/styles/base.css`、`src/features/evidence/EvidenceSidebar.vue`、`src/styles/evidence.css` | 将 `Overview.vue` 顶层分区卡片标题由 `<h3>` 修正为 `<h2>`；在 `base.css` 拉开 `h2`（`14px / 600`）与 `h3`（`13px / 600`）层级；将 `.source-note p` 源路径字号由 `11px` 提升至 `12px`（`--fs-sm`），并按检材类型区分图标（镜像 `HardDrive` / 备份 `Smartphone` / 目录 `Folder`） | CDP 扫描 `skipped-heading` 与 `tiny-text` 归零；`pnpm test:desktop`、`smoke-case-lifecycle.ts` 通过 |
+| **U1-04** | P1 | 全应用混用 4 套确认交互；3 处 `.modal-backdrop` 无 `role="dialog"`、无焦点锁且按 `Escape` 不关闭；4 处删除/卸载使用原生阻塞 `window.confirm()` | 建案/改名、添加检材、导入报告、搜索/恢复/插件删除确认；新增 `src/ui/UiDialog.vue`，改造 `App.vue`、`AddEvidenceModal.vue`、`Acquisition.vue`、`SearchPanel.vue`、`RecoveryPanel.vue`、`PluginManagerSection.vue` | 基于原生 `<dialog>` 封装 `UiDialog.vue`（内置 `showModal()` 焦点锁定、`Escape` 取消、关闭后焦点归还触发按钮、统一深浅色遮罩与危险动作语义按钮），替换全部 3 处 `.modal-backdrop` 与 4 处 `window.confirm()`；同时为 `App.vue` 的 `任务中心` 补充 `Escape` 关闭 | 取消时绝不发起删除/覆盖请求；验证 `smoke-case-rename.ts`、`smoke-lc11-lc13-lc14-desktop.ts`、`smoke-lc16-lc17-plugins-desktop.ts` 及新增 `UiDialog` 单测 |
+| **U1-05** | P1 | 后期面板漏写 `.input` 出现浏览器原生白框；`FileContentTools` 用裸 `<table>`；`PluginAnalysisPanel` 吸顶栏上方透出黄色边框；文件表右键行触发 `side-tab` 告警 | 插件与分析、字符串检视、文件列表；`PluginManagerSection.vue`、`AnalysisResultsSection.vue`、`FileContentTools.vue`、`PluginAnalysisPanel.vue`、`src/styles/evidence.css` | 补齐所有遗漏的 `.input` / `.button.small` 类名；将 `.strings-table` 替换为 `UiDataTable.vue`；修复 `.evidence-dock-body` 内吸顶标签栏背景与顶边距遮挡；将文件表 `tr.context-target` 改为与左栏一致的 `1px` 行内轮廓描边（消除 `side-tab`） | `impeccable detect --json apps/desktop` 返回 `0` 初级告警；`smoke-evidence-context-menu.ts`、`smoke-lc08-lc12-e2-desktop.ts` 通过 |
+| **U1-06** | P2 | 检视器 `属性` 模式上下重复渲染两遍相同的 5 行时间与来源；整盘多算法哈希运行中无耗时计时与任务中心联动；底栏常驻 `linux / Node`；复制哈希无提示；跨天任务时间被 `.slice(11)` 截掉日期 | 检视器、整盘哈希、状态栏、历史条、概览；`InspectorPane.vue`、`ImageMultiHashPanel.vue`、`App.vue`、`CapabilityMatrix.vue`、`EvidenceHistoryStrip.vue`、`Overview.vue` | `InspectorPane` 在 `mode === 'props'` 时隐藏页脚重复的 `.time-provenance` 与 `.preview-source`；为 `ImageMultiHashPanel` 运行态增加秒级已耗时计时器与打开任务中心快捷入口；将 `platform / Node` 从底栏移至 `关于` 页环境卡；补齐复制成功轻量反馈与跨日时间完整格式 | 保持固定 CLI 无字节进度时的诚实阶段展示（不伪造百分比）；`smoke-lc-inspect-e4-desktop.ts` 通过 |
+
+---
+
+### 阶段 U2：双轨概念澄清、可读性补齐与能力矩阵校准（认知减负）
+
+| 编号 | 优先级 | 问题与现状定位 | 涉及入口与源码文件 | 具体修改方案 | 错误／边界与关联验证 |
+| --- | --- | --- | --- | --- | --- |
+| **U2-01** | P1 | 用户已在顶栏打开案件，但切入 `案件事实与标签`、`卷索引`、`分析与插件` 时直接迎面弹出红色 `CASE_NOT_OPEN · ...` 报错文本 | 原生案件依赖面板；`CaseRuntimePanel.vue`、`CaseFactsSection.vue`、`EvidenceInspectSection.vue`、`PluginAnalysisPanel.vue`、新增 `src/lib/error-present.ts` | 区分“尚未为当前检材挂载原生持久分析库”的**初始未就绪态**与真正的**操作失败态**：首次进入未挂载面板时展示克制的 `UiEmpty` / `UiCallout` 中文引导卡与就地 `打开原生案件` 按钮；将 `CASE_NOT_OPEN`、`CASE_LOCKED`、`CASE_BUSY`、`SOURCE_CHANGED` 格式化为“中文原因说明 + 等宽错误码徽章”（不吞掉底层错误码） | 未开案与锁定拒写契约行为完全保留，错误仍不伪装为空表；`smoke-lc08-lc14-e3-desktop.ts`、`smoke-lc-inspect-e4-desktop.ts` 通过 |
+| **U2-02** | P1 | `案件事实与标签` 只显示 `ext4:part:0:13` 裸节点无文件名；`卷索引` 反查要求跨面板记忆 `volId`；工作区书签/哈希与原生标签/`facts.db` 存储边界易混淆 | 案件事实、检材与索引、检视器；`CaseFactsSection.vue`、`EvidenceInspectSection.vue`、`InspectorPane.vue`、`BookmarkPanel.vue` | 在 `CaseFactsSection` 表格中结合当前会话已知节点/路径缓存补充“文件名／路径”列（未枚举到的离线节点诚实标注 `未解析路径` 并保留原节点 ID）；在 `卷索引` 面板直接列出已加载卷的 `volId`、分区名与文件系统并提供“填入反查”快捷按钮；在书签/文件记录与原生案件事实面板增加清晰的存储归属微标签（如 `工作区记录 · 纳入交付摘要` vs `原生派生库 · case.db / facts.db`） | 不为获取名称对 5,000 个节点逐个发起 `files get` 阻塞请求（严格遵守 E3 性能边界）；单测与 E3/E4 冒烟通过 |
+| **U2-03** | P1 | `CapabilityMatrix.vue` 将 `基线已锁定` 标为黄色虚线未验证态，仅硬编码 9 个 E5 编号为 `已接入` 而将其余 144 项标为 `已盘点`，裸露英文模块说明且无界面内开源署名查看入口 | 左栏 `关于` 页与 iOS 审计；`CapabilityMatrix.vue`、`EvidenceInspectSection.vue`、新增静态接入映射表 `src/lib/capability-status.ts` | ① 将 `基线已锁定` 改为 `tone="ok"` 实线状态；② 建立与 `docs/STATUS.md` 对齐的真实能力状态映射表，如实区分 `已接入（Linux 差分已验 · Windows 待复验）`、`已接入（双平台已验）` 与 `已盘点（待接入）`（严禁虚标未接入项）；③ 为 `engines.modules` 与 iOS 审计条目提供准确中文摘要，并将上游英文原串保留在 `UiDisclosure` 折叠区；④ 在 `关于` 页增加 `第三方开源许可与署名` 折叠面板展示 `AGPL-3.0-only`、两个上游仓库及 `Noto Sans CJK SC`（SIL OFL 1.1）完整声明 | 新增单测校验 `capability-status.ts` 中的编号全部存在于基线注册表且无越界虚标；`smoke-lc-inspect-e4-desktop.ts` 通过 |
+
+---
+
+### 阶段 U3：垂直镀铬减负、视口空间释放与窄屏/键盘分栏适配（空间重塑）
+
+| 编号 | 优先级 | 问题与现状定位 | 涉及入口与源码文件 | 具体修改方案 | 错误／边界与关联验证 |
+| --- | --- | --- | --- | --- | --- |
+| **U3-01** | P1 | `App.vue` 的 `.task-drawer` 在主内容区下方纵向展开，与 `EvidenceDock` 上下叠罗汉挤压文件列表 | 全局壳层与状态栏；`App.vue`、`src/styles/tasks.css` | 将 `任务中心` 改为锚定于底栏上方的右侧/底部浮层面板（Overlay Popover，带 `Escape` 与点击外部关闭），打开时不再改变 `<main>` 与三栏工作区的布局高度；同时在底栏汇总显示进行中任务的清晰计数与阶段 | 保持轮询内存有界（遵守 P0-09 修复约束）；`smoke-desktop.ts` 通过 |
+| **U3-02** | P1 | `检材分析` 中栏垂直堆叠 `.evidence-header`、面包屑栏、`.subtoolbar`、`TimezonePanel`、解锁条、`SelectionBar` 等多达 9 层横条，`1440×900` 下文件表仅剩 3–6 行 | 检材分析主视图；`EvidenceBrowser.vue`、`EvidenceSidebar.vue`、`FileListPane.vue`、`TimezonePanel.vue`、`SelectionBar.vue`、`src/styles/evidence.css` | ① 移除独立的 `40px` `.evidence-header`，将 `打开原生检材` / `登记文件夹` 整合至左栏 `案件检材` 头部紧凑操作区；② 将 `源文件 SHA-256`、`逻辑磁盘 SHA-256`、`导出当前目录`、`目录统计` 收拢进单行紧凑目录工具条/更多菜单；③ 将 `TimezonePanel` 改为文件工具栏上的紧凑“显示时区：`UTC+08:00`”触发徽章 + 弹出层；④ `SelectionBar` 在 `已选 0 个文件` 时完全隐藏（勾选 ≥1 项或存在导出提示时显现） | 实测 `1440×900` 视口且 `EvidenceDock` 默认高度展开时，中间文件列表可见行数 **≥ 12 行**；同步更新涉及顶栏/时区触发器的 `smoke-lc20-timezones-desktop.ts` 等脚本 |
+| **U3-03** | P1 | `EvidenceDock` 内 `NTFS 时间线` 首屏被统计与筛选占满导致事件表 `0` 行可见；`多盘 RAID` 等面板首屏裁切 | 底部停靠栏各子面板；`TimelinePanel.vue`、`TimelineStatistics.vue`、`RaidCryptoSection.vue`、`src/styles/analysis.css` | 将 `TimelineStatistics` 默认收起为单行紧凑统计摘要条（点击“展开日桶分布”再查看明细），压缩筛选栏外边距，确保默认停靠高度下首屏直接露出 **≥ 5 行**时间线事件；压缩 `RaidCryptoSection` 与 `EvidenceInspectSection` 的冗余上下内边距 | `smoke-ntfs-timeline-candidate.ts`、`smoke-lc08-lc12-e2-desktop.ts`、`smoke-lc-raid-crypto-e5-desktop.ts` 通过 |
+| **U3-04** | P1 | `≤1000px` 视口（含 `1920×1080` 150% 缩放分屏）直接 `display: none` 隐藏 `Ctrl+K` 搜索框；`UiSplitPane` 窄屏纵向堆叠仍保留固定像素宽度，且分隔条无键盘无障碍支持 | 响应式与分栏组件；`src/styles/responsive.css`、`App.vue`、`src/ui/UiSplitPane.vue` | ① 在 `≤1000px` 下将顶栏搜索收为搜索图标按钮，点击或按 `Ctrl+K` 展开浮层搜索框；② 为 `UiSplitPane` 增加响应式窄屏断级模式（窄窗下右栏检视器可折叠/抽屉切换，重置固定像素宽为 `100%`）；③ 为 `.ui-split-handle`（`role="separator"`）补齐 `tabindex="0"`、`aria-orientation`、`aria-valuenow/min/max` 及方向键/`Home` 步进调节 | 新增 `UiSplitPane` 键盘与窄屏单测；CDP 复测 `1024×768` 与模拟 `150%` 缩放等效视口无错位、无水平溢出 |
+
+---
+
+### 阶段 U4：检视器与底部停靠栏信息架构提纯及全键盘流打磨（精密仪器感收官）
+
+| 编号 | 优先级 | 问题与现状定位 | 涉及入口与源码文件 | 具体修改方案 | 错误／边界与关联验证 |
+| --- | --- | --- | --- | --- | --- |
+| **U4-01** | P1 | 右栏 `InspectorPane.vue` 堆叠 15 个分段按钮（折两行）+ 常驻导出路径框，且切到 `智能文本`/`内容探针`/`类型识别` 需每次手动再点读取 | 右侧文件检视器；`InspectorPane.vue`、`FileContentTools.vue`、`StructuredPreview.vue` | ① 将 15 个模式整合为 **4 个一级页签**：`预览`（文本 / 智能文本 / 原类型，切文件或切到有界只读模式自动触发读取并绑定会话代次丢弃迟到回包）、`字节与字符串`（十六进制 / 内容探针 / 字符串）、`结构化`（根据当前文件扩展名或探针自动高亮 SQLite / Realm / CSV / 二进制 / ZIP / Swap / 命名流）、`属性与固证`（属性、时间溯源、单文件及多算法哈希、书签与原生标签）；② 移除常驻导出路径长条，改为检视器头部紧凑 `导出…` 按钮 | 严格遵守有界读取上限（如智能文本/探针轻量读取可自动触发，重型全表扫描与整文件多算法哈希仍保持显式点击触发，不增加后台 I/O 负担）；验证迟到回包丢弃零回归 |
+| **U4-02** | P1 | 底栏 `EvidenceDock.vue` 平铺 9–12 个标签，与右上角 `打开 NTFS 时间线`/`打开文件恢复` 分裂；`检材搜索` 底部重复嵌入 `EvidenceHistoryStrip`；非 NTFS/ext4 检材仍亮起不兼容日志入口；一二级 `UiTabs` 样式完全同构 | 底部工具停靠栏；`EvidenceDock.vue`、`EvidenceBrowser.vue`、`SearchPanel.vue`、`src/ui/UiTabs.vue` | ① 移除顶栏独立的时间线与文件恢复开关，统一收口为底栏 **5 个一级领域工作区**：`检索与平铺`、`时间线与日志`、`恢复与派生`、`深度分析`、`操作审计`（移除 `SearchPanel` 底部的重复 `EvidenceHistoryStrip`）；② 为 `UiTabs` 增加 `variant="primary" \| "subpill"` 视觉区分并补齐 `aria-controls` / `role="tabpanel"`；③ 根据当前检材/选卷已识别的文件系统类型，对明显不适用的日志子页（如逻辑文件夹上的 `ext4 日志`）置灰并给出明确悬停/行内原因说明 | 未识别卷类型（如加密未解锁或原始未知分区）保守保持可点或给出明确引导，避免误判拦截合法镜像；集中更新 `scripts/smoke-*.ts` 的停靠栏导航选择器 |
+| **U4-03** | P2 | 文件列表缺少 `↑`/`↓` 方向键连续浏览预览，底部停靠栏缺少键盘快速折叠快捷键，时间线日期输入框在英文 Locale 下显示 `mm/dd/yyyy` | 键盘效率与细节打磨；`FileListPane.vue`、`EvidenceBrowser.vue`、`TimelinePanel.vue` | ① 在 `FileListPane` 支持表格聚焦时 `↑` / `↓` 键移动当前选中行并防抖刷新右侧预览；② 增加 `Ctrl+J`（或面板折叠快捷键提示）一键展开/收起 `EvidenceDock`；③ 统一 `TimelinePanel` 日期/时间范围输入控件样式与 `YYYY-MM-DD` 占位提示 | 执行全套受影响桌面冒烟、`pnpm check`、`impeccable detect --cdp 9222`，最后复跑 `/impeccable critique` 生成对比快照并归档至 `docs/STATUS.md` |
+
+---
+
+## 4. 进度追踪台账
+
+| 阶段 | 状态 | 完成日期 | 验证回执／备注 |
+| --- | --- | --- | --- |
+| 基线评审（`/impeccable critique`） | 已完成 | 2026-11-24 | `24 / 40`（`.impeccable/critique/2026-11-24T02-31-30Z__apps-desktop.md`） |
+| **阶段 U1**：无障碍对比度、组件规范与开发入口修复 | 待开始 | — | 建议首个执行阶段（零选择器破坏风险） |
+| **阶段 U2**：双轨概念澄清、可读性补齐与能力矩阵校准 | 待开始 | — | 依赖 U1 基础弹窗与状态令牌 |
+| **阶段 U3**：垂直镀铬减负、视口空间释放与窄屏/键盘分栏 | 待开始 | — | 同步更新时区/顶栏相关冒烟脚本 |
+| **阶段 U4**：检视器与停靠栏架构提纯、键盘流及收官复评 | 待开始 | — | 同步更新停靠栏标签冒烟并复跑 `critique` |
