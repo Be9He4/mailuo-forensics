@@ -12,6 +12,8 @@ import { useEvidenceWorkspace } from './evidence/useEvidenceWorkspace';
 import UiSplitPane from '../ui/UiSplitPane.vue';
 
 const addModal = ref<InstanceType<typeof AddEvidenceModal> | null>(null);
+const caseFactsRevision = ref(0);
+const dockTagsRevision = ref(0);
 const tzLabel = localTimeZoneLabel();
 const {
   store,
@@ -69,6 +71,7 @@ const {
   indexReady,
   located,
   timelineLocated,
+  flatLocated,
   searchPrepared,
   hashEvidence,
   exportDirectory,
@@ -265,6 +268,7 @@ const {
                       :source="source"
                       :selected-evidence="selectedEvidence"
                       :view-revision="viewRevision"
+                      :selected-volume="selectedVolume"
                       :export-path="exportPath"
                       :hex="hex"
                       :match="match"
@@ -273,10 +277,12 @@ const {
                       :browse-busy="browseBusy"
                       :released="released"
                       :store-loading="store.loading"
+                      :dock-tags-revision="dockTagsRevision"
                       @update:mode="mode = $event"
                       @update:export-path="exportPath = $event"
                       @hash-file="selected && hashFile(selected)"
                       @export-file="exportFile()"
+                      @case-facts-saved="caseFactsRevision++"
                     />
                   </template>
                 </UiSplitPane>
@@ -289,7 +295,10 @@ const {
           <EvidenceDock
             v-if="source?.kind === 'native'"
             :dock-tab="dockTab"
+            :case-facts-revision="caseFactsRevision"
             :directory-path="path"
+            :directory-label="displayDirectory"
+            :directory-entries="listing?.items ?? []"
             :source="source"
             :selected-evidence="selectedEvidence"
             :view-revision="viewRevision"
@@ -308,8 +317,11 @@ const {
             @located="located"
             @prepared="searchPrepared"
             @native-case-opened="viewChanged()"
+            @tags-saved="dockTagsRevision++"
             @add-to-batch="addSearchFile"
             @timeline-locate="timelineLocated"
+            @flat-select="(file) => open(file, 'props')"
+            @flat-locate="flatLocated"
             @bcp-toggled="onBcpToggled"
             @error="error = $event"
           />

@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type {
   RecoveryExport,
   RecoveryItem,
+  RecoveryHistoryRow,
   RecoveryMode,
   RecoveryPage,
   RecoveryPreview,
@@ -13,7 +14,7 @@ import type {
   RecoveryScan,
 } from '@contracts';
 import { invariant } from '@domain/errors';
-import { sourceRefSchema, sourceU64 } from '@contracts';
+import { recoveryHistoryRow, sourceRefSchema, sourceU64 } from '@contracts';
 
 const uuid = z.string().uuid();
 const unsigned = z
@@ -117,13 +118,15 @@ type Query = (
   command: string,
   args?: Record<string, unknown>,
   timeout?: number,
+  force?: true,
 ) => Promise<unknown>;
 type ScanRequest = Extract<RecoveryRequest, { operation: 'recovery.scan' }>;
 type Scan = { summary: RecoveryScan; items: Map<string, RecoveryItem> };
 
 /** Native scan IDs never outlive the owning evidence session generation. */
 export class NativeRecovery {
-  private readonly scans = new Map<RecoveryMode, Scan>();
+  private readonly scans = new Map<string, Scan>();
+  private active?: { scanId: string; signature: boolean };
   constructor(
     private readonly query: Query,
     private readonly imageId: string,
@@ -136,14 +139,20 @@ export class NativeRecovery {
       formats: formatList
         .parse(await this.query('carve formats list'))
         .map(({ id, label }) => ({ id, name: label })),
-      latest: Object.fromEntries([...this.scans].map(([mode, scan]) => [mode, scan.summary])),
+      latest: Object.fromEntries(
+        [...this.scans.values()].map(({ summary }) => [summary.mode, summary]),
+      ),
     };
   }
 
   async scan(
     request: ScanRequest,
     signal: AbortSignal,
-    progress: (done: string, total: string) => void,
+    progress: (
+      done: string,
+      total: string,
+      scan?: { scanId: string; status: RecoveryHistoryRow['status'] },
+    ) => void,
   ): Promise<RecoveryScan> {
     const { mode, partition, formats } = request;
     const signature = mode === 'signature';
@@ -168,22 +177,27 @@ export class NativeRecovery {
         },
       }),
     );
-    // Native retains a limited history per image; keep only the latest per mode.
-    this.scans.delete(mode);
+    this.active = { scanId, signature };
+    progress('0', '0', { scanId, status: 'queued' });
     let cancelSent = false;
     let snapshot;
-    for (;;) {
-      snapshot = status.parse(await this.query('carve scans get', { scanId }));
-      invariant(snapshot.imageId === this.imageId, 'RECOVERY_SOURCE', '恢复扫描不属于当前检材');
-      if (!['queued', 'running', 'paused'].includes(snapshot.status)) break;
-      if (signal.aborted && !cancelSent) {
-        await this.query('tasks cancel', { taskId });
-        cancelSent = true;
+    try {
+      for (;;) {
+        snapshot = status.parse(await this.query('carve scans get', { scanId }));
+        invariant(snapshot.imageId === this.imageId, 'RECOVERY_SOURCE', '恢复扫描不属于当前检材');
+        const inProgress = ['queued', 'running', 'paused'].includes(snapshot.status);
+        if (inProgress && signal.aborted && !cancelSent) {
+          await this.query('tasks cancel', { taskId });
+          cancelSent = true;
+        }
+        const phase = { scanId, status: snapshot.status };
+        if (signature) progress(snapshot.bytesScanned, snapshot.bytesTotal, phase);
+        else progress(snapshot.filesystem?.done ?? '0', snapshot.filesystem?.total ?? '0', phase);
+        if (!inProgress) break;
+        await delay(100);
       }
-      if (signature) progress(snapshot.bytesScanned, snapshot.bytesTotal);
-      else if (snapshot.filesystem?.total)
-        progress(snapshot.filesystem.done, snapshot.filesystem.total);
-      await delay(250);
+    } finally {
+      this.active = undefined;
     }
     if (this.scans.size) {
       const retained = z
@@ -228,8 +242,42 @@ export class NativeRecovery {
       warnings,
       total: signature ? snapshot.artifactsFound : items.size,
     };
-    this.scans.set(mode, { summary, items });
+    this.scans.set(scanId, { summary, items });
     return summary;
+  }
+
+  async history(query = this.query) {
+    const rows = z.array(recoveryHistoryRow).parse(await query('carve scans list'));
+    invariant(
+      rows.every((row) => row.imageId === this.imageId),
+      'RECOVERY_SOURCE',
+      '扫描历史不属于当前检材',
+    );
+    return rows;
+  }
+
+  async control(action: 'pause' | 'resume', scanId: string, query = this.query) {
+    invariant(
+      this.active?.scanId === scanId && this.active.signature,
+      'RECOVERY_SESSION',
+      '只能控制当前检材正在运行的签名扫描',
+    );
+    const row = recoveryHistoryRow.parse(
+      await query(action === 'pause' ? 'carve scans pause' : 'carve scans resume', { scanId }),
+    );
+    invariant(
+      row.scanId === scanId && row.imageId === this.imageId,
+      'RECOVERY_SOURCE',
+      '扫描不属于当前检材',
+    );
+    return row;
+  }
+
+  async remove(scanId: string, confirmed: true, query = this.query) {
+    invariant(confirmed === true, 'CONFIRM_REQUIRED', '请确认删除已结束的扫描');
+    await query('carve scans delete', { scanId }, undefined, true);
+    this.scans.delete(scanId);
+    return { scanId, deleted: true };
   }
 
   private ntfsSource(item: z.infer<typeof files>['candidates'][number], partition?: number) {
@@ -270,7 +318,7 @@ export class NativeRecovery {
   }
 
   private get(scanId: string) {
-    const scan = [...this.scans.values()].find((s) => s.summary.scanId === scanId);
+    const scan = this.scans.get(scanId);
     invariant(scan, 'RECOVERY_SESSION', '当前检材没有这次扫描，请重新扫描');
     return scan;
   }

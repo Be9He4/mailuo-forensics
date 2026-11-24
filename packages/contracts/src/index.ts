@@ -11,10 +11,19 @@ export * from './case-runtime';
 export * from './bcp';
 import { deliverySections } from './delivery';
 export * from './delivery';
+import { browseToolsRequests } from './browse-tools';
+export * from './browse-tools';
+import { caseFactsRequests } from './case-facts';
+import { evidenceInspectRequests } from './evidence-inspect';
+export * from './evidence-inspect';
+export * from './case-facts';
+export * from './native-unsigned';
 import { timelineRequests } from './timeline';
 export * from './timeline';
 import { recoveryRequests } from './recovery';
 export * from './recovery';
+import { nativeExportRequests } from './native-exports';
+export * from './native-exports';
 import {
   timezoneInputSchema,
   timezoneScopeSchema,
@@ -94,7 +103,11 @@ export const requestSchema = z.discriminatedUnion('operation', [
     bookmarkId: idSchema,
   }),
   ...timelineRequests,
+  ...browseToolsRequests,
+  ...caseFactsRequests,
+  ...evidenceInspectRequests,
   ...recoveryRequests,
+  ...nativeExportRequests,
   ...structuredPreviewRequests,
   ...filesystemForensicsRequests,
   ...pluginAnalysisRequests,
@@ -596,6 +609,7 @@ export type BatchResult = BatchProgress & {
   }[];
 };
 export type TaskRecord = {
+  journalKind?: PersistedTaskKind;
   cancellable?: boolean;
   bundleId?: string;
   evidenceHash?: boolean;
@@ -629,6 +643,7 @@ export type TaskRecord = {
   unlockResult?: IosUnlockState;
   bitlockerResult?: BitlockerState;
   progressUnit?: 'files' | 'entries';
+  recoveryProgress?: import('./recovery').RecoveryProgress;
 };
 export type PersistedTaskKind =
   | 'directory-export'
@@ -637,6 +652,10 @@ export type PersistedTaskKind =
   | 'file-hash'
   | 'file-export'
   | 'stream-export'
+  | 'search-export'
+  | 'image-export'
+  | 'image-multi-hash'
+  | 'mactime-export'
   | 'recovery-scan'
   | 'recovery-export'
   | 'delivery-export';

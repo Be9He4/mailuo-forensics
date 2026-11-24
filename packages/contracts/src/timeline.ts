@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { nativeUnsigned } from './native-unsigned';
 
 const seconds = z.number().int().min(-62135596800).max(253402300799);
 export const timelineFilter = z
@@ -16,6 +17,16 @@ const evidenceId = z.string().uuid();
 const volume = z.string().regex(/^part:\d+$/);
 export const timelineRequests = [
   z.object({ operation: z.literal('timeline.status'), evidenceId }),
+  z.object({ operation: z.literal('timeline.types'), evidenceId }),
+  z.object({ operation: z.literal('timeline.range'), evidenceId }),
+  z.object({
+    operation: z.literal('timeline.buckets'),
+    evidenceId,
+    filter: timelineFilter,
+    unit: z.enum(['second', 'minute', 'hour', 'day', 'month', 'year']).default('day'),
+    limit: z.number().int().min(1).max(500).default(50),
+    offset: z.number().int().min(0).max(10_000_000).default(0),
+  }),
   z.object({ operation: z.literal('timeline.build'), evidenceId }),
   z.object({
     operation: z.literal('timeline.page'),
@@ -83,3 +94,35 @@ export type UsnPage = {
   truncated: boolean;
   journalPresent: boolean | null;
 };
+
+// Fixed timeline storage uses signed Unix seconds, not display timestamps.
+const nativeSeconds = z.union([
+  z.number().int().refine(Number.isSafeInteger),
+  z.string().regex(/^-?\d+$/),
+]);
+export const timelineRange = z
+  .object({ startTime: nativeSeconds, endTime: nativeSeconds })
+  .passthrough()
+  .nullable();
+export const timelineTypes = z.array(
+  z
+    .object({
+      fromApp: z.string(),
+      types: z.array(
+        z
+          .object({
+            dataType: z.number().int(),
+            dataTypeName: z.string(),
+            count: nativeUnsigned,
+          })
+          .passthrough(),
+      ),
+    })
+    .passthrough(),
+);
+export const timelineBuckets = z.array(
+  z.object({ dateStr: z.string(), count: nativeUnsigned }).passthrough(),
+);
+export type TimelineRange = z.infer<typeof timelineRange>;
+export type TimelineTypes = z.infer<typeof timelineTypes>;
+export type TimelineBuckets = z.infer<typeof timelineBuckets>;

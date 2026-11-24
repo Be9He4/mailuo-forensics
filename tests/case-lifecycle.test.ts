@@ -50,7 +50,7 @@ it('blocks admission, drains late registered tasks, excludes itself and leaves a
   const other = f.tasks.start('other', () => new Promise((r) => (finishOther = r)), f.b);
   const close = f.life.close(f.a);
   expect(() => f.life.enter(f.a)).toThrow('closing');
-  expect(() => f.tasks.cancel(close.id)).toThrow('不能取消');
+  expect(() => f.tasks.cancel(close.id)).toThrow('当前任务不支持取消');
   await Promise.resolve();
   const late = f.tasks.start(
     'admitted',

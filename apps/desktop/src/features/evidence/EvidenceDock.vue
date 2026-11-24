@@ -1,14 +1,19 @@
 <script setup lang="ts">
+import EvidenceInspectPanel from './EvidenceInspectPanel.vue';
+import CaseFactsPanel from './CaseFactsPanel.vue';
+import FlatFilesPanel from './FlatFilesPanel.vue';
+import ImageExportPanel from './ImageExportPanel.vue';
 import PluginAnalysisPanel from './PluginAnalysisPanel.vue';
 import Ext4JournalPanel from './Ext4JournalPanel.vue';
 import { computed, ref } from 'vue';
 import { ChevronDown } from '@lucide/vue';
 import type {
+  BrowseLocation,
   EvidenceRecord,
   FileRecord,
   Preview,
   SearchLocation,
-} from '../../../../../packages/contracts/src/index';
+} from '@contracts';
 import SearchPanel from '../SearchPanel.vue';
 import TimelinePanel from '../TimelinePanel.vue';
 import RecoveryPanel from '../RecoveryPanel.vue';
@@ -18,17 +23,24 @@ import EvidenceHistoryStrip from './EvidenceHistoryStrip.vue';
 
 export type DockTab =
   | 'search'
+  | 'flat-files'
   | 'plugin-analysis'
   | 'timeline'
   | 'ext4-journal'
   | 'recovery'
   | 'bcp'
   | 'evidence-history'
-  | 'file-history';
+  | 'file-history'
+  | 'image-export'
+  | 'case-facts'
+  | 'inspect';
 
 const props = defineProps<{
   dockTab: DockTab;
+  caseFactsRevision: number;
   directoryPath: string;
+  directoryLabel: string;
+  directoryEntries: FileRecord[];
   source: EvidenceRecord;
   selectedEvidence: string;
   viewRevision: number;
@@ -50,7 +62,10 @@ const emit = defineEmits<{
   located: [value: SearchLocation];
   prepared: [];
   nativeCaseOpened: [];
+  tagsSaved: [];
   addToBatch: [value: SearchLocation, epoch: number];
+  flatSelect: [file: FileRecord];
+  flatLocate: [value: BrowseLocation, frame?: string, file?: FileRecord];
   timelineLocate: [node: FileRecord, preview?: Preview];
   bcpToggled: [open: boolean];
   error: [message: string];
@@ -63,9 +78,14 @@ const tabs = computed<UiTabItem[]>(() => {
   const list: UiTabItem[] = [{ id: 'search', label: '检材搜索' }];
   if (!props.released)
     list.push(
+      { id: 'case-facts', label: '案件事实与标签' },
+      { id: 'inspect', label: '检材与索引' },
+      { id: 'flat-files', label: '递归平铺' },
       { id: 'plugin-analysis', label: '分析与插件' },
       { id: 'ext4-journal', label: 'ext4 日志' },
     );
+  if (!props.released && props.source.sourceFingerprint?.kind !== 'directory')
+    list.push({ id: 'image-export', label: '坏区与镜像导出' });
   if (props.showTimeline) list.push({ id: 'timeline', label: 'NTFS 时间线' });
   if (
     props.recoveryOpened &&
@@ -116,6 +136,7 @@ function selectTab(tab: string) {
         :volume-key="selectedVolume"
         :evidence-id="selectedEvidence"
         :busy="busy"
+        :native-active="!released && dockTab === 'search'"
         :selected-node-ids="selectedNodeIds"
         :selection-epoch="selectionEpoch"
         :batch-available="!released"
@@ -125,6 +146,21 @@ function selectTab(tab: string) {
         @add-to-batch="(loc, epoch) => emit('addToBatch', loc, epoch)"
       />
 
+      <FlatFilesPanel
+        v-if="dockTab === 'flat-files' && !released && !busy"
+        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision, directoryPath])"
+        :evidence-id="selectedEvidence"
+        :case-id="source.caseId"
+        :parent-id="directoryPath"
+        :directory-label="directoryLabel"
+        :directories="directoryEntries"
+        :selected-volume="selectedVolume"
+        :selected-file="selectedFile"
+        :busy="busy"
+        @select="emit('flatSelect', $event)"
+        @locate="(result, frame, file) => emit('flatLocate', result, frame, file)"
+        @case-opened="emit('nativeCaseOpened')"
+      />
       <PluginAnalysisPanel
         v-if="dockTab === 'plugin-analysis' && !released && !busy"
         :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision, directoryPath])"
@@ -132,6 +168,37 @@ function selectTab(tab: string) {
         :case-id="source.caseId"
         :selected-file="selectedFile"
         @native-case-opened="emit('nativeCaseOpened')"
+      />
+
+      <EvidenceInspectPanel
+        v-if="dockTab === 'inspect' && !released"
+        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision])"
+        :source="source"
+        :directory-path="directoryPath"
+        :directory-label="directoryLabel"
+        :selected-volume="selectedVolume"
+        :busy="busy"
+        @case-opened="emit('nativeCaseOpened')"
+      />
+      <CaseFactsPanel
+        v-if="dockTab === 'case-facts' && !released"
+        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision])"
+        :evidence-id="selectedEvidence"
+        :case-id="source.caseId"
+        :facts-revision="caseFactsRevision"
+        :selected-file="selectedFile"
+        :busy="busy"
+        @case-opened="emit('nativeCaseOpened')"
+        @tags-saved="emit('tagsSaved')"
+      />
+
+      <ImageExportPanel
+        v-if="
+          dockTab === 'image-export' && !released && source.sourceFingerprint?.kind !== 'directory'
+        "
+        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision])"
+        :evidence-id="selectedEvidence"
+        :busy="busy"
       />
 
       <Ext4JournalPanel
@@ -144,7 +211,8 @@ function selectTab(tab: string) {
       <TimelinePanel
         v-if="showTimeline && !released"
         v-show="dockTab === 'timeline'"
-        :key="selectedEvidence + ':tl:' + viewRevision"
+        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision])"
+        :active="dockTab === 'timeline'"
         :evidence-id="selectedEvidence"
         @locate="(node, preview) => emit('timelineLocate', node, preview)"
       />

@@ -9,7 +9,7 @@ it('does not claim cancellation until running work actually acknowledges it', as
     await new Promise<void>((resolve) => {
       finish = resolve;
     });
-    if (signal.aborted) throw new Error('acknowledged abort');
+    signal.throwIfAborted();
     return 'unexpected';
   });
   expect(service.cancel(task.id).state).toBe('cancelling');

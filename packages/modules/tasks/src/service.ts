@@ -130,7 +130,9 @@ export class TaskService {
     for (const t of this.records.values()) {
       if (t.caseId === caseId && t.id !== except && this.isActive(t.state)) ids.push(t.id);
     }
-    for (const id of ids) this.cancel(id);
+    // Closing a case must drain fixed-CLI tasks that cannot acknowledge
+    // cancellation before the owning native session is released.
+    for (const id of ids) if (this.records.get(id)?.cancellable !== false) this.cancel(id);
     await Promise.all(ids.map((id) => this.completions.get(id)));
   }
   private readonly batchDone = new Map<string, Promise<void>>();
@@ -315,7 +317,14 @@ export class TaskService {
   }
   start(
     title: string,
-    run: (signal: AbortSignal, progress: (value: string, total: string) => void) => Promise<string>,
+    run: (
+      signal: AbortSignal,
+      progress: (
+        value: string,
+        total: string,
+        scan?: TaskRecord['recoveryProgress'] | string,
+      ) => void,
+    ) => Promise<string>,
     caseId?: string,
     committedOnReturn = false,
     evidenceId?: string,
@@ -331,6 +340,7 @@ export class TaskService {
       caseId,
       evidenceId,
       cancellable: options.cancellable,
+      journalKind: options.journalKind,
       state: 'running',
       startedAt: this.now(),
       progress: '0',
@@ -341,9 +351,10 @@ export class TaskService {
     this.controllers.set(task.id, controller);
     const promise = (async () => {
       try {
-        const result = await run(controller.signal, (value, total) => {
+        const result = await run(controller.signal, (value, total, scan) => {
           task.progress = value;
           task.total = total;
+          if (typeof scan === 'object') task.recoveryProgress = scan;
         });
         if (controller.signal.aborted && !committedOnReturn) task.state = 'cancelled';
         else {
@@ -351,7 +362,10 @@ export class TaskService {
           task.result = result;
         }
       } catch (error) {
-        task.state = controller.signal.aborted ? 'cancelled' : 'failed';
+        task.state =
+          controller.signal.aborted && error instanceof Error && error.name === 'AbortError'
+            ? 'cancelled'
+            : 'failed';
         if (task.state === 'failed') task.error = errorMessage(error);
         if (error instanceof AppError) task.errorCode = error.code;
       } finally {
@@ -366,7 +380,7 @@ export class TaskService {
     const task = this.records.get(id);
     if (!task) throw new AppError('TASK_NOT_FOUND', '任务不存在');
     if (task.cancellable === false && ['running', 'cancelling'].includes(task.state))
-      throw new AppError('TASK_NOT_CANCELLABLE', '案件资源释放开始后不能取消');
+      throw new AppError('TASK_NOT_CANCELLABLE', '当前任务不支持取消');
     const controller = this.controllers.get(id);
     if (controller) {
       task.state = 'cancelling';

@@ -1,5 +1,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type {
+  BrowseLocation,
   CaseBookmark,
   EvidenceRecord,
   FilePage,
@@ -8,7 +9,7 @@ import type {
   SearchLocation,
   TimezoneScope,
   TimezoneState,
-} from '../../../../../packages/contracts/src/index';
+} from '@contracts';
 import { bridge, invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
 import { useBatchSelection } from '../useBatchSelection';
@@ -202,6 +203,27 @@ export function useEvidenceWorkspace() {
     void nextTick(() =>
       document.querySelector('.preview-panel')?.scrollIntoView({ block: 'nearest' }),
     );
+  }
+  async function flatLocated(value: BrowseLocation, frame?: string, file?: FileRecord) {
+    if (browseBusy.value || released.value) return;
+    const frames = value.frames.filter(
+      (node) => node.kind === 'dir' && node.id !== 'root' && node.id !== selectedVolume.value,
+    );
+    const target = frame ?? (value.fileId ? frames.at(-1)?.id : value.nodeId);
+    const index = frames.findIndex((node) => node.id === target);
+    path.value = !target || target === 'root' || target === selectedVolume.value ? '' : target;
+    ancestors.value =
+      path.value && index >= 0
+        ? frames
+            .slice(0, index + 1)
+            .map((node, i) => ({ path: frames[i - 1]?.id ?? '', name: node.name }))
+        : [];
+    page.value = 0;
+    cursors.value = [null];
+    const pending = load();
+    const current = generation;
+    await pending;
+    if (file && current === generation && !error.value) await open(file, 'props');
   }
   function searchPrepared() {
     resetTimezone();
@@ -509,7 +531,21 @@ export function useEvidenceWorkspace() {
         preview.value = result;
         if (targetMode) mode.value = targetMode;
         else if (
-          !['sqlite', 'realm', 'rich', 'csv', 'structured', 'props', 'streams'].includes(mode.value)
+          ![
+            'sqlite',
+            'realm',
+            'rich',
+            'csv',
+            'structured',
+            'props',
+            'streams',
+            'identify',
+            'strings',
+            'multiHash',
+            'textPreview',
+            'contentStat',
+            'tags',
+          ].includes(mode.value)
         )
           mode.value = result.binary ? 'hex' : 'text';
       }
@@ -813,6 +849,7 @@ export function useEvidenceWorkspace() {
     indexReady,
     located,
     timelineLocated,
+    flatLocated,
     searchPrepared,
     hashEvidence,
     exportDirectory,

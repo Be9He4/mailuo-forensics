@@ -1,8 +1,21 @@
+import { inspectCommands, runInspectTools, type InspectSend } from './native-inspect-tools';
+import { caseFactsCommands, runCaseFacts } from './native-case-facts';
+import { browseCommands, runBrowseTools } from './native-browse-tools';
+import { flatPage, locateResult, type BrowseToolsRequest } from '@contracts';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import { z } from 'zod';
 import {
+  caseFactsWrites,
+  imageRelativePath,
+  nativeSignedAddress,
+  nativeVolumeSnapshots,
+  type EvidenceInspectRequest,
+  type CaseFactsRequest,
   pluginCaseWrites,
+  badRegionsSchema,
+  nativeRawResult,
+  type NativeExportRequest,
   realmDigestSchema,
   realmRowsSchema,
   type RealmReadOptions,
@@ -46,6 +59,7 @@ import { readStructuredResult, structuredCommands } from './native-structured-pr
 import type { StructuredPreviewRequest, StructuredPreviewResult } from '@contracts';
 import { csvTableSchema, csvDelimiterSchema, type CsvReadResult } from '@contracts';
 import { checkedOutputPath } from './output-path';
+import { runNativeSearchHistory } from './native-search-history';
 import { NativeRecovery } from './native-recovery';
 import {
   databaseSource,
@@ -57,6 +71,7 @@ import {
   nativeTimelineBuild,
   nativeTimelineExport,
   timelineQuery,
+  readTimelineStatistics,
   toTimelinePage,
   toTimelineStatus,
   toUsnPage,
@@ -129,6 +144,7 @@ type SessionState = {
   recovery?: { imageId: string; operation: NativeRecovery };
   refreshDirectory: boolean;
   nodes: Map<string, z.infer<typeof nodeSchema>>;
+  locatedDirs: Set<string>;
   nodePaths: Map<string, string>;
   identity: string;
   descriptor: unknown;
@@ -241,6 +257,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       await this.searchAdapter.openCase(state.session, evidence);
       state.caseReady = true;
       state.nodes.clear();
+      state.locatedDirs.clear();
       state.nodePaths.clear();
       state.generation = ++this.generation;
       const entry = this.sessions.get(evidence.id);
@@ -445,6 +462,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         rootOpened: opened,
         refreshDirectory: expected.kind === 'directory' && !opened.iosBackup,
         nodes: new Map(),
+        locatedDirs: new Set(),
         nodePaths: new Map(),
         identity,
         descriptor,
@@ -491,6 +509,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     state.selectedVolume = `part:${partitionId}`;
     state.viewEpoch = (state.viewEpoch ?? 0) + 1;
     state.nodes.clear();
+    state.locatedDirs.clear();
     state.nodePaths.clear();
     return bitlockerStatus(state);
   }
@@ -562,6 +581,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         '解锁所属会话已释放',
       );
       state.nodes.clear();
+      state.locatedDirs.clear();
       state.nodePaths.clear();
       stage('已解锁，正在建立分区索引');
       return bitlockerStatus(state);
@@ -591,6 +611,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     state.imageId = view === 'original' ? state.rootImageId : state.unlocked!.id;
     state.opened = view === 'original' ? state.rootOpened : state.unlocked!.opened;
     state.nodes.clear();
+    state.locatedDirs.clear();
     state.nodePaths.clear();
   }
   async iosView(
@@ -974,15 +995,29 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       )
         throw error;
       if (
-        (command.startsWith('timezones ') ||
+        (Object.values(caseFactsCommands).some((entry) => entry === command) ||
+          Object.values(inspectCommands).some((entry) => entry === command) ||
+          command === 'indexes list' ||
+          command === 'indexes volumes list' ||
+          command.startsWith('timezones ') ||
           command.startsWith('files streams ') ||
           command.startsWith('files stats ') ||
           command.startsWith('files ext4-journal ') ||
+          command.startsWith('timeline ') ||
+          Object.values(browseCommands).includes(
+            command as (typeof browseCommands)[keyof typeof browseCommands],
+          ) ||
+          ((command === 'files get' || command === 'cases evidence list') &&
+            context?.assertCurrent !== undefined) ||
           command.startsWith('bcp ') ||
           ['images os ', 'images platform ', 'plugins ', 'analysis ', 'tasks '].some((prefix) =>
             command.startsWith(prefix),
           ) ||
           command.startsWith('carve ') ||
+          command.startsWith('images bad-regions ') ||
+          ['searches list', 'searches delete', 'searches export', 'images export'].includes(
+            command,
+          ) ||
           Object.values(structuredCommands).some((previewCommand) => previewCommand === command)) &&
         error instanceof AppError &&
         !error.code.startsWith('ENGINE_') &&
@@ -1016,13 +1051,67 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       throw error;
     }
   }
+  private async assertNativeCase(
+    evidence: EvidenceRecord,
+    assertCurrent: () => void,
+    write: boolean,
+  ) {
+    const runtime = await this.caseRuntime(evidence);
+    assertCurrent();
+    invariant(runtime.state !== 'error', 'CASE_IDENTITY', runtime.error ?? '无法核对原生案件');
+    invariant(runtime.state === 'loaded', 'CASE_NOT_OPEN', '请先打开此检材的原生案件');
+    if (write) invariant(runtime.locked === false, 'CASE_LOCKED', '请先解锁原生案件');
+  }
+  async nativeExport(evidence: EvidenceRecord, action: NativeExportRequest, signal?: AbortSignal) {
+    const { state, assertCurrent } = await this.currentView(evidence);
+    const send = async (command: string, args = {}, timeout?: number, force?: true) => {
+      const raw = await this.request(evidence, state, command, args, timeout, true, {
+        assertCurrent,
+        force,
+      });
+      assertCurrent();
+      return raw;
+    };
+    if (action.operation === 'evidence.badRegions')
+      return checked(badRegionsSchema, await send('images bad-regions list'));
+    if (action.operation === 'evidence.exportRaw') {
+      signal?.throwIfAborted();
+      const { destination, readFaultPolicy, mode } = action;
+      // The fixed CLI serializes export and tasks cancel. The application
+      // aborts publication, then cleans staging only after the writer exits.
+      const raw = checked(
+        nativeRawResult,
+        await send(
+          'images export',
+          {
+            destination,
+            readFaultPolicy,
+            mode,
+            taskId: randomUUID(),
+          },
+          30 * 60_000,
+        ),
+      );
+      signal?.throwIfAborted();
+      invariant(
+        readFaultPolicy !== 'strict' || !raw.readFaultsDetected,
+        'OUTPUT_VERIFICATION',
+        '严格读取不能发布含补零字节的镜像',
+      );
+      return raw;
+    }
+    await this.assertNativeCase(evidence, assertCurrent, action.operation === 'searches.delete');
+    return runNativeSearchHistory(send, action, state.imageId);
+  }
   async recovery(
     evidence: EvidenceRecord,
     req: RecoveryRequest,
     signal?: AbortSignal,
-    progress?: (done: string, total: string) => void,
+    progress?: (done: string, total: string, scan?: import('@contracts').RecoveryProgress) => void,
   ) {
-    const state = await this.state(evidence);
+    // Existing recovery entry points may open registered evidence on first use.
+    await this.state(evidence);
+    const { state, assertCurrent } = await this.currentView(evidence);
     const { imageId } = state;
     invariant(
       evidence.sourceFingerprint?.kind !== 'directory',
@@ -1035,60 +1124,88 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       label: label ?? undefined,
       kind,
     }));
+    const recoveryQuery =
+      (guard?: () => void): ConstructorParameters<typeof NativeRecovery>[0] =>
+      (command, args = {}, timeout, force) =>
+        this.request(
+          evidence,
+          state,
+          command,
+          ['carve scans create', 'carve scans list', 'carve scans delete'].includes(command)
+            ? { ...args, imageId }
+            : args,
+          timeout,
+          false,
+          { force, assertCurrent: guard },
+        );
     if (!state.recovery || state.recovery.imageId !== imageId) {
       state.recovery = {
         imageId,
-        operation: new NativeRecovery(
-          (command, args = {}, timeout) =>
-            this.request(
-              evidence,
-              state,
-              command,
-              command === 'carve scans create' || command === 'carve scans list'
-                ? { ...args, imageId }
-                : args,
-              timeout,
-              false,
-            ),
-          imageId,
-          this.dataRoot,
-          evidence.id,
-        ),
+        operation: new NativeRecovery(recoveryQuery(), imageId, this.dataRoot, evidence.id),
       };
     }
     const recovery = state.recovery.operation;
-    switch (req.operation) {
-      case 'recovery.options':
-        return { volumes, ...(await recovery.options()) };
-      case 'recovery.scan': {
-        const volume = volumes.find((v) => v.id === req.partition);
-        invariant(
-          req.mode === 'ntfs'
-            ? volume?.kind.toLowerCase() === 'ntfs'
-            : req.partition === undefined || volume,
-          'RECOVERY_VOLUME',
-          req.mode === 'ntfs' ? '请选择当前检材已识别的 NTFS 卷' : '请选择当前检材中存在的分区',
-        );
-        invariant(signal && progress, 'RECOVERY_TASK', '扫描需要在任务中运行');
-        return recovery.scan(req, signal, progress);
+    if (req.operation === 'recovery.delete' && state.caseReady)
+      await this.assertNativeCase(evidence, assertCurrent, true);
+    const result = await (async () => {
+      switch (req.operation) {
+        case 'recovery.history':
+          return recovery.history(recoveryQuery(assertCurrent));
+        case 'recovery.pause':
+          return recovery.control('pause', req.scanId, recoveryQuery(assertCurrent));
+        case 'recovery.resume':
+          return recovery.control('resume', req.scanId, recoveryQuery(assertCurrent));
+        case 'recovery.delete':
+          return recovery.remove(req.scanId, req.confirmed, recoveryQuery(assertCurrent));
+        case 'recovery.options':
+          return { volumes, ...(await recovery.options()) };
+        case 'recovery.scan': {
+          const volume = volumes.find((v) => v.id === req.partition);
+          invariant(
+            req.mode === 'ntfs'
+              ? volume?.kind.toLowerCase() === 'ntfs'
+              : req.partition === undefined || volume,
+            'RECOVERY_VOLUME',
+            req.mode === 'ntfs' ? '请选择当前检材已识别的 NTFS 卷' : '请选择当前检材中存在的分区',
+          );
+          invariant(signal && progress, 'RECOVERY_TASK', '扫描需要在任务中运行');
+          return recovery.scan(req, signal, progress);
+        }
+        case 'recovery.page':
+          return recovery.page(req.scanId, req.cursor);
+        case 'recovery.preview':
+          return recovery.preview(req.scanId, req.candidateId);
+        case 'recovery.export':
+          return recovery.export(req.scanId, req.candidateId, req.destination);
       }
-      case 'recovery.page':
-        return recovery.page(req.scanId, req.cursor);
-      case 'recovery.preview':
-        return recovery.preview(req.scanId, req.candidateId);
-      case 'recovery.export':
-        return recovery.export(req.scanId, req.candidateId, req.destination);
-    }
+    })();
+    assertCurrent();
+    return result;
   }
   async timeline(evidence: EvidenceRecord, req: TimelineRequest, signal?: AbortSignal) {
-    const state = await this.state(evidence);
+    const statistics =
+      req.operation === 'timeline.types' ||
+      req.operation === 'timeline.range' ||
+      req.operation === 'timeline.buckets'
+        ? req
+        : undefined;
+    const view = statistics ? await this.currentView(evidence) : undefined;
+    const state = view?.state ?? (await this.state(evidence));
     const volumes = partitions(state)
       .filter((p) => p.kind.toLowerCase() === 'ntfs')
       .map((p) => `part:${p.id}`);
     invariant(volumes.length, 'TIMELINE_UNSUPPORTED', '首版时间线仅支持已识别的 NTFS 卷');
-    const query = (command: string, args: Record<string, unknown> = {}, timeout?: number) =>
-      this.request(evidence, state, command, args, timeout);
+    const query = async (command: string, args: Record<string, unknown> = {}, timeout?: number) => {
+      const raw = await this.request(evidence, state, command, args, timeout, true, view);
+      view?.assertCurrent();
+      return raw;
+    };
     switch (req.operation) {
+      case 'timeline.types':
+      case 'timeline.range':
+      case 'timeline.buckets':
+        invariant(state.caseReady, 'CASE_NOT_OPEN', '请先打开此检材的原生案件');
+        return readTimelineStatistics(query, req, volumes);
       case 'timeline.status':
         return state.caseReady
           ? toTimelineStatus(await query('timeline get'), volumes)
@@ -1200,6 +1317,330 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     };
     assertCurrent();
     return { state, assertCurrent };
+  }
+  private assertNodeInView(state: SessionState, id: string) {
+    const isVolumeRoot = id === 'root' || partitions(state).some((p) => id === `part:${p.id}`);
+    const part = /(?:^|:)part:(\d+)(?::|$)/.exec(id)?.[1] ?? /(?:^|:)lvm:(\d+):/.exec(id)?.[1];
+    const volume = part === undefined ? undefined : `part:${part}`;
+    invariant(
+      !state.selectedVolume ||
+        id === state.selectedVolume ||
+        volume === state.selectedVolume ||
+        (part === undefined && !isVolumeRoot),
+      'NODE_CONTEXT',
+      '节点不属于当前选卷',
+    );
+    if (
+      part !== undefined &&
+      partitions(state).some((p) => String(p.id) === part && p.kind.toLowerCase() === 'bitlocker')
+    )
+      invariant(
+        state.selectedVolume === volume && state.bde?.get(Number(part))?.locked === false,
+        'BITLOCKER_VIEW_REQUIRED',
+        '请先选择并解锁该分区',
+      );
+  }
+  async caseFacts(evidence: EvidenceRecord, request: CaseFactsRequest) {
+    const operation = request.operation;
+    const write = caseFactsWrites.some((entry) => entry === operation);
+    if (operation !== 'files.multiHash' && !this.sessions.has(evidence.id))
+      await this.assertNativeCase(evidence, () => {}, write);
+    const { state, assertCurrent } = await this.currentView(evidence);
+    if (operation !== 'files.multiHash')
+      await this.assertNativeCase(evidence, assertCurrent, write);
+    const send: Parameters<typeof runCaseFacts>[0] = async (command, args, options) => {
+      assertCurrent();
+      const raw = await this.request(
+        evidence,
+        state,
+        command,
+        args,
+        options?.timeout,
+        options?.includeImage !== false,
+        { assertCurrent, force: options?.force },
+      );
+      assertCurrent();
+      return raw;
+    };
+    if (operation === 'files.multiHash') {
+      invariant(
+        state.nodes.get(request.nodeId)?.kind === 'file',
+        'NODE_CONTEXT',
+        '请先选择当前会话中的普通文件',
+      );
+      this.assertNodeInView(state, request.nodeId);
+    } else if (operation !== 'cases.nativeOptionsSave' && operation !== 'cases.nativeOptionsList') {
+      // Several fixed commands silently report empty/false for an unregistered
+      // image even with an active case. Check the current image's case binding.
+      const refs = checked(
+        z.array(z.object({ imageId: z.string() })),
+        await send('cases evidence list', {}, { includeImage: false }),
+      );
+      invariant(
+        refs.some((item) => item.imageId === state.imageId),
+        'CASE_NOT_OPEN',
+        '当前原生视图未登记到此案件',
+      );
+      const checkIds =
+        'nodeIds' in request
+          ? request.nodeIds
+          : 'deleteNodeIds' in request
+            ? request.deleteNodeIds
+            : [];
+      for (const id of new Set(checkIds)) this.assertNodeInView(state, id);
+      const writes =
+        'upserts' in request ? request.upserts : 'entries' in request ? request.entries : {};
+      for (const id of Object.keys(writes)) {
+        this.assertNodeInView(state, id);
+        if (!state.nodes.has(id)) {
+          const node = checked(nodeSchema, await send('files get', { nodeId: id }));
+          invariant(node.id === id, 'NODE_CONTEXT', '节点不属于当前会话');
+        }
+      }
+    }
+    return runCaseFacts(send, request);
+  }
+  async inspectTools(evidence: EvidenceRecord, request: EvidenceInspectRequest) {
+    const { operation } = request;
+    const caseRequired = operation === 'indexes.lookupMeta' || operation === 'indexes.delete';
+    if (caseRequired && !this.sessions.has(evidence.id))
+      await this.assertNativeCase(evidence, () => {}, operation === 'indexes.delete');
+    const { state, assertCurrent } = await this.currentView(evidence);
+    if (caseRequired || (operation === 'evidence.dockerBuild' && state.caseReady))
+      await this.assertNativeCase(evidence, assertCurrent, operation !== 'indexes.lookupMeta');
+    const send: InspectSend = async (command, args = {}, opts) => {
+      assertCurrent();
+      const raw = await this.request(
+        evidence,
+        state,
+        command,
+        args,
+        opts?.timeout,
+        opts?.includeImage !== false,
+        { assertCurrent, force: opts?.force },
+      );
+      assertCurrent();
+      return raw;
+    };
+    const context: Parameters<typeof runInspectTools>[2] = { imageId: state.imageId };
+    switch (operation) {
+      case 'files.textPreview':
+      case 'files.contentStat': {
+        const node = state.nodes.get(request.nodeId);
+        invariant(node?.kind === 'file', 'NODE_CONTEXT', '请先选择当前会话的普通文件');
+        this.assertNodeInView(state, request.nodeId);
+        context.fileSize = node.size;
+        break;
+      }
+      case 'files.tree': {
+        const base = request.parentId ?? state.selectedVolume ?? 'root';
+        const partitionRoot = partitions(state).some((p) => base === `part:${p.id}`);
+        invariant(
+          base === 'root' ||
+            partitionRoot ||
+            state.nodes.get(base)?.kind === 'dir' ||
+            state.locatedDirs.has(base),
+          'NODE_CONTEXT',
+          '请先从当前检材选择目录或卷',
+        );
+        this.assertNodeInView(state, base);
+        if (!request.path) {
+          // Literal index or validated node ID; never use the CLI's saved cwd.
+          context.treeTarget =
+            base === 'root' || partitionRoot
+              ? { path: base === 'root' ? '/' : `/${base}` }
+              : { nodeId: base };
+          break;
+        }
+        const names: string[] = [];
+        let id = base;
+        while (id !== 'root' && !partitions(state).some((p) => id === `part:${p.id}`)) {
+          const node = state.nodes.get(id);
+          invariant(
+            node?.kind === 'dir' &&
+              !/[\/\\\0]/.test(node.name) &&
+              node.name !== '..' &&
+              node.name !== '.' &&
+              names.length < 128,
+            'NODE_CONTEXT',
+            '无法从已浏览目录确定相对路径，请先浏览目标目录',
+          );
+          names.unshift(node.name);
+          id = node.parentId ?? 'root';
+        }
+        if (id !== 'root') names.unshift(id);
+        invariant(
+          imageRelativePath.safeParse(request.path).success,
+          'NODE_CONTEXT',
+          '检材子路径无效',
+        );
+        context.treeTarget = { path: '/' + [...names, request.path].join('/') };
+        break;
+      }
+      case 'indexes.lookupMeta':
+        if (state.selectedVolume) {
+          const volumes = checked(
+            z.array(z.object({ volId: nativeSignedAddress, volumeKey: z.string() })),
+            await send('indexes volumes list'),
+          );
+          const volume = volumes.find((v) => v.volId === request.query.volId);
+          invariant(volume, 'NODE_CONTEXT', '索引卷 ID 不属于当前检材');
+          this.assertNodeInView(state, volume.volumeKey);
+        }
+        break;
+      case 'indexes.delete': {
+        this.assertNodeInView(state, request.volumeKey);
+        const rows = checked(
+          nativeVolumeSnapshots,
+          await send('indexes list', {}, { includeImage: false }),
+        );
+        invariant(
+          rows.some((r) => r.imageId === state.imageId && r.volumeKey === request.volumeKey),
+          'INDEX_NOT_FOUND',
+          '当前检材没有此卷索引，请刷新清单',
+        );
+        break;
+      }
+      case 'evidence.dockerStatus':
+      case 'evidence.dockerBuild':
+        invariant(
+          request.rootId === 'root' || state.nodes.get(request.rootId)?.kind === 'dir',
+          'NODE_CONTEXT',
+          '请从当前会话选择 Docker 容器根',
+        );
+        this.assertNodeInView(state, request.rootId);
+        break;
+    }
+    const result = await runInspectTools(request, send, context);
+    if (operation === 'indexes.lookupMeta' && typeof result === 'string')
+      this.assertNodeInView(state, result);
+    if (operation === 'indexes.delete') {
+      const rows = checked(
+        nativeVolumeSnapshots,
+        await send('indexes list', {}, { includeImage: false }),
+      );
+      invariant(
+        !rows.some((r) => r.imageId === state.imageId && r.volumeKey === request.volumeKey),
+        'INDEX_DELETE_VERIFY',
+        '原生索引仍在清单中，请先确认没有索引任务正在发布',
+      );
+    }
+    return result;
+  }
+  async browseTools(evidence: EvidenceRecord, request: BrowseToolsRequest) {
+    const { state, assertCurrent } = await this.currentView(evidence);
+    const roots = new Set(['root', ...partitions(state).map(({ id }) => `part:${id}`)]);
+    const inView = (id: string) => this.assertNodeInView(state, id);
+    const directory = (id: string) => {
+      invariant(
+        roots.has(id) || state.nodes.get(id)?.kind === 'dir' || state.locatedDirs.has(id),
+        'NODE_CONTEXT',
+        '请先在当前会话中选择目录或卷',
+      );
+      inView(id);
+    };
+    const send = async (command: string, args: Record<string, unknown>, timeout?: number) => {
+      const raw = await this.request(evidence, state, command, args, timeout, true, {
+        assertCurrent,
+      });
+      assertCurrent();
+      return raw;
+    };
+    switch (request.operation) {
+      case 'files.flatList':
+      case 'files.extCounts':
+        request = { ...request, parentId: request.parentId || state.selectedVolume || 'root' };
+        directory(request.parentId);
+        break;
+      case 'files.childCounts':
+      case 'files.emptyDirs':
+        request.parentIds.forEach(directory);
+        break;
+      case 'files.lookup':
+        invariant(
+          roots.has(request.rootId) ||
+            (/^(?:lvm:|host-docker:)/.test(request.rootId) &&
+              state.nodes.get(request.rootId)?.kind === 'dir'),
+          'NODE_CONTEXT',
+          '请选择当前检材的卷或根目录',
+        );
+        inView(request.rootId);
+        break;
+      case 'files.identify':
+      case 'files.strings':
+        invariant(
+          state.nodes.get(request.nodeId)?.kind === 'file',
+          'NODE_CONTEXT',
+          '请先选择当前会话中的普通文件',
+        );
+        inView(request.nodeId);
+        break;
+      case 'files.ancestors':
+        invariant(
+          state.nodes.has(request.nodeId) ||
+            state.locatedDirs.has(request.nodeId) ||
+            roots.has(request.nodeId),
+          'NODE_CONTEXT',
+          '请先选择当前会话中的节点',
+        );
+        inView(request.nodeId);
+        invariant(state.caseReady, 'CASE_NOT_OPEN', '定位节点需要先打开原生案件并建立索引');
+        break;
+      case 'files.mactimeExport': {
+        const nodeId = request.nodeId || state.selectedVolume || '';
+        if (nodeId) directory(nodeId);
+        request = { ...request, nodeId };
+        break;
+      }
+    }
+
+    const result = await runBrowseTools(send, request);
+    if (request.operation === 'files.flatList') {
+      const items = flatPage.parse(result).items;
+      invariant(
+        state.nodes.size +
+          state.locatedDirs.size +
+          items.filter(({ node }) => !state.nodes.has(node.id)).length <=
+          100_000,
+        'NODE_LIMIT',
+        '当前会话节点缓存已达上限，请释放后重新浏览',
+      );
+      for (const { node } of items) {
+        inView(node.id);
+        if (!state.nodes.has(node.id)) state.nodes.set(node.id, checked(nodeSchema, node));
+      }
+    } else if (request.operation === 'files.lookup' || request.operation === 'files.ancestors') {
+      const location = locateResult.parse(result);
+      const dirs = location.frames.filter(({ kind, id }) => kind === 'dir' && id !== 'root');
+      const target = location.fileId;
+      let entry: z.infer<typeof nodeSchema> | undefined;
+      let path: string | undefined;
+      if (target && !state.nodes.has(target)) {
+        inView(target);
+        const raw = await send('files get', { nodeId: target });
+        entry = checked(nodeSchema, raw);
+        invariant(entry.id === target, 'ENGINE_SCHEMA', '定位节点与原生属性回执不符');
+        path = checked(z.object({ path: z.string() }), raw).path;
+      }
+      const additions = new Set(
+        dirs.map(({ id }) => id).filter((id) => !state.nodes.has(id) && !state.locatedDirs.has(id)),
+      );
+      if (entry) additions.add(entry.id);
+      invariant(
+        state.nodes.size + state.locatedDirs.size + additions.size <= 100_000,
+        'NODE_LIMIT',
+        '当前会话节点缓存已达上限，请释放后重新浏览',
+      );
+      for (const id of additions) {
+        inView(id);
+        if (entry?.id === id) {
+          state.nodes.set(id, entry);
+          if (path !== undefined) state.nodePaths.set(id, path);
+        } else state.locatedDirs.add(id);
+      }
+    }
+    assertCurrent();
+    return result;
   }
   async pluginAnalysis(evidence: EvidenceRecord, action: PluginAnalysisRequest) {
     invariant(evidence.kind === 'native', 'NOT_NATIVE', '插件分析需要原生检材');
@@ -1401,7 +1842,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     const state = await this.state(evidence);
     this.readable(state);
     invariant(
-      nodeId === '' || state.nodes.get(nodeId)?.kind === 'dir',
+      nodeId === '' || state.nodes.get(nodeId)?.kind === 'dir' || state.locatedDirs.has(nodeId),
       'NODE_CONTEXT',
       '请从检材根目录重新浏览，节点不属于当前会话',
     );
@@ -1423,7 +1864,11 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     });
     const result = checked(pageSchema, raw);
     invariant(
-      state.nodes.size + result.items.length <= 100_000,
+      state.nodes.size +
+        state.locatedDirs.size +
+        result.items.filter((node) => !state.nodes.has(node.id) && !state.locatedDirs.has(node.id))
+          .length <=
+        100_000,
       'NODE_LIMIT',
       '当前会话节点缓存已达上限，请释放后重新浏览',
     );
@@ -1432,6 +1877,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       display: pageNodeDisplay(node, result.timestampDisplay),
     }));
     const items: FileRecord[] = projected.map(({ node, display }) => {
+      state.locatedDirs.delete(node.id);
       state.nodes.set(node.id, node);
       if (display) this.nodeDisplays.set(node, display);
       return {
@@ -1863,6 +2309,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
           state.viewEpoch = (state.viewEpoch ?? 0) + 1;
           await state.session.request('images close', { imageId: state.imageId });
           state.nodes.clear();
+          state.locatedDirs.clear();
           state.nodePaths.clear();
           const opened = checked(
             z.object({ id: z.string() }).passthrough(),

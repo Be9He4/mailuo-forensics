@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showInitialPreviewRange } from './e2-browse-view';
+import FileContentTools from './FileContentTools.vue';
 import NamedStreamsPanel from './NamedStreamsPanel.vue';
 import { computed } from 'vue';
 import { FileSearch, Hash } from '@lucide/vue';
@@ -6,7 +8,7 @@ import type {
   EvidenceRecord,
   FileRecord,
   Preview,
-} from '../../../../../packages/contracts/src/index';
+} from '@contracts';
 import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
 import BookmarkButton from '../BookmarkButton.vue';
 import FileModifiedTime from '../FileModifiedTime.vue';
@@ -28,6 +30,7 @@ const props = defineProps<{
   source?: EvidenceRecord;
   selectedEvidence: string;
   viewRevision: number;
+  selectedVolume?: string;
   exportPath: string;
   hex: string;
   match: { offset: string; length: string } | null;
@@ -36,6 +39,7 @@ const props = defineProps<{
   browseBusy: boolean;
   released: boolean;
   storeLoading: boolean;
+  dockTagsRevision: number;
 }>();
 
 const emit = defineEmits<{
@@ -43,6 +47,7 @@ const emit = defineEmits<{
   'update:exportPath': [path: string];
   hashFile: [];
   exportFile: [];
+  caseFactsSaved: [];
 }>();
 
 const sourceLabel = computed(() => {
@@ -175,6 +180,50 @@ const propertyRows = computed(() => {
             >
               数据流
             </button>
+            <template v-if="selected.kind === 'file' && selected.readable && !released">
+              <button
+                :class="{ active: mode === 'textPreview' }"
+                :aria-pressed="mode === 'textPreview'"
+                @click="emit('update:mode', 'textPreview')"
+              >
+                智能文本
+              </button>
+              <button
+                :class="{ active: mode === 'contentStat' }"
+                :aria-pressed="mode === 'contentStat'"
+                @click="emit('update:mode', 'contentStat')"
+              >
+                内容探针
+              </button>
+              <button
+                :class="{ active: mode === 'multiHash' }"
+                :aria-pressed="mode === 'multiHash'"
+                @click="emit('update:mode', 'multiHash')"
+              >
+                多算法哈希
+              </button>
+              <button
+                :class="{ active: mode === 'tags' }"
+                :aria-pressed="mode === 'tags'"
+                @click="emit('update:mode', 'tags')"
+              >
+                原生标签
+              </button>
+              <button
+                :class="{ active: mode === 'identify' }"
+                :aria-pressed="mode === 'identify'"
+                @click="emit('update:mode', 'identify')"
+              >
+                类型识别
+              </button>
+              <button
+                :class="{ active: mode === 'strings' }"
+                :aria-pressed="mode === 'strings'"
+                @click="emit('update:mode', 'strings')"
+              >
+                字符串
+              </button>
+            </template>
           </div>
         </div>
 
@@ -213,6 +262,37 @@ const propertyRows = computed(() => {
               : undefined
           "
           raw-label="原生来源与原始元数据"
+        />
+      </div>
+      <div
+        v-else-if="
+          mode === 'identify' ||
+          mode === 'strings' ||
+          mode === 'multiHash' ||
+          mode === 'tags' ||
+          mode === 'textPreview' ||
+          mode === 'contentStat'
+        "
+        class="preview-body-scroll"
+      >
+        <FileContentTools
+          v-if="selected.native && selected.kind === 'file' && selected.readable && !released"
+          :key="
+            JSON.stringify([
+              selectedEvidence,
+              selectedVolume,
+              selected.path,
+              selected.native.imageId,
+              viewRevision,
+              mode,
+              mode === 'tags' ? dockTagsRevision : undefined,
+            ])
+          "
+          :evidence-id="selectedEvidence"
+          :node-id="selected.path"
+          :mode="mode"
+          :busy="nativeFileBusy || browseBusy"
+          @saved="emit('caseFactsSaved')"
         />
       </div>
       <div v-else-if="mode === 'streams'" class="preview-body-scroll">
@@ -300,7 +380,7 @@ const propertyRows = computed(() => {
         </div>
         <div class="preview-source mono">
           来源：{{ source?.sourcePath }} · {{ sourceLabel }} {{ selected.path
-          }}<template v-if="mode !== 'structured' && mode !== 'streams'">
+          }}<template v-if="showInitialPreviewRange(mode)">
             · 偏移 {{ preview?.offset ?? '0' }} · 读取 {{ preview?.bytesRead ?? 0 }} 字节{{
               preview?.truncated ? ' · 有界预览' : ''
             }}

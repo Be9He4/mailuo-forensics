@@ -1,3 +1,12 @@
+import {
+  nativeUnsigned,
+  timelineTypes,
+  timelineBuckets,
+  timelineRange,
+  type TimelineRequest,
+} from '@contracts';
+import { invariant } from '@domain/errors';
+import { checkedNativeReply } from './native-reply';
 import { z } from 'zod';
 import type {
   TimelineEvent,
@@ -8,11 +17,8 @@ import type {
 } from '@contracts';
 import { parseLosslessJson } from '@domain/json';
 
-const unsigned = z
-  .union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)])
-  .transform(String);
 const row = z.object({
-  id: unsigned,
+  id: nativeUnsigned,
   oid: z.string(),
   dataType: z.union([z.literal(1), z.literal(3)]),
   tlTime: z.number().int(),
@@ -23,9 +29,9 @@ const row = z.object({
   deleted: z.boolean(),
 });
 const usn = z.object({
-  usn: unsigned,
-  fileRecord: unsigned,
-  parentRecord: unsigned,
+  usn: nativeUnsigned,
+  fileRecord: nativeUnsigned,
+  parentRecord: nativeUnsigned,
   timestamp: z.string().nullable(),
   reasons: z.array(z.string()),
   name: z.string(),
@@ -33,13 +39,16 @@ const usn = z.object({
 });
 export const nativeTimelineStatus = z.object({
   status: z.enum(['buildRequired', 'running', 'stale', 'ready']),
-  recordCount: unsigned,
+  recordCount: nativeUnsigned,
   meta: z.object({ status: z.string(), error: z.string().nullish() }).nullish(),
 });
 export const nativeTimelineBuild = z
   .object({ status: z.enum(['success', 'cancelled']) })
   .passthrough();
-export const nativeTimelineExport = z.object({ outputPath: z.string(), recordCount: unsigned });
+export const nativeTimelineExport = z.object({
+  outputPath: z.string(),
+  recordCount: nativeUnsigned,
+});
 const sourceExtra = z.object({
   timestamp: z.string().nullish(),
   modifiedSource: z.enum(['ntfs-directory-index', 'ntfs-mft-file-name']).nullish(),
@@ -71,7 +80,7 @@ export function timelineQuery(filter: TimelineFilter, volumes: string[]) {
   };
 }
 export function toTimelinePage(raw: unknown, evidenceId: string): TimelinePage {
-  const page = z.object({ items: z.array(row), total: unsigned }).parse(raw);
+  const page = z.object({ items: z.array(row), total: nativeUnsigned }).parse(raw);
   return {
     total: page.total,
     items: page.items.map((r): TimelineEvent => {
@@ -98,11 +107,42 @@ export function toUsnPage(raw: unknown): UsnPage {
   const result = z
     .object({
       items: z.array(usn),
-      total: unsigned.nullish(),
+      total: nativeUnsigned.nullish(),
       nextCursor: z.string().nullable(),
       truncated: z.boolean(),
       journalPresent: z.boolean().optional(),
     })
     .parse(raw);
   return { ...result, total: result.total ?? null, journalPresent: result.journalPresent ?? null };
+}
+
+export async function readTimelineStatistics(
+  query: (command: string, args?: Record<string, unknown>) => Promise<unknown>,
+  request: Extract<
+    TimelineRequest,
+    { operation: 'timeline.types' | 'timeline.buckets' | 'timeline.range' }
+  >,
+  volumes: string[],
+) {
+  const status = toTimelineStatus(await query('timeline get'), volumes);
+  invariant(
+    status.state === 'ready',
+    'TIMELINE_NOT_READY',
+    status.detail ?? '请建立或更新此检材的时间线',
+  );
+  switch (request.operation) {
+    case 'timeline.types':
+      return checkedNativeReply(timelineTypes, await query('timeline types list'));
+    case 'timeline.range':
+      return checkedNativeReply(timelineRange, await query('timeline range get'));
+    case 'timeline.buckets':
+      return checkedNativeReply(
+        timelineBuckets,
+        await query('timeline buckets list', {
+          query: { ...timelineQuery(request.filter, volumes), time_unit: request.unit },
+          limit: request.limit,
+          offset: request.offset,
+        }),
+      );
+  }
 }

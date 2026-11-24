@@ -16,6 +16,12 @@ export class EvidenceService {
     private readonly now: () => string,
     private readonly native: NativeEvidencePort,
   ) {}
+  nativeExport(request: import('@contracts').NativeExportRequest, signal?: AbortSignal) {
+    const record = this.require(request.evidenceId);
+    if (record.kind !== 'native' || !this.native.nativeExport)
+      throw new AppError('NOT_NATIVE', '此操作需要原生检材');
+    return this.native.nativeExport(record, request, signal);
+  }
   async addDirectory(caseId: string, path: string): Promise<EvidenceRecord> {
     if (!this.repository.getCase(caseId)) throw new AppError('CASE_NOT_FOUND', '案件不存在');
     const source = await this.directories.register(path);
@@ -136,6 +142,29 @@ export class EvidenceService {
     if (!this.native.pluginAnalysis)
       throw new AppError('PLUGIN_UNSUPPORTED', '此原生适配器不支持插件分析');
     return this.native.pluginAnalysis(record, request);
+  }
+  inspectTools(request: import('@contracts').EvidenceInspectRequest) {
+    const record = this.require(request.evidenceId);
+    if (record.kind !== 'native') throw new AppError('NOT_NATIVE', '检材检视需要原生检材');
+    if (!this.native.inspectTools)
+      throw new AppError('INSPECT_UNSUPPORTED', '此原生适配器不支持检材检视');
+    return this.native.inspectTools(record, request);
+  }
+  caseFacts(request: import('@contracts').CaseFactsRequest) {
+    const record = this.require(request.evidenceId);
+    if (record.kind !== 'native') throw new AppError('NOT_NATIVE', '案件事实需要原生检材');
+    if (!this.native.caseFacts)
+      throw new AppError('CASE_FACTS_UNSUPPORTED', '此原生适配器不支持案件事实');
+    return this.native.caseFacts(record, request);
+  }
+  requireBrowseTools(id: string) {
+    const record = this.require(id);
+    if (record.kind !== 'native' || !this.native.browseTools)
+      throw new AppError('NOT_NATIVE', '此操作需要原生检材');
+    return record;
+  }
+  browseTools(request: import('@contracts').BrowseToolsRequest) {
+    return this.native.browseTools!(this.requireBrowseTools(request.evidenceId), request);
   }
   requireFilesystemForensics(id: string) {
     const record = this.require(id);

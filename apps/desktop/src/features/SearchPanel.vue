@@ -2,12 +2,14 @@
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { Search, RefreshCw, X } from '@lucide/vue';
 import type {
+  NativeSearchHistoryRow,
   SearchRun,
   SearchPage,
   SearchLocation,
   TaskRecord,
 } from '../../../../packages/contracts/src/index';
-import { invoke } from '../lib/bridge';
+import NativeExportResult from './evidence/NativeExportResult.vue';
+import { bridge, invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import { formatDisplayTime } from '../lib/format';
 import BookmarkButton from './BookmarkButton.vue';
@@ -26,6 +28,7 @@ const searchColumns: DataTableColumn[] = [
 const props = defineProps<{
   evidenceId: string;
   busy: boolean;
+  nativeActive: boolean;
   volumeKey?: string;
   selectedNodeIds: ReadonlySet<string>;
   selectionEpoch: number;
@@ -55,12 +58,12 @@ onBeforeUnmount(() => {
 });
 let lastPrepared = '';
 
-const running = computed(
-  () =>
-    store.workspace?.tasks.some(
-      (t) => t.evidenceId === props.evidenceId && ['running', 'cancelling'].includes(t.state),
-    ) ?? false,
+const activeTask = computed(() =>
+  store.workspace?.tasks.find(
+    (t) => t.evidenceId === props.evidenceId && ['running', 'cancelling'].includes(t.state),
+  ),
 );
+const running = computed(() => Boolean(activeTask.value));
 const searching = computed(
   () =>
     store.workspace?.tasks.some(
@@ -79,6 +82,97 @@ const unlocking = computed(
         ['running', 'cancelling'].includes(t.state),
     ) ?? false,
 );
+
+const nativeRows = ref<NativeSearchHistoryRow[]>();
+const nativeError = ref('');
+const nativePending = ref(false);
+const keyword = ref('');
+const distinct = ref<'none' | 'file' | 'sha256'>('none');
+const csvTaskId = ref('');
+const csvTask = computed(() => store.workspace?.tasks.find((t) => t.id === csvTaskId.value));
+const activeNativeId = computed(() => {
+  const run = runs.value.find((row) => row.id === active.value && row.mode === 'content');
+  return typeof run?.summary?.searchId === 'string' && !result.value?.expired
+    ? run.summary.searchId
+    : undefined;
+});
+let nativeEpoch = 0;
+onBeforeUnmount(() => {
+  nativeEpoch++;
+});
+watch(
+  () => [props.evidenceId, props.volumeKey],
+  () => {
+    csvTaskId.value = '';
+  },
+);
+watch(
+  () => [props.evidenceId, props.volumeKey, props.nativeActive],
+  () => {
+    nativeEpoch++;
+    nativePending.value = false;
+    nativeError.value = '';
+    nativeRows.value = undefined;
+  },
+);
+
+async function nativeAction(work: (current: () => boolean) => Promise<void>) {
+  const epoch = ++nativeEpoch;
+  const current = () => epoch === nativeEpoch && props.nativeActive;
+  nativePending.value = true;
+  nativeError.value = '';
+  try {
+    await work(current);
+  } catch (reason) {
+    if (current()) nativeError.value = reason instanceof Error ? reason.message : String(reason);
+  } finally {
+    if (current()) nativePending.value = false;
+  }
+}
+
+function nativeHistory() {
+  return nativeAction(async (current) => {
+    nativeRows.value = undefined;
+    const rows = await invoke<NativeSearchHistoryRow[]>({
+      operation: 'searches.nativeHistory',
+      evidenceId: props.evidenceId,
+    });
+    if (current()) nativeRows.value = rows;
+  });
+}
+
+function exportCsv(searchId: string) {
+  return nativeAction(async (current) => {
+    const destination = await bridge.chooseExportFile('search.csv');
+    if (!destination || !current()) return;
+    const task = await store.run<TaskRecord>({
+      operation: 'searches.export',
+      evidenceId: props.evidenceId,
+      searchId,
+      destination,
+      keyword: keyword.value || undefined,
+      distinct: distinct.value,
+    });
+    if (!task) throw new Error(store.error);
+    if (current()) csvTaskId.value = task.id;
+  });
+}
+
+function deleteSearch(searchId: string) {
+  if (!window.confirm('删除这次原生搜索及其全部命中？工作区仍会保留查询摘要。')) return;
+  return nativeAction(async (current) => {
+    await invoke({
+      operation: 'searches.delete',
+      evidenceId: props.evidenceId,
+      searchId,
+      confirmed: true,
+    });
+    if (!current()) return;
+    if (nativeRows.value)
+      nativeRows.value = nativeRows.value.filter((row) => row.searchId !== searchId);
+    if (activeNativeId.value === searchId) await loadPage();
+  });
+}
 
 async function history() {
   const id = props.evidenceId;
@@ -257,18 +351,10 @@ watch(
         <Search :size="13" />搜索
       </button>
       <button
-        v-if="running"
+        v-if="activeTask?.state === 'running' && activeTask.cancellable !== false"
         type="button"
         class="button small"
-        @click="
-          store.run({
-            operation: 'tasks.cancel',
-            taskId: store.workspace!.tasks.find(
-              (t) =>
-                t.evidenceId === props.evidenceId && ['running', 'cancelling'].includes(t.state),
-            )!.id,
-          })
-        "
+        @click="store.run({ operation: 'tasks.cancel', taskId: activeTask.id })"
       >
         <X :size="13" />取消任务
       </button>
@@ -298,11 +384,55 @@ watch(
       搜索进行中、已取消或读取不完整；当前结果不能表示完整未发现。
     </p>
 
-    <UiDataTable
-      v-if="result"
-      :columns="searchColumns"
-      wrap-class="search-table-wrap"
-    >
+    <UiDisclosure v-if="nativeActive" title="原生搜索历史与 CSV">
+      <div class="search-bar">
+        <button class="button small" :disabled="nativePending || props.busy" @click="nativeHistory">
+          读取原生搜索历史
+        </button>
+        <label>筛选关键词 <input v-model="keyword" class="input" maxlength="4096" /></label>
+        <label
+          >去重
+          <select v-model="distinct" class="input">
+            <option value="none">不去重</option>
+            <option value="file">按文件</option>
+            <option value="sha256">按 SHA-256</option>
+          </select></label
+        >
+        <button
+          v-if="activeNativeId"
+          class="button small"
+          :disabled="nativePending || running || props.busy"
+          @click="exportCsv(activeNativeId)"
+        >
+          导出当前结果 CSV
+        </button>
+      </div>
+      <p v-if="nativeError" class="inline-error" role="alert">{{ nativeError }}</p>
+      <p v-if="nativeRows?.length === 0" class="muted">当前检材没有原生搜索记录。</p>
+      <ul v-if="nativeRows?.length">
+        <li v-for="row in nativeRows" :key="row.searchId">
+          {{ [...row.keywords, ...row.regexes].join('、') }} · {{ row.status }} ·
+          {{ row.recordCount }} 条
+          <button
+            class="button small"
+            :disabled="nativePending || running || props.busy"
+            @click="exportCsv(row.searchId)"
+          >
+            导出 CSV
+          </button>
+          <button
+            class="button small"
+            :disabled="nativePending || running || props.busy"
+            @click="deleteSearch(row.searchId)"
+          >
+            删除搜索
+          </button>
+        </li>
+      </ul>
+      <NativeExportResult :task="csvTask" />
+    </UiDisclosure>
+
+    <UiDataTable v-if="result" :columns="searchColumns" wrap-class="search-table-wrap">
       <template #body>
         <tr v-for="hit in result.items" :key="hit.id">
           <td class="mono">

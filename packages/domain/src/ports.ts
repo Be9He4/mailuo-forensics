@@ -212,11 +212,28 @@ export interface NativeEvidencePort
     node: import('@contracts').FileRecord;
     preview: Preview;
   }>;
+  nativeExport?(
+    evidence: EvidenceRecord,
+    request: import('@contracts').NativeExportRequest,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
   recovery?(
     evidence: EvidenceRecord,
     request: import('@contracts').RecoveryRequest,
     signal?: AbortSignal,
-    progress?: (done: string, total: string) => void,
+    progress?: (done: string, total: string, scan?: import('@contracts').RecoveryProgress) => void,
+  ): Promise<unknown>;
+  inspectTools?(
+    evidence: EvidenceRecord,
+    request: import('@contracts').EvidenceInspectRequest,
+  ): Promise<unknown>;
+  caseFacts?(
+    evidence: EvidenceRecord,
+    request: import('@contracts').CaseFactsRequest,
+  ): Promise<unknown>;
+  browseTools?(
+    evidence: EvidenceRecord,
+    request: import('@contracts').BrowseToolsRequest,
   ): Promise<unknown>;
   timeline?(
     evidence: EvidenceRecord,

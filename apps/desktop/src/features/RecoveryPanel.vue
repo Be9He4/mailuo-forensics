@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { historyScanView, recoveryPreviewTooLarge, type ScanView } from './recovery-scan-view';
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue';
 import type {
   RecoveryExport,
+  RecoveryHistoryRow,
   RecoveryItem,
   RecoveryMode,
   RecoveryOptions,
@@ -29,7 +31,7 @@ const mode = ref<RecoveryMode>('ntfs');
 const options = ref<RecoveryOptions>();
 const partition = ref<number | ''>('');
 const formats = ref<string[]>([]);
-const scan = ref<RecoveryScan>();
+const scan = ref<ScanView>();
 const results = ref<RecoveryPage>();
 const cursors = ref<(string | undefined)[]>([undefined]);
 const preview = ref<{ item: RecoveryItem; result: RecoveryPreview }>();
@@ -55,6 +57,87 @@ const ready = computed(
     options.value &&
     (mode.value === 'ntfs' ? partition.value !== '' : formats.value.length > 0),
 );
+
+const scanHistory = ref<RecoveryHistoryRow[]>();
+const control = ref(false);
+const recoveryStatus: Record<RecoveryHistoryRow['status'], string> = {
+  queued: '排队中',
+  running: '扫描中',
+  paused: '已暂停',
+  completed: '已完成',
+  cancelled: '已取消',
+  failed: '失败',
+};
+const scanCache = new Map<string, ScanView>();
+let current = true;
+onScopeDispose(() => {
+  current = false;
+});
+
+function listScans() {
+  return act(async () => {
+    const rows = await invoke<RecoveryHistoryRow[]>({
+      operation: 'recovery.history',
+      evidenceId: props.evidenceId,
+    });
+    if (current) scanHistory.value = rows;
+  });
+}
+function viewScan(row: RecoveryHistoryRow) {
+  return act(async () => {
+    const cached =
+      scanCache.get(row.scanId) ??
+      Object.values(options.value?.latest ?? {}).find((value) => value?.scanId === row.scanId);
+    scan.value = historyScanView(row, cached);
+    if (cached) scanCache.set(row.scanId, cached);
+    results.value = undefined;
+    preview.value = undefined;
+    exported.value = undefined;
+    await loadPage([undefined]);
+  });
+}
+function deleteScan(row: RecoveryHistoryRow) {
+  if (!window.confirm('删除此扫描与内存中的候选结果？已导出的文件不会删除。')) return;
+  return act(async () => {
+    await invoke({
+      operation: 'recovery.delete',
+      evidenceId: props.evidenceId,
+      scanId: row.scanId,
+      confirmed: true,
+    });
+    if (!current) return;
+    scanCache.delete(row.scanId);
+    scanHistory.value = scanHistory.value?.filter((r) => r.scanId !== row.scanId);
+    if (scan.value?.scanId === row.scanId) {
+      scan.value = undefined;
+      results.value = undefined;
+      preview.value = undefined;
+      exported.value = undefined;
+    }
+    if (options.value) {
+      for (const key of ['ntfs', 'signature'] as const)
+        if (options.value.latest[key]?.scanId === row.scanId) delete options.value.latest[key];
+    }
+  });
+}
+async function controlScan(action: 'pause' | 'resume') {
+  const id = task.value?.recoveryProgress?.scanId;
+  if (!id) return;
+  control.value = true;
+  error.value = '';
+  try {
+    await invoke({
+      operation: action === 'pause' ? 'recovery.pause' : 'recovery.resume',
+      evidenceId: props.evidenceId,
+      scanId: id,
+    });
+    if (current) await store.refresh();
+  } catch (cause) {
+    if (current) error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    if (current) control.value = false;
+  }
+}
 
 async function act(work: () => Promise<void>) {
   error.value = '';
@@ -82,6 +165,7 @@ async function loadPage(history: (string | undefined)[]) {
 async function selectMode(value: RecoveryMode) {
   mode.value = value;
   scan.value = options.value?.latest[value];
+  if (scan.value) scanCache.set(scan.value.scanId, scan.value);
   partition.value = scan.value?.partition ?? volumes.value[0]?.id ?? '';
   if (
     value === 'signature' &&
@@ -172,6 +256,7 @@ watch(
   async (state) => {
     if (!state || state === 'running' || state === 'cancelling') return;
     const completed = task.value;
+    if (scanHistory.value) scanHistory.value = undefined;
     taskId.value = '';
     await act(async () => {
       if (!completed?.result)
@@ -180,6 +265,7 @@ watch(
       if ('recovered' in result) {
         exported.value = result;
       } else {
+        scanCache.set(result.scanId, result);
         scan.value = result;
         if (options.value) options.value.latest[result.mode] = result;
         await loadPage([undefined]);
@@ -188,6 +274,27 @@ watch(
   },
 );
 
+// Targeted task polling keeps pause/resume responsive without refreshing the whole workspace.
+watch(taskId, (id, _, onCleanup) => {
+  if (!id) return;
+  let timer: ReturnType<typeof setTimeout>;
+  let stopped = false;
+  onCleanup(() => {
+    stopped = true;
+    clearTimeout(timer);
+  });
+  async function poll() {
+    try {
+      const row = await invoke<TaskRecord>({ operation: 'tasks.get', taskId: id });
+      if (stopped) return;
+      store.observeTask(row);
+      if (['running', 'cancelling'].includes(row.state)) timer = setTimeout(poll, 100);
+    } catch (cause) {
+      if (!stopped) error.value = cause instanceof Error ? cause.message : String(cause);
+    }
+  }
+  void poll();
+});
 const hexLines = computed(
   () =>
     preview.value?.result.hex
@@ -233,6 +340,27 @@ const hexLines = computed(
         >
           取消扫描
         </button>
+        <template v-if="running && mode === 'signature' && task?.state === 'running'">
+          <button
+            v-if="task.recoveryProgress?.status === 'running'"
+            class="button small"
+            :disabled="control"
+            @click="controlScan('pause')"
+          >
+            暂停扫描
+          </button>
+          <button
+            v-if="task.recoveryProgress?.status === 'paused'"
+            class="button small"
+            :disabled="control"
+            @click="controlScan('resume')"
+          >
+            继续扫描
+          </button>
+          <span v-if="task.recoveryProgress" role="status">{{
+            recoveryStatus[task.recoveryProgress.status]
+          }}</span>
+        </template>
       </div>
       <button class="button small" style="margin-left: auto" :disabled="busy" @click="refresh">
         刷新状态
@@ -250,6 +378,39 @@ const hexLines = computed(
     <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
     <p v-if="pending && !running" class="muted" role="status">正在读取…</p>
 
+    <UiDisclosure title="扫描历史">
+      <button class="button small" :disabled="pending" @click="listScans">读取扫描历史</button>
+      <p v-if="scanHistory?.length === 0">当前会话没有扫描记录。</p>
+      <ul v-if="scanHistory?.length">
+        <li v-for="row in scanHistory" :key="row.scanId">
+          {{ row.signatures ? '签名雕刻' : '文件系统' }} · {{ row.scopeLabel }} ·
+          {{ recoveryStatus[row.status] }}
+          <template v-if="row.signatures">
+            · {{ row.bytesScanned }} / {{ row.bytesTotal }} 字节 ·
+            {{ row.artifactsFound }} 项雕刻候选
+          </template>
+          <template v-else-if="row.filesystem">
+            · 已处理 {{ row.filesystem.done }} / {{ row.filesystem.total ?? '未知' }} 条 ·
+            {{ row.filesystem.files }} 个文件记录，{{ row.filesystem.directories }} 个目录记录
+          </template>
+          <button
+            class="button small"
+            :disabled="busy || row.status !== 'completed'"
+            @click="viewScan(row)"
+          >
+            查看扫描结果
+          </button>
+          <button
+            class="button small"
+            :disabled="busy || ['queued', 'running', 'paused'].includes(row.status)"
+            @click="deleteScan(row)"
+          >
+            删除扫描
+          </button>
+        </li>
+      </ul>
+    </UiDisclosure>
+
     <UiDisclosure
       v-if="options && mode === 'signature'"
       :title="`文件格式（已选 ${formats.length} 种）`"
@@ -264,12 +425,16 @@ const hexLines = computed(
     </UiDisclosure>
 
     <UiCallout v-if="running" tone="info" role="status">
-      {{ task?.title || '恢复任务' }}运行中，可在任务中心查看。
+      {{
+        task?.recoveryProgress?.status === 'paused'
+          ? '已保留扫描进度，继续后会从当前位置扫描。'
+          : (task?.title || '恢复任务') + '运行中，可在任务中心查看。'
+      }}
     </UiCallout>
 
     <template v-if="scan && results">
       <p class="recovery-count" role="status">
-        {{ mode === 'ntfs' ? '删除记录候选' : '签名候选' }}：{{ results.total }}
+        {{ scan.mode === 'ntfs' ? '删除记录候选' : '签名候选' }}：{{ results.total }}
         <span v-if="results.total" class="muted">· 第 {{ cursors.length }} 页</span>
       </p>
       <UiCallout v-if="scan.warnings.length" tone="warn">
@@ -304,9 +469,9 @@ const hexLines = computed(
                 <button
                   v-if="item.readable"
                   class="button small"
-                  :disabled="busy || (mode === 'ntfs' && BigInt(item.size) > 1048576n)"
+                  :disabled="busy || recoveryPreviewTooLarge(scan, item.size)"
                   :title="
-                    mode === 'ntfs' && BigInt(item.size) > 1048576n
+                    recoveryPreviewTooLarge(scan, item.size)
                       ? '超过 1 MiB，请导出后查看'
                       : undefined
                   "

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import type {
   FileRecord,
   Preview,
@@ -13,6 +13,7 @@ import { bridge, invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
+import TimelineStatistics from './TimelineStatistics.vue';
 import UiStatus from '../ui/UiStatus.vue';
 
 const timelineColumns: DataTableColumn[] = [
@@ -28,7 +29,7 @@ const usnColumns: DataTableColumn[] = [
   { key: 'ref', label: '历史引用' },
 ];
 
-const props = defineProps<{ evidenceId: string }>();
+const props = defineProps<{ evidenceId: string; active: boolean }>();
 const emit = defineEmits<{ locate: [node: FileRecord, preview?: Preview] }>();
 const store = useWorkspace();
 const tab = ref<'events' | 'usn'>('events');
@@ -68,19 +69,28 @@ const hasNext = computed(
   () => events.value && BigInt((page.value + 1) * pageSize) < BigInt(events.value.total),
 );
 
-async function act(run: () => Promise<void>) {
-  if (busy.value) return;
+let epoch = 0;
+let disposed = false;
+onScopeDispose(() => {
+  disposed = true;
+  epoch++;
+});
+const isCurrent = (ticket: number) => !disposed && props.active && epoch === ticket;
+
+async function act(run: (ticket: number) => Promise<void>) {
+  if (busy.value || !props.active || disposed) return;
+  const ticket = ++epoch;
   busy.value = true;
   error.value = '';
   try {
-    await run();
+    await run(ticket);
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason);
+    if (isCurrent(ticket)) error.value = reason instanceof Error ? reason.message : String(reason);
   } finally {
-    busy.value = false;
+    if (isCurrent(ticket)) busy.value = false;
   }
 }
-async function loadEvents(index: number, query: TimelineFilter) {
+async function loadEvents(index: number, query: TimelineFilter, ticket: number) {
   const result = await invoke<TimelinePage>({
     operation: 'timeline.page',
     evidenceId: props.evidenceId,
@@ -88,39 +98,46 @@ async function loadEvents(index: number, query: TimelineFilter) {
     page: index,
     pageSize,
   });
+  if (!isCurrent(ticket)) return;
   events.value = result;
   page.value = index;
-  filter.value = query;
+  if (filter.value !== query) filter.value = query;
 }
 function refresh() {
-  return act(async () => {
-    status.value = await invoke<TimelineStatus>({
+  return act(async (ticket) => {
+    const value = await invoke<TimelineStatus>({
       operation: 'timeline.status',
       evidenceId: props.evidenceId,
     });
-    if (status.value.state === 'ready') await loadEvents(0, filter.value);
+    if (!isCurrent(ticket)) return;
+    status.value = value;
+    if (!volume.value) volume.value = value.volumes[0] ?? '';
+    if (value.state === 'ready') await loadEvents(0, filter.value, ticket);
     else events.value = undefined;
-    if (!volume.value) volume.value = status.value.volumes[0] ?? '';
   });
 }
 function applyFilter() {
-  return act(() =>
-    loadEvents(0, {
-      ...(start.value ? { start: Date.parse(start.value + 'T00:00:00Z') / 1000 } : {}),
-      ...(end.value ? { end: Date.parse(end.value + 'T23:59:59Z') / 1000 } : {}),
-      ...(kind.value ? { kind: kind.value } : {}),
-    }),
+  return act((ticket) =>
+    loadEvents(
+      0,
+      {
+        ...(start.value ? { start: Date.parse(start.value + 'T00:00:00Z') / 1000 } : {}),
+        ...(end.value ? { end: Date.parse(end.value + 'T23:59:59Z') / 1000 } : {}),
+        ...(kind.value ? { kind: kind.value } : {}),
+      },
+      ticket,
+    ),
   );
 }
 async function startTask(operation: 'timeline.build' | 'timeline.export') {
-  await act(async () => {
+  await act(async (ticket) => {
     const evidenceId = props.evidenceId;
     done.value = '';
     let request;
     if (operation === 'timeline.build') request = { operation, evidenceId } as const;
     else {
       const output = destination.value || (await bridge.chooseExportFile('ntfs-timeline.csv'));
-      if (!output) return;
+      if (!output || !isCurrent(ticket)) return;
       request = {
         operation,
         evidenceId,
@@ -130,7 +147,7 @@ async function startTask(operation: 'timeline.build' | 'timeline.export') {
     }
     const result = await store.run<TaskRecord>(request);
     if (!result) throw new Error(store.error);
-    taskId.value = result.id;
+    if (!disposed) taskId.value = result.id;
   });
 }
 watch(
@@ -141,7 +158,7 @@ watch(
     taskId.value = '';
     if (completed?.state !== 'succeeded') {
       await refresh();
-      error.value = completed?.error ?? '时间线任务未完成';
+      if (!disposed && props.active) error.value = completed?.error ?? '时间线任务未完成';
     } else if (completed.title.startsWith('导出')) {
       const result = JSON.parse(completed.result ?? '{}') as {
         outputPath?: string;
@@ -154,27 +171,37 @@ watch(
   },
 );
 function goToSource(nodeId: string) {
-  return act(async () => {
+  return act(async (ticket) => {
     const result = await invoke<{ node: FileRecord; preview?: Preview }>({
       operation: 'timeline.locate',
       evidenceId: props.evidenceId,
       nodeId,
     });
-    emit('locate', result.node, result.preview);
+    if (isCurrent(ticket)) emit('locate', result.node, result.preview);
   });
 }
 function loadJournal(history: (string | undefined)[] = [undefined]) {
-  return act(async () => {
-    journal.value = await invoke<UsnPage>({
+  return act(async (ticket) => {
+    const result = await invoke<UsnPage>({
       operation: 'timeline.usn',
       evidenceId: props.evidenceId,
       volume: volume.value,
       cursor: history.at(-1),
     });
+    if (!isCurrent(ticket)) return;
+    journal.value = result;
     cursors.value = history;
   });
 }
-onMounted(refresh);
+watch(
+  () => props.active,
+  (active) => {
+    epoch++;
+    busy.value = false;
+    if (active && !running.value) void refresh();
+  },
+  { immediate: true, flush: 'sync' },
+);
 </script>
 
 <template>
@@ -207,6 +234,11 @@ onMounted(refresh);
     <UiCallout v-if="running" tone="info" role="status">任务运行中，可在任务中心查看。</UiCallout>
 
     <template v-if="tab === 'events'">
+      <TimelineStatistics
+        v-if="active && status?.state === 'ready' && !running"
+        :evidence-id="evidenceId"
+        :filter="filter"
+      />
       <form
         v-if="status?.state === 'ready' && !running"
         class="timeline-controls"
@@ -291,14 +323,14 @@ onMounted(refresh);
             <button
               class="button small"
               :disabled="busy || page === 0"
-              @click="act(() => loadEvents(page - 1, filter))"
+              @click="act((ticket) => loadEvents(page - 1, filter, ticket))"
             >
               上一页事件
             </button>
             <button
               class="button small"
               :disabled="busy || !hasNext"
-              @click="act(() => loadEvents(page + 1, filter))"
+              @click="act((ticket) => loadEvents(page + 1, filter, ticket))"
             >
               下一页事件
             </button>
@@ -315,7 +347,11 @@ onMounted(refresh);
             <option v-for="key in status?.volumes" :key="key" :value="key">{{ key }}</option>
           </select>
         </label>
-        <button class="button small primary" :disabled="!volume || busy || running" @click="loadJournal()">
+        <button
+          class="button small primary"
+          :disabled="!volume || busy || running"
+          @click="loadJournal()"
+        >
           读取 USN 日志
         </button>
       </div>
@@ -331,11 +367,7 @@ onMounted(refresh);
               : '未读到记录，当前引擎未报告日志是否存在。'
           }}
         </p>
-        <UiDataTable
-          v-if="journal.items.length"
-          :columns="usnColumns"
-          wrap-class="timeline-scroll"
-        >
+        <UiDataTable v-if="journal.items.length" :columns="usnColumns" wrap-class="timeline-scroll">
           <template #body>
             <tr v-for="event in journal.items" :key="event.usn + ':' + event.fileRecord">
               <td class="mono">{{ event.timestamp ?? '未知' }}</td>
@@ -354,7 +386,9 @@ onMounted(refresh);
           </template>
         </UiDataTable>
         <div class="timeline-pager">
-          <span class="muted mono">总数 {{ journal.total ?? '未知' }} · 第 {{ journalPage }} 页</span>
+          <span class="muted mono"
+            >总数 {{ journal.total ?? '未知' }} · 第 {{ journalPage }} 页</span
+          >
           <div class="timeline-pager-actions">
             <button
               class="button small"

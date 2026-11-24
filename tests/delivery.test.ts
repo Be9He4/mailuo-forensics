@@ -213,7 +213,7 @@ describe('immutable case delivery snapshot', () => {
         {
           async export(_s, _d, signal) {
             await new Promise<void>((_resolve, reject) =>
-              signal.addEventListener('abort', () => reject(new Error('cancelled')), {
+              signal.addEventListener('abort', () => reject(signal.reason), {
                 once: true,
               }),
             );

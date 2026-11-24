@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { SourceRef } from './source-ref';
+import { nativeUnsigned } from './native-unsigned';
 
 const evidenceId = z.string().uuid();
 const scanId = z.string().uuid();
@@ -7,7 +8,52 @@ const candidateId = z.string().min(1).max(128);
 export const recoveryMode = z.enum(['ntfs', 'signature']);
 export type RecoveryMode = z.infer<typeof recoveryMode>;
 
+export const recoveryStatus = z.enum([
+  'queued',
+  'running',
+  'paused',
+  'completed',
+  'cancelled',
+  'failed',
+]);
+export const recoveryHistoryRow = z
+  .object({
+    scanId,
+    taskId: z.string(),
+    imageId: z.string(),
+    status: recoveryStatus,
+    signatures: z.boolean(),
+    scopeLabel: z.string(),
+    truncated: z.boolean(),
+    bytesScanned: nativeUnsigned,
+    bytesTotal: nativeUnsigned,
+    currentOffset: nativeUnsigned,
+    signaturesFound: nativeUnsigned,
+    artifactsFound: nativeUnsigned,
+    filesystem: z
+      .object({
+        done: nativeUnsigned,
+        total: nativeUnsigned.nullable(),
+        files: nativeUnsigned,
+        directories: nativeUnsigned,
+      })
+      .passthrough()
+      .nullish(),
+  })
+  .passthrough();
+export type RecoveryProgress = { scanId: string; status: z.infer<typeof recoveryStatus> };
+export type RecoveryHistoryRow = z.infer<typeof recoveryHistoryRow>;
+
 export const recoveryRequests = [
+  z.object({ operation: z.literal('recovery.history'), evidenceId }),
+  z.object({ operation: z.literal('recovery.pause'), evidenceId, scanId }),
+  z.object({ operation: z.literal('recovery.resume'), evidenceId, scanId }),
+  z.object({
+    operation: z.literal('recovery.delete'),
+    evidenceId,
+    scanId,
+    confirmed: z.literal(true),
+  }),
   z.object({ operation: z.literal('recovery.options'), evidenceId }),
   z.object({
     operation: z.literal('recovery.scan'),

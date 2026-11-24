@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { Code2, GitCommitHorizontal, RefreshCw, Search, ShieldCheck } from '@lucide/vue';
+import type { EngineModules } from '@contracts';
+import { invoke } from '../lib/bridge';
+import { useScopedAction } from './evidence/useScopedAction';
 import { useWorkspace } from '../stores/workspace';
 import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
@@ -17,6 +20,19 @@ const store = useWorkspace();
 const query = ref('');
 const domain = ref('');
 const page = ref(0);
+
+const modules = shallowRef<EngineModules>();
+const { act, pending, error: moduleError, isActive } = useScopedAction();
+function refreshModules() {
+  return act(async () => {
+    modules.value = undefined;
+    const result = await invoke<EngineModules>({ operation: 'engines.modules' });
+    if (!isActive()) return;
+    modules.value = result;
+    await store.refresh();
+  });
+}
+onMounted(refreshModules);
 
 const counts = computed(
   () => store.workspace?.baseline.counts as Record<string, number> | undefined,
@@ -56,9 +72,7 @@ const domainCounts = computed(() => {
           </span>
         </div>
       </div>
-      <UiStatus tone="unverified">
-        <GitCommitHorizontal :size="13" />基线已锁定
-      </UiStatus>
+      <UiStatus tone="unverified"> <GitCommitHorizontal :size="13" />基线已锁定 </UiStatus>
     </div>
 
     <div class="baseline-grid">
@@ -127,6 +141,35 @@ const domainCounts = computed(() => {
       </p>
     </section>
 
+    <section class="panel" style="margin-bottom: 16px" aria-label="引擎功能模块">
+      <div class="section-heading">
+        <h2>引擎功能模块</h2>
+        <button class="button small" :disabled="pending" @click="refreshModules">
+          刷新模块清单
+        </button>
+      </div>
+      <p v-if="pending" role="status">正在读取固定 CLI 模块清单…</p>
+      <p v-if="moduleError" class="inline-error" role="alert">{{ moduleError }}</p>
+      <UiDataTable
+        v-if="modules"
+        :columns="[
+          { key: 'module', label: '模块' },
+          { key: 'status', label: '上游状态' },
+          { key: 'build', label: '前端 / 后端' },
+          { key: 'detail', label: '原生说明' },
+        ]"
+      >
+        <tr v-for="item in modules" :key="item.key">
+          <td>
+            {{ item.label }} <code>{{ item.key }}</code>
+          </td>
+          <td>{{ item.status === 'ready' ? '就绪' : '计划中' }}</td>
+          <td>{{ item.frontend ? '是' : '否' }} / {{ item.backend ? '是' : '否' }}</td>
+          <td>{{ item.detail }}</td>
+        </tr>
+      </UiDataTable>
+    </section>
+
     <UiCallout tone="info" style="margin-bottom: 16px">
       下表来自固定源码的真实注册表，全部条目当前标注为“已盘点”；具体能力验证状态以验收记录为准。
       <template #actions>
@@ -140,11 +183,7 @@ const domainCounts = computed(() => {
       <div class="matrix-toolbar">
         <div class="table-search">
           <Search :size="14" />
-          <input
-            v-model="query"
-            placeholder="搜索能力、入口或 CLI 命令"
-            aria-label="搜索能力"
-          />
+          <input v-model="query" placeholder="搜索能力、入口或 CLI 命令" aria-label="搜索能力" />
         </div>
         <select class="input" v-model="domain" aria-label="能力模块">
           <option value="">全部模块</option>

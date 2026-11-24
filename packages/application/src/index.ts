@@ -1,5 +1,7 @@
+import { queryEngineModules } from '@adapters/native-inspect-tools';
+import { csvOutputCheck } from '@adapters/csv-output-check';
 import { checkedStreamTarget, verifiedStreamOutput } from '@adapters/stream-output';
-import { mkdir, readFile, access } from 'node:fs/promises';
+import { mkdir, readFile, access, lstat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
@@ -9,9 +11,14 @@ import { RichPreviewAdapter } from '@adapters/rich-preview';
 import { RichPreviewService } from '@modules/rich-preview/src/service';
 import { constants } from 'node:fs';
 import {
+  caseFactsWrites,
+  mactimeSummary,
+  imageMultiDigest,
   requestSchema,
   protocolVersion,
   pluginCaseWrites,
+  nativeCsvResult,
+  nativeRawResult,
   type AppResponse,
   type Capability,
   type EngineStatus,
@@ -63,6 +70,7 @@ const savedReads = new Set([
   'cases.archive',
   'cases.restore',
   'engines.probe',
+  'engines.modules',
   'tasks.get',
   'tasks.cancel',
   'delivery.page',
@@ -87,9 +95,19 @@ const exclusiveCaseOperations = new Set([
   'cases.nativeLock',
   'timezones.set',
   ...pluginCaseWrites,
+  ...caseFactsWrites,
+  'searches.export',
+  'searches.delete',
+  'recovery.delete',
+  'evidence.exportRaw',
+  'files.mactimeExport',
+  'evidence.multiHash',
+  'indexes.delete',
+  'evidence.dockerBuild',
 ]);
 const batchBlockedOperations = new Set([
   'files.hash',
+  'files.multiHash',
   'files.export',
   'searches.start',
   'ios.unlock',
@@ -409,6 +427,10 @@ export async function createApplication(options: {
         tasks.assertNoBatch(request.evidenceId);
       let data: unknown;
       switch (request.operation) {
+        case 'recovery.history':
+        case 'recovery.pause':
+        case 'recovery.resume':
+        case 'recovery.delete':
         case 'recovery.options':
         case 'recovery.scan':
         case 'recovery.page':
@@ -418,7 +440,10 @@ export async function createApplication(options: {
           const recovery = native.recovery?.bind(native);
           if (record.kind !== 'native' || !recovery)
             throw new AppError('RECOVERY_UNSUPPORTED', '此检材不能使用文件恢复');
-          tasks.assertEvidenceIdle(record.id);
+          if (
+            !['recovery.history', 'recovery.pause', 'recovery.resume'].includes(request.operation)
+          )
+            tasks.assertEvidenceIdle(record.id);
           if (request.operation === 'recovery.scan' || request.operation === 'recovery.export') {
             const action =
               request.operation === 'recovery.export'
@@ -471,6 +496,9 @@ export async function createApplication(options: {
         case 'timeline.status':
         case 'timeline.build':
         case 'timeline.page':
+        case 'timeline.types':
+        case 'timeline.buckets':
+        case 'timeline.range':
         case 'timeline.export':
         case 'timeline.locate':
         case 'timeline.usn': {
@@ -648,6 +676,108 @@ export async function createApplication(options: {
               : start();
           break;
         }
+        case 'searches.nativeHistory':
+        case 'evidence.badRegions':
+          data = await evidence.nativeExport(request);
+          break;
+        case 'searches.delete':
+          tasks.assertEvidenceIdle(request.evidenceId);
+          data = await evidence.nativeExport(request);
+          break;
+        case 'searches.export':
+        case 'evidence.exportRaw': {
+          const record = evidence.require(request.evidenceId);
+          if (record.kind !== 'native') throw new AppError('NOT_NATIVE', '此操作需要原生检材');
+          tasks.assertEvidenceIdle(record.id);
+          const raw = request.operation === 'evidence.exportRaw';
+          const getView = () => native.sessionToken(record.id, { bindView: true });
+          const token = await getView();
+          const target = await checkedStreamTarget(
+            request.destination,
+            dataRoot,
+            repository.listEvidence(),
+          );
+          const task = await startSequentialRead(record.id, () => {
+            tasks.assertEvidenceIdle(record.id);
+            return tasks.start(
+              raw ? '导出 RAW 镜像' : '导出搜索 CSV',
+              async (signal, progress) => {
+                let csv: ReturnType<typeof nativeCsvResult.parse> | undefined;
+                let image: ReturnType<typeof nativeRawResult.parse> | undefined;
+                const receipt = await verifiedStreamOutput(
+                  target,
+                  async (destination) => {
+                    signal.throwIfAborted();
+                    if (raw) {
+                      let writing = true;
+                      // JSONL doesn't emit progress for a blocking export; observe staged bytes.
+                      const timer = setInterval(() => {
+                        void lstat(destination, { bigint: true }).then(
+                          (info) => {
+                            if (writing && info.isFile()) progress(info.size.toString(), '');
+                          },
+                          () => {},
+                        );
+                      }, 300);
+                      try {
+                        image = nativeRawResult.parse(
+                          await evidence.nativeExport({ ...request, destination }, signal),
+                        );
+                        progress(image.bytesWritten, image.bytesWritten);
+                        return image.bytesWritten;
+                      } finally {
+                        writing = false;
+                        clearInterval(timer);
+                      }
+                    }
+                    const result = await evidence.nativeExport({ ...request, destination }, signal);
+                    csv = nativeCsvResult.parse(result);
+                    return undefined;
+                  },
+                  async () => {
+                    if ((await getView()) !== token)
+                      throw new AppError('NATIVE_VIEW_CHANGED', '导出所属检材视图已切换');
+                    const current = await checkedStreamTarget(
+                      target,
+                      dataRoot,
+                      repository.listEvidence(),
+                    );
+                    if (current !== target) throw new AppError('UNSAFE_PATH', '导出目录已切换');
+                    signal.throwIfAborted();
+                  },
+                  now,
+                  raw ? undefined : csvOutputCheck(() => csv!.recordCount),
+                  signal,
+                );
+                if (image) {
+                  return JSON.stringify({
+                    ...image,
+                    ...receipt,
+                    mode: (raw ? request.mode : undefined) ?? 'source',
+                    readFaultPolicy:
+                      (raw ? request.readFaultPolicy : undefined) ?? 'zeroFillAndReport',
+                  });
+                }
+                const { outputPath: _, ...report } = csv!;
+                return JSON.stringify({ ...report, ...receipt });
+              },
+              record.caseId,
+              true,
+              record.id,
+              {
+                journalKind: raw ? 'image-export' : 'search-export',
+                cancellable: raw,
+                outcome: (result) =>
+                  JSON.parse(result).readFaultsDetected ? 'partial' : 'succeeded',
+              },
+            );
+          });
+          const release = leave;
+          leave = undefined;
+          void tasks.completion(task.id).then(release, release);
+          data = task;
+          break;
+        }
         case 'searches.history':
           data = searches.history(request.evidenceId);
           break;
@@ -766,6 +896,146 @@ export async function createApplication(options: {
         case 'analysis.runAudit':
           data = await evidence.pluginAnalysis(request);
           break;
+        case 'files.flatList':
+        case 'files.extCounts':
+        case 'files.emptyDirs':
+        case 'files.childCounts':
+        case 'files.ancestors':
+        case 'files.lookup':
+        case 'files.identify':
+        case 'files.strings':
+          data = await evidence.browseTools(request);
+          break;
+        case 'engines.modules': {
+          const { descriptor, modules } = await queryEngineModules(cliPath);
+          engines[1] = {
+            id: 'lovelycarve',
+            name: 'LovelyCarve CLI',
+            state: 'available',
+            detail: '固定协议握手及模块清单查询通过',
+            descriptor,
+          };
+          data = modules;
+          break;
+        }
+        case 'evidence.multiHash': {
+          const record = evidence.require(request.evidenceId);
+          if (record.kind !== 'native') throw new AppError('NOT_NATIVE', '整盘哈希需要原生镜像');
+          tasks.assertEvidenceIdle(record.id);
+          const token = await native.sessionToken(record.id, { bindView: true });
+          const task = await startSequentialRead(record.id, () => {
+            tasks.assertEvidenceIdle(record.id);
+            return tasks.start(
+              '整盘多算法哈希',
+              async () => {
+                if ((await native.sessionToken(record.id, { bindView: true })) !== token)
+                  throw new AppError('NATIVE_VIEW_CHANGED', '哈希所属检材视图已切换');
+                const result = imageMultiDigest.parse(await evidence.inspectTools(request));
+                return JSON.stringify({ ...result, readFaultPolicy: request.readFaultPolicy });
+              },
+              record.caseId,
+              true,
+              record.id,
+              {
+                journalKind: 'image-multi-hash',
+                cancellable: false,
+                outcome: (result) =>
+                  imageMultiDigest.parse(JSON.parse(result)).readFaultsDetected
+                    ? 'partial'
+                    : 'succeeded',
+              },
+            );
+          });
+          const release = leave;
+          leave = undefined;
+          void tasks.completion(task.id).then(release, release);
+          data = task;
+          break;
+        }
+        case 'indexes.delete':
+        case 'evidence.dockerBuild':
+          tasks.assertEvidenceIdle(request.evidenceId);
+          data = await evidence.inspectTools(request);
+          break;
+        case 'evidence.info':
+        case 'evidence.driveLetters':
+        case 'files.textPreview':
+        case 'files.contentStat':
+        case 'files.tree':
+        case 'indexes.lookupMeta':
+        case 'ios.audit':
+        case 'evidence.dockerStatus':
+          data = await evidence.inspectTools(request);
+          break;
+        case 'evidence.digestsSave':
+        case 'evidence.fileTypesSave':
+        case 'evidence.tagsEdit':
+        case 'evidence.tagsReplace':
+        case 'cases.nativeOptionsSave':
+          tasks.assertEvidenceIdle(request.evidenceId);
+          data = await evidence.caseFacts(request);
+          break;
+        case 'files.multiHash':
+        case 'evidence.digestsList':
+        case 'evidence.digestsGet':
+        case 'evidence.fileTypesList':
+        case 'evidence.fileTypesGet':
+        case 'evidence.tagsList':
+        case 'evidence.tagsGet':
+        case 'cases.nativeOptionsList':
+          data = await evidence.caseFacts(request);
+          break;
+        case 'files.mactimeExport': {
+          const record = evidence.requireBrowseTools(request.evidenceId);
+          tasks.assertEvidenceIdle(record.id);
+          const getView = () => native.sessionToken(record.id, { bindView: true });
+          const token = await getView();
+          const checkTarget = (path: string) =>
+            checkedStreamTarget(path, dataRoot, repository.listEvidence());
+          const target = await checkTarget(request.destination);
+          const assertView = async () => {
+            if ((await getView()) !== token)
+              throw new AppError('NATIVE_VIEW_CHANGED', 'mactime 导出所属检材视图已切换');
+          };
+          const task = await startSequentialRead(record.id, () => {
+            tasks.assertEvidenceIdle(record.id);
+            return tasks.start(
+              '导出 mactime bodyfile',
+              async (_, progress) => {
+                let summary: ReturnType<typeof mactimeSummary.parse> | undefined;
+                const receipt = await verifiedStreamOutput(
+                  target,
+                  async (destination) => {
+                    await assertView();
+                    summary = mactimeSummary.parse(
+                      await evidence.browseTools({ ...request, destination }),
+                    );
+                    if (summary.cancelled)
+                      throw new AppError('TASK_CANCELLED', '原生 mactime 导出已取消');
+                    progress(summary.bytesWritten, summary.bytesWritten);
+                    return summary.bytesWritten;
+                  },
+                  async () => {
+                    if ((await checkTarget(target)) !== target)
+                      throw new AppError('UNSAFE_PATH', '导出目录已切换');
+                    await assertView();
+                  },
+                  now,
+                );
+                return JSON.stringify({ ...summary!, ...receipt });
+              },
+              record.caseId,
+              true,
+              record.id,
+              { journalKind: 'mactime-export', cancellable: false },
+            );
+          });
+          const release = leave;
+          leave = undefined;
+          void tasks.completion(task.id).then(release, release);
+          data = task;
+          break;
+        }
         case 'files.streams':
         case 'files.streamPreview':
         case 'files.dirStats':
