@@ -4,11 +4,7 @@ import FileContentTools from './FileContentTools.vue';
 import NamedStreamsPanel from './NamedStreamsPanel.vue';
 import { computed } from 'vue';
 import { FileSearch, Hash } from '@lucide/vue';
-import type {
-  EvidenceRecord,
-  FileRecord,
-  Preview,
-} from '@contracts';
+import type { EvidenceRecord, FileRecord, Preview } from '@contracts';
 import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
 import BookmarkButton from '../BookmarkButton.vue';
 import FileModifiedTime from '../FileModifiedTime.vue';
@@ -368,7 +364,7 @@ const propertyRows = computed(() => {
           : '正在读取预览…'
       }}</pre>
 
-      <div class="preview-meta-footer">
+      <div v-if="mode !== 'props'" class="preview-meta-footer">
         <div v-if="fileTime" class="time-provenance muted" aria-label="文件时间溯源">
           <div>显示修改时间：<FileModifiedTime :file="selected" /></div>
           <div>
@@ -386,7 +382,7 @@ const propertyRows = computed(() => {
             }}
           </template>
         </div>
-        <details v-if="selected.native && mode !== 'props'" class="native-details">
+        <details v-if="selected.native" class="native-details">
           <summary>原生来源与原始元数据</summary>
           <pre>{{
             JSON.stringify(

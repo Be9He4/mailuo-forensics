@@ -21,7 +21,9 @@ const env = {
   ...process.env,
   MAILUO_REPO_ROOT: appRoot,
   MAILUO_DATA_ROOT: workspace,
-  MAILUO_LC_CLI: resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  MAILUO_LC_CLI:
+    process.env.MAILUO_LC_CLI ??
+    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
 } as Record<string, string>;
 for (const key of ['MAILUO_DEV_URL', 'ELECTRON_RUN_AS_NODE']) delete env[key];
 const launch = () =>

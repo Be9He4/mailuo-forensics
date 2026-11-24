@@ -14,6 +14,7 @@ import { useWorkspace } from '../stores/workspace';
 import { formatDisplayTime } from '../lib/format';
 import BookmarkButton from './BookmarkButton.vue';
 import UiCallout from '../ui/UiCallout.vue';
+import UiDialog from '../ui/UiDialog.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import UiDisclosure from '../ui/UiDisclosure.vue';
 import UiKeyValue from '../ui/UiKeyValue.vue';
@@ -83,6 +84,7 @@ const unlocking = computed(
     ) ?? false,
 );
 
+const deleteTarget = ref<string>();
 const nativeRows = ref<NativeSearchHistoryRow[]>();
 const nativeError = ref('');
 const nativePending = ref(false);
@@ -109,6 +111,7 @@ watch(
 watch(
   () => [props.evidenceId, props.volumeKey, props.nativeActive],
   () => {
+    deleteTarget.value = undefined;
     nativeEpoch++;
     nativePending.value = false;
     nativeError.value = '';
@@ -158,9 +161,11 @@ function exportCsv(searchId: string) {
   });
 }
 
-function deleteSearch(searchId: string) {
-  if (!window.confirm('删除这次原生搜索及其全部命中？工作区仍会保留查询摘要。')) return;
-  return nativeAction(async (current) => {
+async function deleteSearch() {
+  const searchId = deleteTarget.value;
+  if (!searchId || !props.nativeActive || nativePending.value || running.value || props.busy)
+    return;
+  await nativeAction(async (current) => {
     await invoke({
       operation: 'searches.delete',
       evidenceId: props.evidenceId,
@@ -172,6 +177,7 @@ function deleteSearch(searchId: string) {
       nativeRows.value = nativeRows.value.filter((row) => row.searchId !== searchId);
     if (activeNativeId.value === searchId) await loadPage();
   });
+  if (deleteTarget.value === searchId) deleteTarget.value = undefined;
 }
 
 async function history() {
@@ -423,7 +429,7 @@ watch(
           <button
             class="button small"
             :disabled="nativePending || running || props.busy"
-            @click="deleteSearch(row.searchId)"
+            @click="deleteTarget = row.searchId"
           >
             删除搜索
           </button>
@@ -541,6 +547,17 @@ watch(
         <UiKeyValue :rows="[]" :raw="run" raw-label="来源与摘要" />
       </div>
     </UiDisclosure>
+    <UiDialog
+      v-if="deleteTarget"
+      title="删除搜索"
+      confirm-label="确认删除"
+      danger
+      :busy="nativePending"
+      @confirm="deleteSearch"
+      @dismiss="deleteTarget = undefined"
+    >
+      <template #description>删除这次原生搜索及其全部命中？工作区仍会保留查询摘要。</template>
+    </UiDialog>
   </section>
 </template>
 

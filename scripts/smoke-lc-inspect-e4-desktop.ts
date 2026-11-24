@@ -116,7 +116,21 @@ try {
   await expect(panel.getByText('8388608 字节', { exact: true }).first()).toBeVisible();
   await button('读取 Windows 盘符').click();
   await expect(panel.getByText('原生未找到 Windows 盘符映射。')).toBeVisible();
+  // Observe the real running task snapshot before allowing the next workspace poll through.
+  await hold(desktop, 'workspace.get');
   await button('计算整盘哈希').click();
+  const elapsed = hash.getByText(/^已用时 \d+:\d{2}$/);
+  await expect(elapsed).toBeVisible();
+  const initialElapsed = await elapsed.innerText();
+  await expect(elapsed).not.toHaveText(initialElapsed);
+  await hash.getByRole('button', { name: '打开任务中心' }).click();
+  const drawer = page.getByRole('region', { name: '任务中心', exact: true });
+  const hashTask = drawer.locator('.task-row').filter({ hasText: '整盘多算法哈希' });
+  await expect(hashTask).toBeVisible();
+  await expect(hashTask.locator('.task-progress-bar')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await release(desktop);
   await tab('有界目录树').click();
   await tab('检材概览').click();
   const sha256 = before[basename(f.image)]!;

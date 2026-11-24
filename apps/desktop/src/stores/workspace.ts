@@ -14,6 +14,7 @@ export const useWorkspace = defineStore('workspace', () => {
   const activeCaseId = ref('');
   const selectedEvidenceId = ref('');
   const page = ref('overview');
+  const showTasks = ref(false);
   const error = ref('');
   const loading = ref(false);
   const bookmarkLocation = ref<BookmarkLocation>();
@@ -99,6 +100,7 @@ export const useWorkspace = defineStore('workspace', () => {
     selectedEvidenceId,
     activeCase,
     page,
+    showTasks,
     evidence,
     detachedEvidence,
     acquisitions,

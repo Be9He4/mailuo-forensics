@@ -69,11 +69,24 @@ async function loadHistory() {
   }
 }
 
-async function copyText(value: string) {
+const copied = ref('');
+let copyAttempt = 0;
+let copyTimer: ReturnType<typeof setTimeout> | undefined;
+function resetCopyFeedback() {
+  copyAttempt++;
+  clearTimeout(copyTimer);
+  copied.value = '';
+}
+async function copyText(key: string, value: string) {
+  resetCopyFeedback();
+  const attempt = copyAttempt;
   try {
     await navigator.clipboard.writeText(value);
+    if (attempt !== copyAttempt) return;
+    copied.value = key;
+    copyTimer = setTimeout(() => (copied.value = ''), 2000);
   } catch (reason) {
-    emit('error', String(reason));
+    if (attempt === copyAttempt) emit('error', String(reason));
   }
 }
 
@@ -98,6 +111,7 @@ function onFileHistoryToggle(event: Event) {
 watch(
   () => props.evidenceId,
   () => {
+    resetCopyFeedback();
     evidenceGeneration++;
     evidenceHistory.value = null;
     evidenceHistoryPage.value = 0;
@@ -134,6 +148,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  resetCopyFeedback();
   evidenceGeneration++;
   historyGeneration++;
 });
@@ -251,11 +266,23 @@ onBeforeUnmount(() => {
         <p>{{ record.finishedAt }}{{ record.verifiedAt ? ' · 输出核对完成' : '' }}</p>
         <p v-if="record.result" class="mono">
           {{ record.result.sha256 }} · {{ record.result.bytes }} bytes
-          <button class="button small" @click="copyText(record.result.sha256)">复制哈希</button>
+          <button
+            class="button small"
+            aria-label="复制哈希"
+            @click="copyText(record.id + ':hash', record.result.sha256)"
+          >
+            {{ copied === record.id + ':hash' ? '已复制' : '复制哈希' }}
+          </button>
         </p>
         <p v-if="record.destination" class="mono">
           导出位置：{{ record.destination }}
-          <button class="button small" @click="copyText(record.destination)">复制位置</button>
+          <button
+            class="button small"
+            aria-label="复制位置"
+            @click="copyText(record.id + ':path', record.destination)"
+          >
+            {{ copied === record.id + ':path' ? '已复制' : '复制位置' }}
+          </button>
         </p>
         <p v-if="record.result?.node?.modifiedAtSource" class="muted">
           源修改时间：<FileModifiedTime :file="record.result.node" source-only />
@@ -267,6 +294,7 @@ onBeforeUnmount(() => {
         </details>
       </div>
     </details>
+    <span class="sr-only" role="status">{{ copied ? '已复制' : '' }}</span>
   </div>
 </template>
 

@@ -1,19 +1,24 @@
 /** Test-only Electron IPC observer: production handler still executes every request. */
+import type { AppRequest } from '@contracts';
 import type { ElectronApplication } from 'playwright';
-export async function observeReportIpc(app: ElectronApplication) {
-  await app.evaluate(({ ipcMain }) => {
+export async function observeReportIpc(
+  app: ElectronApplication,
+  additionalOperations: string[] = [],
+) {
+  await app.evaluate(({ ipcMain }, operations) => {
     const state = { requests: [] as any[], held: [] as (() => void)[], hold: '' };
     (globalThis as any).reportTest = state;
     const original = (ipcMain as any)._invokeHandlers.get('mailuo:invoke');
     ipcMain.removeHandler('mailuo:invoke');
     ipcMain.handle('mailuo:invoke', async (event, request) => {
-      if (request.operation.startsWith('acquisition.')) state.requests.push({ ...request });
+      if (request.operation.startsWith('acquisition.') || operations.includes(request.operation))
+        state.requests.push({ ...request });
       const result = await original(event, request);
       if (request.operation === state.hold)
         await new Promise<void>((resolve) => state.held.push(resolve));
       return result;
     });
-  });
+  }, additionalOperations);
 }
 export async function hold(app: ElectronApplication, operation: string) {
   await app.evaluate((_, value) => {
@@ -27,7 +32,7 @@ export async function release(app: ElectronApplication) {
     for (const done of s.held.splice(0)) done();
   });
 }
-export async function requests(app: ElectronApplication) {
+export async function requests(app: ElectronApplication): Promise<AppRequest[]> {
   return app.evaluate(() => (globalThis as any).reportTest.requests);
 }
 export async function waitHeld(app: ElectronApplication) {

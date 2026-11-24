@@ -149,7 +149,7 @@ onMounted(refresh);
 <template>
   <section class="analysis-results" aria-label="分析结果">
     <div class="section-heading">
-      <h3>已发布的分析结果</h3>
+      <h2>已发布的分析结果</h2>
       <button class="button small" :disabled="busy" @click="refresh">刷新结果树</button>
     </div>
     <UiCallout v-if="error" tone="error" role="alert">{{ error }}</UiCallout>
@@ -198,10 +198,10 @@ onMounted(refresh);
           </button>
         </div>
         <form class="result-toolbar" @submit.prevent="records('0', true)">
-          <label>关键词 <input v-model="form.keyword" /></label>
+          <label>关键词 <input class="input" v-model="form.keyword" /></label>
           <label
             >排序
-            <select v-model="form.sort" aria-label="记录排序">
+            <select class="input" v-model="form.sort" aria-label="记录排序">
               <option value="">原生顺序</option>
               <option v-for="c in columns" :key="c.id" :value="c.id">{{ c.label }}</option>
             </select></label
@@ -209,7 +209,7 @@ onMounted(refresh);
           <label><input v-model="form.descending" type="checkbox" /> 降序</label>
           <label
             >每页
-            <select v-model.number="form.limit" aria-label="每页记录数">
+            <select class="input" v-model.number="form.limit" aria-label="每页记录数">
               <option v-for="size in [1, 10, 25, 50, 100]" :key="size" :value="size">
                 {{ size }}
               </option>
@@ -361,9 +361,13 @@ onMounted(refresh);
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  max-width: 100%;
+  white-space: nowrap;
 }
-.result-toolbar input:not([type='checkbox']) {
+.result-toolbar .input {
+  width: auto;
   max-width: 12em;
+  min-width: 0;
 }
 @media (max-width: 850px) {
   .result-grid {

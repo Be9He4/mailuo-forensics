@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue';
+import { ref, watch, nextTick, shallowRef } from 'vue';
 import { FileJson, Monitor, MonitorDown, Upload } from '@lucide/vue';
 import { useWorkspace } from '../stores/workspace';
 import { bridge } from '../lib/bridge';
@@ -8,7 +8,10 @@ import BundleBrowser from './BundleBrowser.vue';
 import Collector from './Collector.vue';
 import UiStatus from '../ui/UiStatus.vue';
 
+import UiDialog from '../ui/UiDialog.vue';
+
 const store = useWorkspace();
+const dialogOpener = shallowRef<HTMLElement>();
 const importOpen = ref(false);
 const sourcePath = ref('');
 const importMode = ref<'report' | 'bundle'>('report');
@@ -22,14 +25,18 @@ watch(
   },
 );
 
-async function choose() {
+async function choose(event: MouseEvent) {
+  dialogOpener.value = event.currentTarget as HTMLElement;
+  store.error = '';
   importMode.value = 'report';
   const path = await bridge.chooseReport();
   if (path) sourcePath.value = path;
   importOpen.value = true;
 }
 
-async function chooseBundle() {
+async function chooseBundle(event: MouseEvent) {
+  dialogOpener.value = event.currentTarget as HTMLElement;
+  store.error = '';
   const owner = store.activeCaseId;
   const path = await bridge.chooseDirectory();
   if (owner !== store.activeCaseId) return;
@@ -39,6 +46,7 @@ async function chooseBundle() {
 }
 
 async function importReport() {
+  if (store.loading) return;
   if (
     await store.run({
       operation: importMode.value === 'bundle' ? 'acquisition.importBundle' : 'acquisition.import',
@@ -65,11 +73,16 @@ function open(id: string) {
       <div>
         <h1>现场采集</h1>
         <div class="page-heading-meta">
-          <span>保留现场状态、原始报告与明确采集时间；当前支持 ScanReport JSON 导入、结构化浏览与目录附件包核验</span>
+          <span
+            >保留现场状态、原始报告与明确采集时间；当前支持 ScanReport JSON
+            导入、结构化浏览与目录附件包核验</span
+          >
         </div>
       </div>
       <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-        <button class="button" :disabled="!store.activeCase" @click="chooseBundle">导入附件包</button>
+        <button class="button" :disabled="!store.activeCase" @click="chooseBundle">
+          导入附件包
+        </button>
         <button class="button primary" :disabled="!store.activeCase" @click="choose">
           <Upload :size="15" />导入采集报告
         </button>
@@ -91,9 +104,9 @@ function open(id: string) {
     <Collector v-if="store.activeCaseId" :case-id="store.activeCaseId" @open-report="open" />
 
     <div class="section-heading">
-      <h3>
+      <h2>
         已导入报告 <span>{{ store.acquisitions.length }}</span>
-      </h3>
+      </h2>
       <span class="muted">保存源文件 SHA-256 · 原采集窗口不变</span>
     </div>
 
@@ -117,9 +130,18 @@ function open(id: string) {
         <h3>{{ report.hostname }}</h3>
         <p>{{ report.tool }}</p>
         <div class="report-stats">
-          <span><strong>{{ report.processCount }}</strong>进程</span>
-          <span><strong>{{ report.findingCount }}</strong>发现</span>
-          <span><strong>{{ report.errorCount + report.logGaps }}</strong>缺口 / 错误</span>
+          <span
+            ><strong>{{ report.processCount }}</strong
+            >进程</span
+          >
+          <span
+            ><strong>{{ report.findingCount }}</strong
+            >发现</span
+          >
+          <span
+            ><strong>{{ report.errorCount + report.logGaps }}</strong
+            >缺口 / 错误</span
+          >
         </div>
         <small>采集结束 {{ report.finished ?? '未知' }}</small>
         <code class="mono">{{ report.sha256 }}</code>
@@ -139,31 +161,42 @@ function open(id: string) {
       :key="store.activeCaseId + selected"
     />
 
-    <div v-if="importOpen" class="modal-backdrop" @click.self="importOpen = false">
-      <form class="modal" @submit.prevent="importReport">
-        <div class="modal-icon"><FileJson :size="22" /></div>
-        <h2>{{ importMode === 'bundle' ? '导入原生目录附件包' : '导入 ScanReport' }}</h2>
-        <p>校验固定版本顶层结构，保留完整原始 JSON 和源文件哈希。</p>
-        <label for="report-path">{{
-          importMode === 'bundle' ? '附件包绝对路径' : '报告绝对路径'
-        }}</label>
-        <input
-          id="report-path"
-          v-model="sourcePath"
-          class="input mono"
-          required
-          placeholder="选择或输入 result.json 路径"
-        />
-        <small class="muted">
-          JSON 上限 32 MiB。附件选择包含 report.json 与原生清单的目录，不解压 ZIP。
-        </small>
-        <div class="modal-actions">
-          <button type="button" class="button" @click="importOpen = false">取消</button>
-          <button class="button primary" :disabled="store.loading || !sourcePath.trim()">
-            {{ importMode === 'bundle' ? '开始导入附件包' : '导入报告' }}
-          </button>
-        </div>
-      </form>
-    </div>
+    <UiDialog
+      v-if="importOpen"
+      :title="importMode === 'bundle' ? '导入原生目录附件包' : '导入 ScanReport'"
+      :busy="store.loading"
+      :return-focus="dialogOpener"
+      @dismiss="importOpen = false"
+    >
+      <template #icon><FileJson :size="22" /></template>
+      <template #description>校验固定版本顶层结构，保留完整原始 JSON 和源文件哈希。</template>
+      <template #default="{ dismiss }">
+        <form @submit.prevent="importReport">
+          <label for="report-path">{{
+            importMode === 'bundle' ? '附件包绝对路径' : '报告绝对路径'
+          }}</label>
+          <input
+            id="report-path"
+            v-model="sourcePath"
+            class="input mono"
+            required
+            autofocus
+            placeholder="选择或输入 result.json 路径"
+          />
+          <small class="muted">
+            JSON 上限 32 MiB。附件选择包含 report.json 与原生清单的目录，不解压 ZIP。
+          </small>
+          <p v-if="store.error" class="inline-error" role="alert">{{ store.error }}</p>
+          <div class="modal-actions">
+            <button type="button" class="button" @click="dismiss" :disabled="store.loading">
+              取消
+            </button>
+            <button class="button primary" :disabled="store.loading || !sourcePath.trim()">
+              {{ importMode === 'bundle' ? '开始导入附件包' : '导入报告' }}
+            </button>
+          </div>
+        </form>
+      </template>
+    </UiDialog>
   </div>
 </template>

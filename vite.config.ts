@@ -17,7 +17,10 @@ export default defineConfig({
       },
     },
   },
-  resolve: { dedupe: ['vue'] },
+  resolve: {
+    dedupe: ['vue'],
+    alias: { '@contracts': resolve('packages/contracts/src/index.ts') },
+  },
   build: {
     outDir: resolve('dist/renderer'),
     emptyOutDir: true,

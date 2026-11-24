@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { _electron as electron } from 'playwright';
+import { _electron as electron, expect } from 'playwright/test';
 import { copyFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { sha256 } from './lc08-lc12-fixtures';
 import { linuxinfoId, makePluginFixture, product, sampleUsers } from './lc16-lc17-fixtures';
-import { hold, observeReportIpc, release, waitHeld } from '../tests/report-ipc-timing';
+import { hold, observeReportIpc, release, requests, waitHeld } from '../tests/report-ipc-timing';
 
 assert(
   process.env.MAILUO_LC_CLI,
@@ -57,6 +57,7 @@ async function connect() {
 }
 
 try {
+  await observeReportIpc(app, ['plugins.uninstall', 'plugins.taskDelete']);
   await page.getByRole('heading', { name: '未打开案件' }).waitFor();
   await button('创建案件').first().click();
   await page.getByLabel('案件名称').fill('LC16 / LC17 合成镜像');
@@ -88,6 +89,15 @@ try {
   await plugin.getByText(/成功 · 100%/).waitFor();
   await plugin.getByRole('button', { name: /#\d+ · Linux基本信息/ }).click();
   await plugin.getByText(/任务详情 #/).waitFor();
+  const stickyTabs = tools.locator('.analysis-tabs');
+  const sticky = await stickyTabs.evaluate((tabs) => {
+    const dock = tabs.closest('.evidence-dock-body')!;
+    return {
+      scrolled: dock.scrollTop > 0,
+      gap: tabs.getBoundingClientRect().top - dock.getBoundingClientRect().top,
+    };
+  });
+  assert(sticky.scrolled && Math.abs(sticky.gap) < 1, JSON.stringify(sticky));
   await page.screenshot({ path: join(f.root, '01-plugins-tasks.png') });
 
   await tab('分析结果').click();
@@ -117,15 +127,24 @@ try {
 
   await tab('插件与任务').click();
   await plugin.getByText('Linux信息 · 2.0.0', { exact: true }).click();
-  page.once('dialog', (dialog) => dialog.dismiss());
-  await plugin.getByRole('button', { name: '卸载插件' }).click();
-  await plugin.getByText('Linux信息 · 2.0.0', { exact: true }).waitFor();
-  page.once('dialog', (dialog) => dialog.accept());
-  await plugin.getByRole('button', { name: '卸载插件' }).click();
+  const deleteTask = page.getByRole('dialog', { name: '删除原生任务' });
+  const removeTask = plugin.getByRole('button', { name: '删除', exact: true });
+  await removeTask.click();
+  await deleteTask.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(removeTask).toBeFocused();
+  assert.equal((await requests(app)).filter((r) => r.operation === 'plugins.taskDelete').length, 0);
+
+  const uninstall = page.getByRole('dialog', { name: '卸载插件' });
+  const uninstallPlugin = plugin.getByRole('button', { name: '卸载插件', exact: true });
+  await uninstallPlugin.click();
+  await uninstall.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(uninstallPlugin).toBeFocused();
+  assert.equal((await requests(app)).filter((r) => r.operation === 'plugins.uninstall').length, 0);
+  await uninstallPlugin.click();
+  await uninstall.getByRole('button', { name: '确认卸载', exact: true }).click();
   await plugin.getByText('插件已卸载。', { exact: true }).waitFor();
   await plugin.getByText('Linux信息 · 2.0.0', { exact: true }).waitFor({ state: 'hidden' });
 
-  await observeReportIpc(app);
   await tab('分析结果').click();
   await hold(app, 'analysis.records');
   await userType().click();
@@ -172,6 +191,11 @@ try {
     'Old page response escaped a session release',
   );
 
+  await tab('插件与任务').click();
+  await removeTask.click();
+  await deleteTask.getByRole('button', { name: '确认删除', exact: true }).click();
+  await expect(removeTask).toHaveCount(0);
+  assert.equal((await requests(app)).filter((r) => r.operation === 'plugins.taskDelete').length, 1);
   assert.deepEqual(pageErrors, []);
   assert.equal(await sha256(f.image), imageHash);
   console.log(

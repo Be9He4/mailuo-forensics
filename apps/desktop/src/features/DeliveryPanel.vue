@@ -339,7 +339,7 @@ async function exportSummary() {
 <template>
   <section class="panel delivery-panel" v-if="store.activeCaseId">
     <div class="section-heading">
-      <h3>交付摘要</h3>
+      <h2>交付摘要</h2>
       <div class="delivery-head-actions">
         <button class="button small" :disabled="busy" @click="prepare">
           {{ info ? '重新生成摘要' : '生成交付摘要' }}

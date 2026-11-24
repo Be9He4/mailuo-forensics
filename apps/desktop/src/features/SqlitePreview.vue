@@ -193,23 +193,37 @@ function turn(delta: bigint) {
         原始密钥支持64个十六进制字符或附salt的96字符，允许0x前缀及空白。附salt密钥可读取结构和表记录；固定原生恢复接口不支持该形式，会明确报错。
       </p>
       <label
-        >口令<input v-model="passphrase" type="password" autocomplete="off" :disabled="busy"
+        >口令<input
+          class="input"
+          v-model="passphrase"
+          type="password"
+          autocomplete="off"
+          :disabled="busy"
       /></label>
       <label
         >原始十六进制密钥<input
+          class="input"
           v-model="rawKey"
           type="password"
           autocomplete="off"
           :disabled="busy"
       /></label>
       <label
-        >兼容版本<input v-model="compatibility" type="number" min="1" max="4" :disabled="busy"
+        >兼容版本<input
+          class="input"
+          v-model="compatibility"
+          type="number"
+          min="1"
+          max="4"
+          :disabled="busy"
       /></label>
-      <label>页大小<input v-model="pageSize" type="number" :disabled="busy" /></label>
-      <label>KDF 迭代<input v-model="kdfIter" type="number" min="1" :disabled="busy" /></label>
+      <label>页大小<input class="input" v-model="pageSize" type="number" :disabled="busy" /></label>
+      <label
+        >KDF 迭代<input class="input" v-model="kdfIter" type="number" min="1" :disabled="busy"
+      /></label>
     </details>
-    <button class="button" :disabled="busy" @click="schema">读取 SQLite 结构</button>
-    <button class="button" :disabled="busy" @click="recover">读取恢复候选</button>
+    <button class="button small" :disabled="busy" @click="schema">读取 SQLite 结构</button>
+    <button class="button small" :disabled="busy" @click="recover">读取恢复候选</button>
     <p v-if="busy">正在读取 SQLite…</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <div v-if="recovery" class="sqlite-recovery">
@@ -265,12 +279,12 @@ function turn(delta: bigint) {
         </template>
       </UiDataTable>
       <p v-if="!recovery.data.records.length">原生未返回候选；不代表没有删除或历史记录。</p>
-      <button class="button" :disabled="recoveryPage === 0" @click="recoveryPage--">
+      <button class="button small" :disabled="recoveryPage === 0" @click="recoveryPage--">
         上一页候选
       </button>
       <span>第 {{ recoveryPage + 1 }} 页，每页最多50条</span>
       <button
-        class="button"
+        class="button small"
         :disabled="(recoveryPage + 1) * 50 >= recovery.data.records.length"
         @click="recoveryPage++"
       >
@@ -294,6 +308,7 @@ function turn(delta: bigint) {
       </p>
       <label
         >SQLite 表<select
+          class="input"
           aria-label="SQLite 表"
           v-model="table"
           :disabled="busy"
@@ -310,7 +325,13 @@ function turn(delta: bigint) {
       </p>
       <template v-if="table"
         ><label
-          >排序列<select aria-label="排序列" v-model="sort" :disabled="busy" @change="rows()">
+          >排序列<select
+            class="input"
+            aria-label="排序列"
+            v-model="sort"
+            :disabled="busy"
+            @change="rows()"
+          >
             <option value="">原生默认顺序</option>
             <option
               v-for="c in digest.data.tables.find((t) => t.name === table)?.columns"
@@ -329,7 +350,7 @@ function turn(delta: bigint) {
             @change="rows()"
           />降序</label
         >
-        <button class="button" :disabled="busy" @click="rows()">刷新表记录</button>
+        <button class="button small" :disabled="busy" @click="rows()">刷新表记录</button>
       </template>
       <details>
         <summary>数据库结构、索引与采样</summary>
@@ -380,11 +401,11 @@ function turn(delta: bigint) {
         </template>
       </UiDataTable>
       <p v-if="!result.data.returned">本页无记录。</p>
-      <button class="button" :disabled="busy || BigInt(offset) === 0n" @click="turn(-50n)">
+      <button class="button small" :disabled="busy || BigInt(offset) === 0n" @click="turn(-50n)">
         上一页
       </button>
       <button
-        class="button"
+        class="button small"
         :disabled="busy || BigInt(offset) + 50n >= BigInt(result.data.total)"
         @click="turn(50n)"
       >
@@ -414,15 +435,9 @@ function turn(delta: bigint) {
 .sqlite-preview .button {
   margin: 4px 6px 4px 0;
 }
-.sqlite-preview input:not([type='checkbox']),
-.sqlite-preview select {
-  height: 26px;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 0 8px;
-  font-size: var(--fs-sm);
+.sqlite-preview .input {
+  width: auto;
+  min-width: 0;
 }
 label {
   display: inline-flex;

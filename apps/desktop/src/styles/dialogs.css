@@ -1,20 +1,18 @@
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.56);
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-}
-
 .modal {
-  width: min(460px, 100%);
+  width: min(460px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  color: var(--text);
+  overflow-wrap: anywhere;
   background: var(--pane);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 20px;
   box-shadow: var(--shadow-popup);
+}
+
+.modal::backdrop {
+  background: rgba(0, 0, 0, 0.56);
 }
 
 .modal-icon {
@@ -55,8 +53,19 @@ select.input {
   outline: none;
 }
 
-.input:focus,
-select.input:focus {
+.input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+textarea.input {
+  height: auto;
+  min-height: 56px;
+  padding-block: 6px;
+  resize: vertical;
+}
+
+.input:focus {
   border-color: var(--accent);
 }
 

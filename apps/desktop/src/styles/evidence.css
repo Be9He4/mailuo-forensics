@@ -2,7 +2,7 @@
 .inline-error {
   background: var(--error-wash);
   color: var(--error);
-  border-left: 3px solid var(--error);
+  border: 1px solid color-mix(in srgb, var(--error) 45%, transparent);
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   padding: 8px 12px;
@@ -239,6 +239,10 @@
   flex-shrink: 0;
 }
 
+.tree-item-row.active .tree-item-kind {
+  color: var(--text-2);
+}
+
 .source-note {
   border-top: 1px solid var(--line);
   padding: 10px 12px;
@@ -256,7 +260,7 @@
 
 .source-note p {
   overflow-wrap: anywhere;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   line-height: 1.5;
   margin: 4px 0 8px;
   color: var(--text-2);
@@ -378,11 +382,24 @@
 }
 
 .file-table-wrap tbody tr.context-target td {
+  --context-top: inset 0 1px var(--accent);
+  --context-bottom: inset 0 -1px var(--accent);
   background: var(--hover);
+  box-shadow: var(--context-top), var(--context-bottom);
 }
 
 .file-table-wrap tbody tr.context-target td:first-child {
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow:
+    var(--context-top),
+    var(--context-bottom),
+    inset 1px 0 var(--accent);
+}
+
+.file-table-wrap tbody tr.context-target td:last-child {
+  box-shadow:
+    var(--context-top),
+    var(--context-bottom),
+    inset -1px 0 var(--accent);
 }
 
 .file-table-wrap td svg {
@@ -731,6 +748,10 @@ pre {
   overflow: auto;
   padding: 8px 12px;
   background: var(--bg);
+}
+
+.evidence-dock-body:has(> .plugin-analysis) {
+  padding-top: 0;
 }
 
 .dock-collapsed-bar {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { digestAlgorithms, imageHashPolicy, imageMultiDigest, type TaskRecord } from '@contracts';
 import { invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
@@ -20,6 +20,25 @@ const task = computed(() =>
 const running = computed(
   () => task.value?.state === 'running' || task.value?.state === 'cancelling',
 );
+const now = ref(Date.now());
+watch(
+  running,
+  (active, _, onCleanup) => {
+    if (!active) return;
+    now.value = Date.now();
+    const timer = setInterval(() => (now.value = Date.now()), 1000);
+    onCleanup(() => clearInterval(timer));
+  },
+  { immediate: true },
+);
+const elapsed = computed(() => {
+  const started = Date.parse(task.value?.startedAt ?? '');
+  if (!Number.isFinite(started)) return '';
+  const seconds = Math.max(0, Math.floor((now.value - started) / 1000));
+  return [Math.floor(seconds / 60), seconds % 60]
+    .map((value) => String(value).padStart(2, '0'))
+    .join(':');
+});
 const receipt = computed(() => {
   if (!task.value?.result) return;
   try {
@@ -69,7 +88,13 @@ function start() {
       </button>
     </form>
     <p class="muted">读取原生镜像的逻辑字节流。运行中保留任务状态；固定 CLI 不连续回传字节进度。</p>
-    <p v-if="pending || running" role="status">正在计算整盘哈希…</p>
+    <div v-if="pending || running" class="hash-running">
+      <p role="status">正在计算整盘哈希…</p>
+      <span v-if="running && elapsed" class="mono">已用时 {{ elapsed }}</span>
+      <button v-if="running" class="button small" @click="store.showTasks = true">
+        打开任务中心
+      </button>
+    </div>
     <p v-if="error || task?.error" class="inline-error" role="alert">{{ error || task?.error }}</p>
     <p v-if="task?.result && !receipt" class="inline-error" role="alert">
       无法读取此任务的哈希回执。
@@ -104,7 +129,8 @@ function start() {
   margin: 0;
 }
 form,
-fieldset {
+fieldset,
+.hash-running {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 12px;

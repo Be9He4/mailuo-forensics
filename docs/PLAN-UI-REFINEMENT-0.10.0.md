@@ -19,7 +19,7 @@
 
 | 阶段 | 阶段名称 | 对应 Impeccable 命令 | 核心目标 | 对既有 `smoke-*.ts` 选择器影响 | 阶段验收门槛 |
 | --- | --- | --- | --- | --- | --- |
-| **U1** | 无障碍对比度、组件规范收口与开发入口修复 | `/impeccable audit` · `/impeccable harden` | 消除全部 WCAG AA 对比度硬伤与标题跳级，统一 `<dialog>` 弹窗与表单样式，修复 `pnpm dev:web` `@contracts` 报错与长任务计时 | 无（保留全部既有按钮与标签名） | `pnpm check` 通过；`pnpm dev:web` 0 报错挂载；Electron CDP 扫描 `low-contrast` / `skipped-heading` / `tiny-text` / `side-tab` 归零 |
+| **U1** | 无障碍对比度、组件规范收口与开发入口修复 | `/impeccable audit` · `/impeccable harden` | 消除全部 WCAG AA 对比度硬伤与标题跳级，统一 `<dialog>` 弹窗与表单样式，修复 `pnpm dev:web` `@contracts` 报错与长任务计时 | 保留既有按钮与标签名；原生确认事件改测 `UiDialog` 按钮 | `pnpm check` 通过；`pnpm dev:web` 0 报错挂载；Electron CDP 扫描 `low-contrast` / `skipped-heading` / `tiny-text` / `side-tab` 归零 |
 | **U2** | 双轨概念澄清、可读性补齐与能力矩阵校准 | `/impeccable clarify` | 消除未开原生库时的红字 `CASE_NOT_OPEN` 惊吓，补齐节点文件名与 `volId` 映射，校准 `关于` 页 153 项真实状态、中文化展示与开源署名入口 | 极低（仅状态徽章与空态引导文案优化，保留操作按钮名） | `pnpm check` + E3/E4/E5 及基础桌面冒烟通过；`CapabilityMatrix` 接入状态与 `STATUS.md` 逐项一致 |
 | **U3** | 垂直镀铬减负、视口空间释放与窄屏/键盘分栏适配 | `/impeccable layout` · `/impeccable adapt` | `1440×900` 下打开底栏时中间文件表保底可见 ≥12 行、`NTFS 时间线` 首屏可见 ≥5 行；`任务中心` 改为浮层；修复 `≤1000px` 搜索与分栏及键盘调节 | 低（局部收起触发器调整，按清单同步受影响冒烟脚本） | `pnpm check` + 布局/时区/时间线/批量冒烟通过；`1440×900` 与 `1024×768` 实测行数达标且 0 溢出 |
 | **U4** | 检视器与底部停靠栏信息架构提纯及全键盘流打磨 | `/impeccable distill` · `/impeccable polish` | 将检视器 15 按钮收口为 4 个一级视图（支持轻量检视自动读取），将底栏 12 标签归并为 5 个领域工作区并按文件系统智能启停，支持文件表 `↑`/`↓` 游走 | 中（集中更新 `smoke-lc*` 等脚本的标签导航辅助函数） | 全套受影响桌面冒烟与 `pnpm check` 通过；复跑 `/impeccable critique` 目标总分 **≥ 33 / 40（Good）** |
@@ -34,10 +34,18 @@
 | --- | --- | --- | --- | --- | --- |
 | **U1-01** | P2（开发阻塞） | `pnpm dev:web` 加载 `ImageMultiHashPanel.vue` 等导入 `@contracts` 的组件时报 Vite `500` `script-error` | 开发网页入口；`vite.config.ts`、`tsconfig.json` | 在 `vite.config.ts` 的 `resolve.alias` 中同步注册 `@contracts`（指向 `packages/contracts/src/index.ts`），保持 `check:boundaries` 对渲染层禁止导入特权包的约束不变 | 验证 `pnpm dev:web` 在浏览器/CDP 下 `0` `script-error` 正常渲染，且 `pnpm check:boundaries` 通过 |
 | **U1-02** | P1 | 暗色 `.button.primary`（`#ffffff` / `#4c8dff` = `3.2:1`）、激活侧栏 `.nav-item.active`（`3.8:1`）、选中检材 `.tree-item-kind`（暗 `3.1:1` / 亮 `3.7:1`）及 `--text-3`（`4.2:1`）低于 WCAG AA `4.5:1` | 全局双主题令牌与列表选中态；`src/styles/tokens.css`、`src/styles/base.css`、`src/styles/evidence.css` | 拆分实底按钮主色 `--accent-solid`（暗色如 `#2563eb` / 悬停 `#1d4ed8` 配白字 `≥4.8:1`）与文字强调色 `--accent`；`.nav-item.active` 文本改用 `var(--text)` 并去掉 `scale(0.92)`；`.tree-item-row.active .tree-item-kind` 改用 `var(--text-2)`；微调暗/亮 `--text-3` 使 `--pane` / `--pane-2` 上均 `≥4.5:1` | Electron `--cdp 9222` 在暗/亮双主题扫描全部视图，`low-contrast` 初级与提示项全部清零 |
-| **U1-03** | P1 | `Overview.vue` 从 `<h1>` 直接跳至 `<h3>`（`skipped-heading`），且 `base.css` 中 `h2` 与 `h3` 字号字重完全相同；侧栏检材路径 `11px` 触发 `tiny-text` | 案件概览、检材侧栏；`src/features/Overview.vue`、`src/styles/base.css`、`src/features/evidence/EvidenceSidebar.vue`、`src/styles/evidence.css` | 将 `Overview.vue` 顶层分区卡片标题由 `<h3>` 修正为 `<h2>`；在 `base.css` 拉开 `h2`（`14px / 600`）与 `h3`（`13px / 600`）层级；将 `.source-note p` 源路径字号由 `11px` 提升至 `12px`（`--fs-sm`），并按检材类型区分图标（镜像 `HardDrive` / 备份 `Smartphone` / 目录 `Folder`） | CDP 扫描 `skipped-heading` 与 `tiny-text` 归零；`pnpm test:desktop`、`smoke-case-lifecycle.ts` 通过 |
+| **U1-03** | P1 | `Overview.vue` 从 `<h1>` 直接跳至 `<h3>`（`skipped-heading`），且 `base.css` 中 `h2` 与 `h3` 字号字重完全相同；侧栏检材路径 `11px` 触发 `tiny-text` | 案件概览、检材侧栏；`src/features/Overview.vue`、`src/styles/base.css`、`src/features/evidence/EvidenceSidebar.vue`、`src/styles/evidence.css` | 将 `Overview.vue` 顶层分区卡片标题由 `<h3>` 修正为 `<h2>`；在 `base.css` 拉开 `h2`（`14px / 600`）与 `h3`（`13px / 600`）层级；将 `.source-note p` 源路径字号由 `11px` 提升至 `12px`（`--fs-sm`），并按检材类型区分图标（镜像 `HardDrive` / 备份 `Smartphone` / 目录 `Folder`） | CDP 扫描 `skipped-heading` 与 `tiny-text` 归零；`pnpm test:desktop` 与案件改名／重开回归；Windows 专用 `smoke-case-lifecycle.ts` 在发布门禁复验 |
 | **U1-04** | P1 | 全应用混用 4 套确认交互；3 处 `.modal-backdrop` 无 `role="dialog"`、无焦点锁且按 `Escape` 不关闭；4 处删除/卸载使用原生阻塞 `window.confirm()` | 建案/改名、添加检材、导入报告、搜索/恢复/插件删除确认；新增 `src/ui/UiDialog.vue`，改造 `App.vue`、`AddEvidenceModal.vue`、`Acquisition.vue`、`SearchPanel.vue`、`RecoveryPanel.vue`、`PluginManagerSection.vue` | 基于原生 `<dialog>` 封装 `UiDialog.vue`（内置 `showModal()` 焦点锁定、`Escape` 取消、关闭后焦点归还触发按钮、统一深浅色遮罩与危险动作语义按钮），替换全部 3 处 `.modal-backdrop` 与 4 处 `window.confirm()`；同时为 `App.vue` 的 `任务中心` 补充 `Escape` 关闭 | 取消时绝不发起删除/覆盖请求；验证 `smoke-case-rename.ts`、`smoke-lc11-lc13-lc14-desktop.ts`、`smoke-lc16-lc17-plugins-desktop.ts` 及新增 `UiDialog` 单测 |
 | **U1-05** | P1 | 后期面板漏写 `.input` 出现浏览器原生白框；`FileContentTools` 用裸 `<table>`；`PluginAnalysisPanel` 吸顶栏上方透出黄色边框；文件表右键行触发 `side-tab` 告警 | 插件与分析、字符串检视、文件列表；`PluginManagerSection.vue`、`AnalysisResultsSection.vue`、`FileContentTools.vue`、`PluginAnalysisPanel.vue`、`src/styles/evidence.css` | 补齐所有遗漏的 `.input` / `.button.small` 类名；将 `.strings-table` 替换为 `UiDataTable.vue`；修复 `.evidence-dock-body` 内吸顶标签栏背景与顶边距遮挡；将文件表 `tr.context-target` 改为与左栏一致的 `1px` 行内轮廓描边（消除 `side-tab`） | `impeccable detect --json apps/desktop` 返回 `0` 初级告警；`smoke-evidence-context-menu.ts`、`smoke-lc08-lc12-e2-desktop.ts` 通过 |
 | **U1-06** | P2 | 检视器 `属性` 模式上下重复渲染两遍相同的 5 行时间与来源；整盘多算法哈希运行中无耗时计时与任务中心联动；底栏常驻 `linux / Node`；复制哈希无提示；跨天任务时间被 `.slice(11)` 截掉日期 | 检视器、整盘哈希、状态栏、历史条、概览；`InspectorPane.vue`、`ImageMultiHashPanel.vue`、`App.vue`、`CapabilityMatrix.vue`、`EvidenceHistoryStrip.vue`、`Overview.vue` | `InspectorPane` 在 `mode === 'props'` 时隐藏页脚重复的 `.time-provenance` 与 `.preview-source`；为 `ImageMultiHashPanel` 运行态增加秒级已耗时计时器与打开任务中心快捷入口；将 `platform / Node` 从底栏移至 `关于` 页环境卡；补齐复制成功轻量反馈与跨日时间完整格式 | 保持固定 CLI 无字节进度时的诚实阶段展示（不伪造百分比）；`smoke-lc-inspect-e4-desktop.ts` 通过 |
+
+#### U1 验证回执（2026-11-24）
+
+- **U1-01：** `pnpm dev:web` 通过回环 HTTP 桥接加载空工作区及关于页，未注入 Electron preload；HTTP、控制台和 CDP 的脚本错误均为 0。验证服务已停止，临时数据已清理。渲染层只新增 `@contracts` 别名，`check:boundaries` 通过。
+- **U1-02／03／05：** 按色值计算，主按钮白字的常态／悬停对比度为暗色 **5.17:1／6.70:1**、亮色 **5.65:1／7.38:1**；三级字在三个基底上的最低值为暗色 **5.27:1**、亮色 **4.82:1**；选中检材类型文字分别为 **5.34:1**、**5.16:1**。Impeccable 静态扫描 0 告警；WSLg 生产 Electron 45（1440×900）对空工作区、案件概览、原生检材分析（含文件右键菜单）、现场采集及关于页执行暗／亮两套扫描，12 个状态的 `low-contrast`、`skipped-heading`、`tiny-text`、`side-tab` 和 `pageErrors` 均为 0。
+- **U1-04／06：** 生产 Electron 验证原生模态焦点锁定、关闭后焦点归还、遮罩和 Escape 关闭、忙态阻止关闭，以及任务中心单独响应 Escape。原生搜索删除、恢复扫描删除、插件卸载与原生任务删除的取消路径均观察到 0 条对应写入 IPC，确认路径均完成。E4 在合成镜像上验证整盘多算法哈希的秒级计时、打开任务中心、无百分比进度条及最终哈希回执。基础桌面冒烟核对复制哈希和导出位置的传值与“已复制”反馈。
+- **构建与证据：** `pnpm check` 通过（378 项通过、4 项跳过）。`pnpm test:desktop`、案件改名、检材右键菜单、LC08／LC12、LC11／LC13／LC14、LC16／LC17 和 E4 桌面冒烟通过。静态／开发入口／构建及定向冒烟日志见 [.work/ui-u1/](../.work/ui-u1/)；[生产 CDP 汇总和截图](../.work/ui-u1-desktop-gHH7vk/)。用 `node --import tsx scripts/smoke-ui-u1.ts` 可在 WSLg、固定 LC CLI 和生产构建就绪后复跑 CDP 与原生模态验证。
+- **平台范围：** 仅使用隔离工作区和合成夹具；未运行宿主全盘扫描、Windows 现场采集或处置。`smoke-case-lifecycle.ts` 依赖 Windows 前置原生回执及 PowerShell 进程审计，WSLg 未执行其 Windows 流程；本轮用改名、关案、重开和重启的定向冒烟核验案件路径。Windows x64 与系统缩放仍待发布门禁复验。
 
 ---
 
@@ -77,7 +85,7 @@
 | 阶段 | 状态 | 完成日期 | 验证回执／备注 |
 | --- | --- | --- | --- |
 | 基线评审（`/impeccable critique`） | 已完成 | 2026-11-24 | `24 / 40`（`.impeccable/critique/2026-11-24T02-31-30Z__apps-desktop.md`） |
-| **阶段 U1**：无障碍对比度、组件规范与开发入口修复 | 待开始 | — | 建议首个执行阶段（零选择器破坏风险） |
+| **阶段 U1**：无障碍对比度、组件规范与开发入口修复 | 已完成 | 2026-11-24 | 构建、开发入口、WSLg 双主题与固定 CLI 定向冒烟通过；Windows x64 待发布复验 |
 | **阶段 U2**：双轨概念澄清、可读性补齐与能力矩阵校准 | 待开始 | — | 依赖 U1 基础弹窗与状态令牌 |
 | **阶段 U3**：垂直镀铬减负、视口空间释放与窄屏/键盘分栏 | 待开始 | — | 同步更新时区/顶栏相关冒烟脚本 |
 | **阶段 U4**：检视器与停靠栏架构提纯、键盘流及收官复评 | 待开始 | — | 同步更新停靠栏标签冒烟并复跑 `critique` |

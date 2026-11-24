@@ -188,7 +188,7 @@ onMounted(() => run('runtime'));
 .plugin-analysis {
   display: grid;
   gap: 10px;
-  padding: 8px 12px 14px;
+  padding: 0 12px 14px;
   min-width: 0;
 }
 .analysis-tabs {

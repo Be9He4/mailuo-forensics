@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Folder } from '@lucide/vue';
+import { Folder, HardDrive, Smartphone } from '@lucide/vue';
 import type { EvidenceRecord } from '../../../../../packages/contracts/src/index';
 import UiDisclosure from '../../ui/UiDisclosure.vue';
 import UiMenu from '../../ui/UiMenu.vue';
@@ -36,6 +36,16 @@ const emit = defineEmits<{
   confirmDetach: [];
   restoreEvidence: [entry: EvidenceRecord];
 }>();
+
+function evidenceIcon(item: EvidenceRecord) {
+  if (item.kind === 'directory') return Folder;
+  if (item.sourceFingerprint?.kind !== 'directory') return HardDrive;
+  const path = item.sourcePath.replaceAll('\\', '/').replace(/\/+$/, '');
+  return /(?:^|\/)MobileSync\/Backup(?:\/|$)/i.test(path) ||
+    /\/(?:[a-f\d]{40}|[a-f\d]{8}-[a-f\d]{16})$/i.test(path)
+    ? Smartphone
+    : Folder;
+}
 
 const menuRef = ref<InstanceType<typeof UiMenu> | null>(null);
 const menuTarget = ref<
@@ -158,7 +168,7 @@ function handleMenuAction(actionId: string) {
           @click="emit('select', item.id)"
           @keydown="onTreeKeydown($event, item)"
         >
-          <Folder :size="15" />
+          <component :is="evidenceIcon(item)" :size="15" aria-hidden="true" />
           <span class="tree-item-name">{{ item.name }}</span>
         </button>
         <span class="tree-item-kind">{{ item.kind === 'native' ? '原生' : '目录' }}</span>
@@ -180,8 +190,12 @@ function handleMenuAction(actionId: string) {
       </p>
       <div class="source-note-actions">
         <template v-if="source.kind === 'native'">
-          <button class="button small" :disabled="busy" @click="emit('closeNative')">释放会话</button>
-          <button class="button small" :disabled="busy" @click="emit('reopenNative')">重新打开</button>
+          <button class="button small" :disabled="busy" @click="emit('closeNative')">
+            释放会话
+          </button>
+          <button class="button small" :disabled="busy" @click="emit('reopenNative')">
+            重新打开
+          </button>
         </template>
         <template v-if="detachTarget === source.id">
           <span class="muted" style="width: 100%">
@@ -212,17 +226,15 @@ function handleMenuAction(actionId: string) {
           :key="entry.id"
           :class="[
             'detached-row',
-            { 'context-target': menuTarget?.kind === 'detached' && menuTarget.item.id === entry.id },
+            {
+              'context-target': menuTarget?.kind === 'detached' && menuTarget.item.id === entry.id,
+            },
           ]"
           @contextmenu.prevent="openDetachedMenu($event, entry)"
         >
           <strong>{{ entry.name }}</strong>
           <p class="mono muted">{{ entry.sourcePath }}</p>
-          <button
-            class="button small"
-            :disabled="loading"
-            @click="emit('restoreEvidence', entry)"
-          >
+          <button class="button small" :disabled="loading" @click="emit('restoreEvidence', entry)">
             恢复原登记
           </button>
         </div>

@@ -124,13 +124,17 @@ const {
         >
           {{ showRecovery ? '收起文件恢复' : '打开文件恢复' }}
         </button>
-        <button class="button small" :disabled="!store.activeCase" @click="addModal?.open(true)">
+        <button
+          class="button small"
+          :disabled="!store.activeCase"
+          @click="addModal?.open(true, $event)"
+        >
           打开原生检材
         </button>
         <button
           class="button small primary"
           :disabled="!store.activeCase"
-          @click="addModal?.open(false)"
+          @click="addModal?.open(false, $event)"
         >
           <Plus :size="14" />登记文件夹
         </button>

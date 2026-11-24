@@ -81,7 +81,7 @@ h2 {
 }
 
 h3 {
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   font-weight: 600;
   line-height: 1.4;
 }
@@ -383,6 +383,10 @@ details > summary:hover {
 
 .nav-item.active {
   background: var(--selected);
+  color: var(--text);
+}
+
+.nav-item.active > svg {
   color: var(--accent);
 }
 
@@ -398,8 +402,7 @@ details > summary:hover {
 }
 
 .nav-item-text {
-  font-size: 11px;
-  transform: scale(0.92);
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
@@ -490,15 +493,15 @@ main {
 }
 
 .button.primary {
-  background: var(--accent);
+  background: var(--accent-solid);
   color: var(--accent-on);
-  border-color: var(--accent);
+  border-color: var(--accent-solid);
   font-weight: 600;
 }
 
 .button.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: var(--accent-solid-hover);
+  border-color: var(--accent-solid-hover);
 }
 
 .button.primary:disabled {

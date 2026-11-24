@@ -101,10 +101,10 @@ onMounted(() => action(load));
 <template>
   <section class="panel case-bookmarks" aria-label="案件书签">
     <div class="section-heading">
-      <h3>
+      <h2>
         案件书签
         <span>{{ items?.length ?? 0 }}</span>
-      </h3>
+      </h2>
       <div v-if="items?.length && !readOnly" class="bookmark-actions">
         <span class="muted">已选 {{ selected.length }} 项</span>
         <button

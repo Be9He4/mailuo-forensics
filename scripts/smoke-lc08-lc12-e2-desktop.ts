@@ -93,11 +93,10 @@ try {
   await expect(flat.getByRole('alert')).toContainText('CASE_NOT_OPEN');
   await flat.getByRole('button', { name: '打开原生案件', exact: true }).click();
 
-  // Native case open invalidates the workspace generation, including previous node references.
-  await expect(tab('检材搜索')).toHaveAttribute('aria-selected', 'true');
+  // Opening the native case resets file navigation without replacing the dock tab.
+  await expect(tab('递归平铺')).toHaveAttribute('aria-selected', 'true');
   await cell(extVolume.name).click();
   await cell('sample').click();
-  await tab('递归平铺').click();
   await expect(flat.getByText(/第 1 页 · 4 条/)).toBeVisible();
   await button('目录子项与空目录').click();
   await expect(flat.locator('li').filter({ hasText: 'empty' })).toContainText('0 个子项');

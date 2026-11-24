@@ -9,6 +9,17 @@ export function formatDisplayTime(raw?: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+export function formatRecentTaskTime(raw: string, now = new Date()): string {
+  const timestamp = Date.parse(raw);
+  if (Number.isNaN(timestamp)) return formatDisplayTime(raw);
+  const date = new Date(timestamp);
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  return sameDay ? date.toLocaleTimeString('zh-CN', { hour12: false }) : formatDisplayTime(raw);
+}
+
 export function formatBytesDisplay(value?: string | number | null): string {
   if (value === undefined || value === null || value === '') return '—';
   const text = String(value).trim();

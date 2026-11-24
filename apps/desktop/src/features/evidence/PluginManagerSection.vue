@@ -12,6 +12,7 @@ import type {
 import { bridge, invoke } from '../../lib/bridge';
 import UiCallout from '../../ui/UiCallout.vue';
 import UiDataTable from '../../ui/UiDataTable.vue';
+import UiDialog from '../../ui/UiDialog.vue';
 import UiDisclosure from '../../ui/UiDisclosure.vue';
 import UiKeyValue from '../../ui/UiKeyValue.vue';
 import { forensicsView } from './forensics-view';
@@ -39,6 +40,19 @@ const systemId = ref('');
 const options = ref('');
 const postActions = ref('');
 const busy = ref(false);
+const destructive = ref<{ kind: 'uninstall' | 'remove'; id: string }>();
+watch(
+  () => [props.evidenceId, props.opened, props.locked],
+  () => (destructive.value = undefined),
+);
+
+async function confirmDestructive() {
+  const target = destructive.value;
+  if (!target || busy.value) return;
+  if (target.kind === 'uninstall') await packageAction('plugins.uninstall', target.id);
+  else if (props.opened && !props.locked) await control('remove', target.id);
+  if (destructive.value === target) destructive.value = undefined;
+}
 const error = ref('');
 const notice = ref('');
 const view = forensicsView();
@@ -185,11 +199,6 @@ function install() {
   });
 }
 function packageAction(operation: 'plugins.restart' | 'plugins.uninstall', pluginId: string) {
-  if (
-    operation === 'plugins.uninstall' &&
-    !window.confirm(`卸载 ${pluginId}？已发布的分析结果会保留。`)
-  )
-    return;
   return run(async (current) => {
     await call(
       operation === 'plugins.uninstall'
@@ -233,7 +242,6 @@ function createTask() {
   });
 }
 function control(action: Control, taskId: string) {
-  if (action === 'remove' && !window.confirm(`删除原生任务 #${taskId} 及其分析结果？`)) return;
   return run(async (current) => {
     if (action === 'remove')
       await call({ operation: 'plugins.taskDelete', confirmed: true, taskId });
@@ -280,11 +288,13 @@ onMounted(refresh);
     <UiCallout v-if="error" tone="error" role="alert">{{ error }}</UiCallout>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <div class="section-heading">
-      <h3>插件包</h3>
+      <h2>插件包</h2>
       <button class="button small" :disabled="busy" @click="refresh">刷新插件与任务</button>
     </div>
     <form class="plugin-form" @submit.prevent="install">
-      <label>插件包路径 <input v-model="archive" placeholder="/path/to/plugin.lcpkg" /></label>
+      <label
+        >插件包路径 <input class="input" v-model="archive" placeholder="/path/to/plugin.lcpkg"
+      /></label>
       <button class="button small" type="button" :disabled="busy" @click="chooseArchive">
         选择插件包
       </button>
@@ -320,7 +330,7 @@ onMounted(refresh);
             v-if="p.removable"
             class="button small danger"
             :disabled="busy"
-            @click="packageAction('plugins.uninstall', p.id)"
+            @click="destructive = { kind: 'uninstall', id: p.id }"
           >
             卸载插件
           </button>
@@ -332,11 +342,11 @@ onMounted(refresh);
     </UiDisclosure>
 
     <template v-if="opened">
-      <div class="section-heading"><h3>原生插件任务</h3></div>
+      <div class="section-heading"><h2>原生插件任务</h2></div>
       <form v-if="available.length" class="plugin-form" @submit.prevent="createTask">
         <label
           >分析器
-          <select v-model="analyzerId">
+          <select class="input" v-model="analyzerId">
             <option v-for="a in available" :key="a.function" :value="a.function">
               {{ a.displayName }}
             </option>
@@ -344,7 +354,7 @@ onMounted(refresh);
         >
         <label v-if="analyzer?.scope === 'system'"
           >目标系统
-          <select v-model="systemId">
+          <select class="input" v-model="systemId">
             <option v-if="!targets.length" value="">无适用系统</option>
             <option v-for="s in targets" :key="s.id" :value="s.id">{{ s.label }}</option>
           </select></label
@@ -360,7 +370,8 @@ onMounted(refresh);
             {{ o.label }}（{{ o.id }}）：{{ o.choices.map((c) => c.id).join('、') || o.kind }}
           </p>
           <label
-            >选项 JSON <textarea v-model="options" rows="2" placeholder="留空使用分析器默认值" />
+            >选项 JSON
+            <textarea class="input" v-model="options" rows="2" placeholder="留空使用分析器默认值" />
           </label>
         </UiDisclosure>
       </form>
@@ -394,7 +405,11 @@ onMounted(refresh);
                 :key="action"
                 class="button small"
                 :disabled="busy || locked"
-                @click="control(action, task.job.id)"
+                @click="
+                  action === 'remove'
+                    ? (destructive = { kind: 'remove', id: task.job.id })
+                    : control(action, task.job.id)
+                "
               >
                 {{ controls[action] }}
               </button>
@@ -415,12 +430,34 @@ onMounted(refresh);
         <form class="plugin-form" @submit.prevent="savePostActions">
           <label
             >后置动作 JSON
-            <textarea v-model="postActions" rows="2" placeholder="例如 []；留空清除当前配置" />
+            <textarea
+              class="input"
+              v-model="postActions"
+              rows="2"
+              placeholder="例如 []；留空清除当前配置"
+            />
           </label>
           <button class="button small" :disabled="busy || locked">保存后置动作</button>
         </form>
       </UiDisclosure>
     </template>
+    <UiDialog
+      v-if="destructive"
+      :title="destructive.kind === 'uninstall' ? '卸载插件' : '删除原生任务'"
+      :confirm-label="destructive.kind === 'uninstall' ? '确认卸载' : '确认删除'"
+      :busy="busy"
+      danger
+      @confirm="confirmDestructive"
+      @dismiss="destructive = undefined"
+    >
+      <template #description>
+        {{
+          destructive.kind === 'uninstall'
+            ? `卸载 ${destructive.id}？已发布的分析结果会保留。`
+            : `删除原生任务 #${destructive.id} 及其分析结果？`
+        }}
+      </template>
+    </UiDialog>
   </section>
 </template>
 
@@ -437,6 +474,7 @@ onMounted(refresh);
   gap: 8px;
   align-items: end;
 }
+.plugin-toolbar label,
 .plugin-form label {
   display: grid;
   gap: 4px;

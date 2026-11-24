@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { _electron as electron, expect } from 'playwright/test';
 import type { AppRequest, CaseRecord, EvidenceRecord } from '@contracts';
-import { hold, observeReportIpc, release, waitHeld } from '../tests/report-ipc-timing';
+import { hold, observeReportIpc, release, requests, waitHeld } from '../tests/report-ipc-timing';
 import { sha256 } from './lc08-lc12-fixtures';
 import { makeExportFixture, searchMarker } from './lc11-lc13-lc14-fixtures';
 
@@ -39,6 +39,7 @@ async function saveTo(path: string) {
 }
 
 try {
+  await observeReportIpc(app, ['searches.delete', 'recovery.delete']);
   const { id: caseId } = await call<CaseRecord>({ operation: 'cases.create', name: 'E1 desktop' });
   for (const path of [f.image, f.scanImage])
     await call<EvidenceRecord>({ operation: 'evidence.addNative', caseId, path });
@@ -62,11 +63,13 @@ try {
   await expect(search.getByText(`SHA-256 ${await sha256(csv)}`)).toBeVisible();
   assert.match(await readFile(csv, 'utf8'), /messages\.txt/);
   await page.screenshot({ path: join(f.root, '01-search-csv.png') });
-  page.once('dialog', (dialog) => dialog.dismiss());
+  const deleteSearch = page.getByRole('dialog', { name: '删除搜索' });
   await button('删除搜索').click();
-  await expect(button('删除搜索')).toBeVisible();
-  page.once('dialog', (dialog) => dialog.accept());
+  await deleteSearch.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(button('删除搜索')).toBeFocused();
+  assert.equal((await requests(app)).filter((r) => r.operation === 'searches.delete').length, 0);
   await button('删除搜索').click();
+  await deleteSearch.getByRole('button', { name: '确认删除', exact: true }).click();
   await expect(search.getByText('当前检材没有原生搜索记录。')).toBeVisible();
 
   await tab('坏区与镜像导出').click();
@@ -84,7 +87,6 @@ try {
   await expect(rawPanel.getByText(`SHA-256 ${imageHash}`)).toBeVisible();
   await page.screenshot({ path: join(f.root, '02-raw.png') });
 
-  await observeReportIpc(app);
   await hold(app, 'evidence.badRegions');
   await button('坏区清单').click();
   await waitHeld(app);
@@ -111,8 +113,14 @@ try {
   await recovery.getByRole('button', { name: '下一页', exact: true }).click();
   await expect(recovery.getByText(/第 2 页/)).toBeVisible();
   await expect(recovery.locator('tbody tr')).toHaveCount(1);
-  page.once('dialog', (dialog) => dialog.accept());
+  const deleteScan = page.getByRole('dialog', { name: '删除扫描' });
   await button('删除扫描').click();
+  await expect(deleteScan).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button('删除扫描')).toBeFocused();
+  assert.equal((await requests(app)).filter((r) => r.operation === 'recovery.delete').length, 0);
+  await button('删除扫描').click();
+  await deleteScan.getByRole('button', { name: '确认删除', exact: true }).click();
   await expect(recovery.getByText('当前会话没有扫描记录。')).toBeVisible();
   await page.screenshot({ path: join(f.root, '04-recovery-history.png') });
 

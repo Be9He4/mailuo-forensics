@@ -183,7 +183,7 @@ const warningsLabel = computed(() =>
 <template>
   <section class="panel bundle-browser" aria-label="附件包核验">
     <div class="section-heading">
-      <h3>附件包核验</h3>
+      <h2>附件包核验</h2>
       <button class="button small" @click="refresh">刷新附件包</button>
     </div>
     <p class="muted">清单核验与采集覆盖分别记录；附件和报告中的路径不会触发主机动作。</p>

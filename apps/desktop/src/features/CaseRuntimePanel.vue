@@ -79,7 +79,7 @@ onBeforeUnmount(() => {
     aria-label="案件运行态"
   >
     <div class="section-heading">
-      <h3>
+      <h2>
         案件会话
         <UiStatus
           v-if="runtime"
@@ -94,7 +94,7 @@ onBeforeUnmount(() => {
         >
           {{ labels[runtime.state] }}
         </UiStatus>
-      </h3>
+      </h2>
       <template v-if="runtime">
         <button
           v-if="runtime.state === 'closed'"
@@ -227,7 +227,7 @@ onBeforeUnmount(() => {
 }
 .native-case-dir {
   margin-top: 4px;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   color: var(--text-3);
   overflow-wrap: anywhere;
 }

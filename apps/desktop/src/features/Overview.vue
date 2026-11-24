@@ -1,13 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import {
-  Activity,
-  Database,
-  FileSearch,
-  Folder,
-  FolderPlus,
-  Plus,
-} from '@lucide/vue';
+import { Activity, Database, FileSearch, Folder, FolderPlus, Plus } from '@lucide/vue';
 import DeliveryPanel from './DeliveryPanel.vue';
 import BookmarkPanel from './BookmarkPanel.vue';
 import CaseRuntimePanel from './CaseRuntimePanel.vue';
@@ -15,10 +8,10 @@ import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import UiStatus from '../ui/UiStatus.vue';
 import { useWorkspace } from '../stores/workspace';
-import { formatDisplayTime } from '../lib/format';
+import { formatDisplayTime, formatRecentTaskTime } from '../lib/format';
 import { taskStateText } from '../lib/task-state';
 
-defineEmits<{ create: [] }>();
+defineEmits<{ create: [event: MouseEvent] }>();
 const store = useWorkspace();
 const archiveTarget = ref<string>();
 const confirmingArchive = computed(() => archiveTarget.value === store.activeCaseId);
@@ -52,14 +45,16 @@ async function archive() {
         <Database :size="28" :stroke-width="1.5" style="color: var(--accent)" />
         <h1>未打开案件</h1>
         <p>建立独立案件记录以登记只读检材、保留搜索与书签上下文。</p>
-        <button class="button primary" @click="$emit('create')">
+        <button class="button primary" @click="$emit('create', $event)">
           <FolderPlus :size="15" />创建案件
         </button>
       </section>
 
       <section v-if="store.workspace?.cases.length" class="panel overview-recent-cases">
         <div class="section-heading">
-          <h3>已有案件 <span>{{ store.workspace.cases.length }}</span></h3>
+          <h2>
+            已有案件 <span>{{ store.workspace.cases.length }}</span>
+          </h2>
         </div>
         <button
           v-for="item in store.workspace.cases.slice(0, 6)"
@@ -77,7 +72,9 @@ async function archive() {
           </span>
           <UiStatus v-if="item.archivedAt" tone="warn">已归档</UiStatus>
           <span v-else class="badge">
-            {{ store.workspace?.evidence.filter((e) => e.caseId === item.id && !e.detachedAt).length }}
+            {{
+              store.workspace?.evidence.filter((e) => e.caseId === item.id && !e.detachedAt).length
+            }}
             份检材
           </span>
         </button>
@@ -153,9 +150,9 @@ async function archive() {
         <div class="overview-col">
           <section class="panel">
             <div class="section-heading">
-              <h3>
+              <h2>
                 检材清单 <span>{{ store.evidence.length }}</span>
-              </h3>
+              </h2>
               <button
                 v-if="!store.activeCase.archivedAt"
                 class="button small"
@@ -202,9 +199,9 @@ async function archive() {
         <div class="overview-col">
           <section class="panel">
             <div class="section-heading">
-              <h3>
+              <h2>
                 最近任务 <span>{{ recentTasks.length }}</span>
-              </h3>
+              </h2>
             </div>
             <p v-if="!recentTasks.length" class="muted">当前案件暂无任务记录。</p>
             <div v-for="t in recentTasks" :key="t.id" class="overview-task-row">
@@ -224,7 +221,7 @@ async function archive() {
                 {{ taskStateText(t) }}
               </UiStatus>
               <span class="overview-task-meta" :title="t.startedAt">{{
-                formatDisplayTime(t.startedAt).slice(11)
+                formatRecentTaskTime(t.startedAt)
               }}</span>
             </div>
           </section>

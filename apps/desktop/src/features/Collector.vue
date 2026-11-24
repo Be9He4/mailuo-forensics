@@ -146,7 +146,7 @@ function turn(delta: number) {
 <template>
   <section class="panel collector-panel" aria-label="本机现场采集">
     <div class="section-heading">
-      <h3>本机现场采集</h3>
+      <h2>本机现场采集</h2>
       <button class="button small" @click="refresh">刷新采集历史</button>
     </div>
     <p class="muted">

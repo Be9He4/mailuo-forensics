@@ -76,7 +76,7 @@ function load() {
     <div class="structured-actions">
       <label>
         解析格式
-        <select v-model="format" aria-label="解析格式">
+        <select class="input" v-model="format" aria-label="解析格式">
           <option v-for="(label, operation) in formats" :key="operation" :value="operation">
             {{ label }}
           </option>

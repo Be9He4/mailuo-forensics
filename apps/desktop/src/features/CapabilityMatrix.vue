@@ -149,6 +149,9 @@ const domainCounts = computed(() => {
       </div>
       <p class="muted" style="margin-top: 8px">
         状态来自实际环境探测，未连接能力不会生成模拟结果。
+        <span v-if="store.workspace?.environment" class="mono">
+          {{ store.workspace.environment.platform }} / Node {{ store.workspace.environment.node }}
+        </span>
       </p>
     </section>
 

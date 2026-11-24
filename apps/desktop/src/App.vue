@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import {
   Activity,
   Boxes,
@@ -28,6 +28,7 @@ import Overview from './features/Overview.vue';
 import EvidenceBrowser from './features/EvidenceBrowser.vue';
 import CapabilityMatrix from './features/CapabilityMatrix.vue';
 import Acquisition from './features/Acquisition.vue';
+import UiDialog from './ui/UiDialog.vue';
 import { taskStateText } from './lib/task-state';
 import { formatBytesDisplay, formatExactBytes } from './lib/format';
 
@@ -42,7 +43,13 @@ const archivedCases = computed(
   () => store.workspace?.cases.filter((item) => item.archivedAt) ?? [],
 );
 const theme = ref('dark');
-const showTasks = ref(false);
+const dialogOpener = shallowRef<HTMLElement>();
+const taskToggle = ref<HTMLButtonElement>();
+
+function closeTasks() {
+  store.showTasks = false;
+  taskToggle.value?.focus();
+}
 const caseMenu = ref(false);
 const caseMenuWrap = ref<HTMLElement | null>(null);
 const quickQuery = ref('');
@@ -65,12 +72,14 @@ const duplicateCaseLabels = computed(() => {
 });
 
 function handleKey(event: KeyboardEvent) {
+  if (event.defaultPrevented || document.querySelector('dialog:modal')) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     quickSearchInput.value?.focus();
     quickSearchInput.value?.select();
   } else if (event.key === 'Escape') {
-    caseMenu.value = false;
+    if (caseMenu.value) caseMenu.value = false;
+    else if (store.showTasks) closeTasks();
   }
 }
 
@@ -103,6 +112,7 @@ const engineStats = computed(() => {
 });
 
 function taskPercent(task: TaskRecord): number | null {
+  if (task.journalKind === 'image-multi-hash') return null;
   if (task.batch && task.batch.total > 0)
     return Math.min(100, Math.round((task.batch.completed / task.batch.total) * 100));
   if (!task.total || task.total === '0') return null;
@@ -125,6 +135,7 @@ function taskSummaryText(task: TaskRecord): string {
     const total = task.total === '0' && task.state === 'running' ? '—' : (task.total ?? '—');
     return `${task.stage ?? '准备搜索'} · ${task.progress} / ${total} ${unit}`;
   }
+  if (task.journalKind === 'image-multi-hash') return task.stage ?? '正在计算整盘哈希';
   const stage = task.stage === 'verifying' ? '核对输出' : '读取／写入';
   return `${stage} · ${formatBytesDisplay(task.progress)} / ${formatBytesDisplay(task.total)} (${task.progress} / ${task.total ?? '—'} bytes)`;
 }
@@ -176,7 +187,10 @@ onUnmounted(() => {
   document.removeEventListener('click', handleDocumentClick);
 });
 
-function editCase(record?: CaseRecord) {
+function editCase(event: MouseEvent, record?: CaseRecord) {
+  dialogOpener.value = caseMenu.value
+    ? (caseMenuWrap.value?.querySelector<HTMLButtonElement>('.case-switch') ?? undefined)
+    : (event.currentTarget as HTMLElement);
   caseMenu.value = false;
   store.error = '';
   renameCaseId.value = record?.id ?? '';
@@ -189,6 +203,7 @@ function selectCase(id: string, archived = false) {
   if (archived) store.page = 'overview';
 }
 async function saveCase() {
+  if (store.loading) return;
   const renamed = renameCaseId.value;
   const result = renamed
     ? await store.run<CaseRecord>({
@@ -200,6 +215,8 @@ async function saveCase() {
   if (result) {
     caseName.value = '';
     showCreate.value = false;
+    await nextTick();
+    if (!dialogOpener.value?.isConnected) caseMenuWrap.value?.querySelector('button')?.focus();
   }
 }
 function toggleTheme() {
@@ -222,7 +239,7 @@ function toggleTheme() {
           :aria-expanded="caseMenu"
           :aria-controls="caseMenu ? 'case-picker' : undefined"
           :title="store.activeCase ? `案件：${store.activeCase.name}` : '创建或选择案件'"
-          @click="store.workspace?.cases.length ? (caseMenu = !caseMenu) : editCase()"
+          @click="store.workspace?.cases.length ? (caseMenu = !caseMenu) : editCase($event)"
         >
           <span class="case-symbol"><Folder :size="14" /></span>
           <span class="case-switch-name">{{ store.activeCase?.name ?? '尚未打开案件' }}</span>
@@ -255,11 +272,11 @@ function toggleTheme() {
               !store.activeCase.archivedAt &&
               (!caseRuntime || caseRuntime.state === 'open')
             "
-            @click="editCase(store.activeCase)"
+            @click="editCase($event, store.activeCase)"
           >
             <Pencil :size="13" />重命名当前案件
           </button>
-          <button @click="editCase()"><Plus :size="13" />创建案件</button>
+          <button @click="editCase($event)"><Plus :size="13" />创建案件</button>
           <template v-if="archivedCases.length">
             <div class="case-picker-divider"></div>
             <div class="case-picker-label">已归档</div>
@@ -271,7 +288,11 @@ function toggleTheme() {
               @click="selectCase(item.id, true)"
             >
               <span>{{ item.name }}</span>
-              <small v-if="duplicateCaseLabels.has(item.id)" class="case-option-id" :title="item.id">
+              <small
+                v-if="duplicateCaseLabels.has(item.id)"
+                class="case-option-id"
+                :title="item.id"
+              >
                 ID {{ duplicateCaseLabels.get(item.id) }}
               </small>
             </button>
@@ -295,7 +316,7 @@ function toggleTheme() {
         <button
           v-if="store.activeCase || store.page !== 'overview'"
           class="button small"
-          @click="editCase()"
+          @click="editCase($event)"
         >
           <FolderPlus :size="14" />创建案件
         </button>
@@ -350,7 +371,11 @@ function toggleTheme() {
           </button>
         </div>
         <main>
-          <Overview v-if="store.page === 'overview'" :key="caseViewKey" @create="editCase()" />
+          <Overview
+            v-if="store.page === 'overview'"
+            :key="caseViewKey"
+            @create="editCase($event)"
+          />
           <div
             class="page case-closed-notice"
             v-else-if="store.page === 'evidence' && caseRuntime && caseRuntime.state !== 'open'"
@@ -365,12 +390,12 @@ function toggleTheme() {
           <CapabilityMatrix v-else />
         </main>
 
-        <section v-if="showTasks" class="task-drawer" aria-label="任务中心">
+        <section v-if="store.showTasks" id="task-center" class="task-drawer" aria-label="任务中心">
           <div class="task-drawer-header">
-            <h3>
+            <h2>
               任务中心 <span>{{ store.workspace?.tasks.length ?? 0 }}</span>
-            </h3>
-            <button class="icon-button" @click="showTasks = false" aria-label="关闭任务中心">
+            </h2>
+            <button class="icon-button" @click="closeTasks" aria-label="关闭任务中心">
               <X :size="15" />
             </button>
           </div>
@@ -379,11 +404,7 @@ function toggleTheme() {
               当前没有任务。文件校验、搜索、导出和解锁会在这里显示真实进度与结果。
             </div>
             <div v-for="task in store.workspace?.tasks" :key="task.id" class="task-row">
-              <CheckCircle2
-                v-if="task.state === 'succeeded'"
-                :size="15"
-                style="color: var(--ok)"
-              />
+              <CheckCircle2 v-if="task.state === 'succeeded'" :size="15" style="color: var(--ok)" />
               <XCircle
                 v-else-if="task.state === 'failed' || task.state === 'interrupted'"
                 :size="15"
@@ -398,10 +419,7 @@ function toggleTheme() {
                   v-if="task.state === 'running' && taskPercent(task) !== null"
                   class="task-progress-bar"
                 >
-                  <div
-                    class="task-progress-fill"
-                    :style="{ width: `${taskPercent(task)}%` }"
-                  ></div>
+                  <div class="task-progress-fill" :style="{ width: `${taskPercent(task)}%` }"></div>
                 </div>
                 <small v-if="task.error" class="task-error">{{ task.error }}</small>
                 <small v-if="task.state === 'unknown' && task.sourceState"
@@ -471,49 +489,58 @@ function toggleTheme() {
         </span>
       </template>
       <div class="statusbar-right">
-        <button @click="showTasks = !showTasks">
+        <button
+          ref="taskToggle"
+          :aria-expanded="store.showTasks"
+          :aria-controls="store.showTasks ? 'task-center' : undefined"
+          @click="store.showTasks = !store.showTasks"
+        >
           <PanelBottom :size="13" />任务中心<span v-if="running" class="running-count">{{
             running
           }}</span>
         </button>
-        <span class="status-divider"></span>
-        <span>
-          {{ store.workspace?.environment.platform ?? '连接中' }} / Node
-          {{ store.workspace?.environment.node ?? '—' }}
-        </span>
         <span class="status-version">0.10.0</span>
       </div>
     </footer>
 
-    <div v-if="showCreate" class="modal-backdrop" @click.self="showCreate = false">
-      <form class="modal" @submit.prevent="saveCase">
-        <div class="modal-icon"><FolderPlus :size="22" /></div>
-        <h2>{{ renameCaseId ? '重命名案件' : '创建案件' }}</h2>
-        <p>
-          {{
-            renameCaseId
-              ? '只修改显示名称，检材和历史记录保持原样。'
-              : '建立独立案件记录，再登记只读检材。'
-          }}
-        </p>
-        <label for="case-name">案件名称</label>
-        <input
-          id="case-name"
-          v-model="caseName"
-          class="input"
-          required
-          maxlength="120"
-          placeholder="输入案件名称"
-          autofocus
-        />
-        <p v-if="store.error" class="inline-error" role="alert">{{ store.error }}</p>
-        <div class="modal-actions">
-          <button type="button" class="button" @click="showCreate = false">取消</button>
-          <button class="button primary" :disabled="store.loading || !caseName.trim()">
-            {{ renameCaseId ? '保存名称' : '创建案件' }}
-          </button>
-        </div>
-      </form>
-    </div>
+    <UiDialog
+      v-if="showCreate"
+      :title="renameCaseId ? '重命名案件' : '创建案件'"
+      :busy="store.loading"
+      :return-focus="dialogOpener"
+      @dismiss="showCreate = false"
+    >
+      <template #icon><FolderPlus :size="22" /></template>
+      <template #description>
+        {{
+          renameCaseId
+            ? '只修改显示名称，检材和历史记录保持原样。'
+            : '建立独立案件记录，再登记只读检材。'
+        }}
+      </template>
+      <template #default="{ dismiss }">
+        <form @submit.prevent="saveCase">
+          <label for="case-name">案件名称</label>
+          <input
+            id="case-name"
+            v-model="caseName"
+            class="input"
+            required
+            maxlength="120"
+            placeholder="输入案件名称"
+            autofocus
+          />
+          <p v-if="store.error" class="inline-error" role="alert">{{ store.error }}</p>
+          <div class="modal-actions">
+            <button type="button" class="button" @click="dismiss" :disabled="store.loading">
+              取消
+            </button>
+            <button class="button primary" :disabled="store.loading || !caseName.trim()">
+              {{ renameCaseId ? '保存名称' : '创建案件' }}
+            </button>
+          </div>
+        </form>
+      </template>
+    </UiDialog>
   </div>
 </template>

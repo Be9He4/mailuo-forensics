@@ -16,6 +16,7 @@ import { bridge, invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import SourceRefDetails from './SourceRefDetails.vue';
 import UiCallout from '../ui/UiCallout.vue';
+import UiDialog from '../ui/UiDialog.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import UiDisclosure from '../ui/UiDisclosure.vue';
 
@@ -58,6 +59,11 @@ const ready = computed(
     (mode.value === 'ntfs' ? partition.value !== '' : formats.value.length > 0),
 );
 
+const deleteTarget = ref<RecoveryHistoryRow>();
+watch(
+  () => props.evidenceId,
+  () => (deleteTarget.value = undefined),
+);
 const scanHistory = ref<RecoveryHistoryRow[]>();
 const control = ref(false);
 const recoveryStatus: Record<RecoveryHistoryRow['status'], string> = {
@@ -96,9 +102,10 @@ function viewScan(row: RecoveryHistoryRow) {
     await loadPage([undefined]);
   });
 }
-function deleteScan(row: RecoveryHistoryRow) {
-  if (!window.confirm('删除此扫描与内存中的候选结果？已导出的文件不会删除。')) return;
-  return act(async () => {
+async function deleteScan() {
+  const row = deleteTarget.value;
+  if (!row || busy.value) return;
+  await act(async () => {
     await invoke({
       operation: 'recovery.delete',
       evidenceId: props.evidenceId,
@@ -119,6 +126,7 @@ function deleteScan(row: RecoveryHistoryRow) {
         if (options.value.latest[key]?.scanId === row.scanId) delete options.value.latest[key];
     }
   });
+  if (deleteTarget.value === row) deleteTarget.value = undefined;
 }
 async function controlScan(action: 'pause' | 'resume') {
   const id = task.value?.recoveryProgress?.scanId;
@@ -403,7 +411,7 @@ const hexLines = computed(
           <button
             class="button small"
             :disabled="busy || ['queued', 'running', 'paused'].includes(row.status)"
-            @click="deleteScan(row)"
+            @click="deleteTarget = row"
           >
             删除扫描
           </button>
@@ -546,6 +554,17 @@ const hexLines = computed(
         <span class="mono">{{ exported.reportPath }}</span>
       </p>
     </div>
+    <UiDialog
+      v-if="deleteTarget"
+      title="删除扫描"
+      confirm-label="确认删除"
+      danger
+      :busy="pending"
+      @confirm="deleteScan"
+      @dismiss="deleteTarget = undefined"
+    >
+      <template #description>删除此扫描与内存中的候选结果？已导出的文件不会删除。</template>
+    </UiDialog>
   </section>
 </template>
 

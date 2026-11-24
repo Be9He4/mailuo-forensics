@@ -103,6 +103,31 @@ try {
     await page.getByText('文件操作记录（当前检材）', { exact: true }).click();
     await page.getByText('输出核对完成', { exact: false }).waitFor();
     assert.equal(await readFile(destination, 'utf8'), known);
+    // Observe the two UI writes without touching the host clipboard.
+    const clipboardWrites: string[] = [];
+    await page.exposeFunction('recordClipboardWrite', (value: string) => {
+      clipboardWrites.push(value);
+    });
+    await page.evaluate(() => {
+      const clipboard = window as unknown as Window & {
+        recordClipboardWrite(value: string): Promise<void>;
+      };
+      Object.defineProperty(navigator.clipboard, 'writeText', {
+        value: clipboard.recordClipboardWrite,
+      });
+    });
+    const exportRecord = page
+      .locator('.dock-history-strip .source-note')
+      .filter({ has: page.getByRole('button', { name: '复制位置', exact: true }) });
+    for (const name of ['复制哈希', '复制位置']) {
+      const copy = exportRecord.getByRole('button', { name, exact: true });
+      await copy.click();
+      await copy.filter({ hasText: '已复制' }).waitFor();
+    }
+    assert.deepEqual(clipboardWrites, [
+      createHash('sha256').update(known).digest('hex'),
+      destination,
+    ]);
     await page.screenshot({ path: 'artifacts/windows-file-operations.png' });
     await page
       .locator('.native-details')

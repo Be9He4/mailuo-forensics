@@ -17,17 +17,19 @@
   --line-soft: #2a2d33;
   --text: #e4e6ea;
   --text-2: #a8adb6;
-  --text-3: #7c828c;
+  --text-3: #949ba7;
   --accent: #4c8dff;
   --accent-hover: #6aa0ff;
   --accent-wash: rgba(76, 141, 255, 0.14);
+  --accent-solid: #2563eb;
+  --accent-solid-hover: #1d4ed8;
   --accent-on: #ffffff;
   --ok: #3fb27f;
   --ok-wash: rgba(63, 178, 127, 0.14);
   --warn: #d9a33a;
   --warn-wash: rgba(217, 163, 58, 0.14);
-  --error: #e5534b;
-  --error-wash: rgba(229, 83, 75, 0.14);
+  --error: #ff7770;
+  --error-wash: rgba(255, 119, 112, 0.14);
   --logo-accent: #2ea89a;
 
   /* Semantic aliases for existing feature stylesheets */
@@ -79,17 +81,18 @@
   --line-soft: #eceff3;
   --text: #1f2328;
   --text-2: #57606a;
-  --text-3: #6e7781;
+  --text-3: #626b76;
   --accent: #0b63d1;
   --accent-hover: #0952b0;
   --accent-wash: rgba(11, 99, 209, 0.1);
-  --accent-on: #ffffff;
+  --accent-solid: var(--accent);
+  --accent-solid-hover: var(--accent-hover);
   --ok: #1a7f4b;
   --ok-wash: rgba(26, 127, 75, 0.1);
   --warn: #9a6700;
   --warn-wash: rgba(154, 103, 0, 0.12);
-  --error: #c62828;
-  --error-wash: rgba(198, 40, 40, 0.1);
+  --error: #a61b1b;
+  --error-wash: rgba(166, 27, 27, 0.1);
   --logo-accent: #167b70;
   --shadow-popup: 0 8px 24px rgba(15, 23, 42, 0.12);
 }

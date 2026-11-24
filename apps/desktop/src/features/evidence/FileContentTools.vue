@@ -11,6 +11,7 @@ import {
   type StoredDigest,
 } from '@contracts';
 import { invoke } from '../../lib/bridge';
+import UiDataTable from '../../ui/UiDataTable.vue';
 import UiKeyValue from '../../ui/UiKeyValue.vue';
 import { useScopedAction } from './useScopedAction';
 
@@ -328,20 +329,19 @@ onMounted(() => {
         读取涉及 {{ results.readFaults.badRegions.length }} 处坏区，共
         {{ results.readFaults.syntheticBytes }} 字节补零。
       </p>
-      <table v-if="results.strings.length" class="strings-table">
-        <thead>
-          <tr>
-            <th>字节偏移</th>
-            <th>文本</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="hit in results.strings" :key="hit.offset">
-            <td class="mono">{{ hit.offset }}</td>
-            <td class="mono">{{ hit.text }}<small v-if="hit.truncated">（已截断）</small></td>
-          </tr>
-        </tbody>
-      </table>
+      <UiDataTable
+        v-if="results.strings.length"
+        :columns="[
+          { key: 'offset', label: '字节偏移', align: 'right', width: '112px' },
+          { key: 'text', label: '文本' },
+        ]"
+        table-class="strings-table"
+      >
+        <tr v-for="hit in results.strings" :key="hit.offset">
+          <td class="num">{{ hit.offset }}</td>
+          <td class="mono">{{ hit.text }}<small v-if="hit.truncated">（已截断）</small></td>
+        </tr>
+      </UiDataTable>
     </template>
   </section>
 </template>
@@ -386,17 +386,7 @@ onMounted(() => {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.strings-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-}
-.strings-table th,
-.strings-table td {
-  padding: 6px 10px;
-  vertical-align: top;
-}
-.strings-table td:last-child {
+:deep(.strings-table td:last-child) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

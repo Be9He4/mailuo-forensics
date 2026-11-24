@@ -16,7 +16,7 @@
   background: var(--pane-2);
 }
 
-.task-drawer-header h3 {
+.task-drawer-header h2 {
   font-size: var(--fs-sm);
   font-weight: 600;
   display: inline-flex;
@@ -24,7 +24,7 @@
   gap: 8px;
 }
 
-.task-drawer-header h3 span {
+.task-drawer-header h2 span {
   font: 400 var(--fs-xs) var(--mono);
   color: var(--text-3);
 }
