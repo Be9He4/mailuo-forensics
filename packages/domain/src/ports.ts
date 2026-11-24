@@ -223,6 +223,12 @@ export interface NativeEvidencePort
     signal?: AbortSignal,
     progress?: (done: string, total: string, scan?: import('@contracts').RecoveryProgress) => void,
   ): Promise<unknown>;
+  raidCrypto?(
+    evidence: EvidenceRecord,
+    request: import('@contracts').RaidCryptoRequest,
+    records: EvidenceRecord[],
+    signal?: AbortSignal,
+  ): Promise<unknown>;
   inspectTools?(
     evidence: EvidenceRecord,
     request: import('@contracts').EvidenceInspectRequest,

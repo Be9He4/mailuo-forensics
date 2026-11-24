@@ -135,6 +135,28 @@ try {
     assert.equal(receipt[algo], hash.digest('hex'));
 
   const volume = (await list(evidenceId)).items.find((n) => n.kind === 'directory')!.path;
+  const located = await call<{ frames: { id: string; label: string }[] }>({
+    operation: 'files.lookup',
+    evidenceId,
+    rootId: volume,
+    path: 'nested/deeper/marker.txt',
+  });
+  const derivedNested = located.frames.at(-2);
+  assert(derivedNested);
+  const locatedTree = evidenceTree.parse(
+    await call({
+      operation: 'files.tree',
+      evidenceId,
+      parentId: derivedNested.id,
+      path: 'deeper',
+      depth: 1,
+      limit: 1,
+    }),
+  );
+  assert.deepEqual(
+    locatedTree.items.map(({ node }) => node.name),
+    ['marker.txt'],
+  );
   const children = (await list(evidenceId, volume)).items;
   for (const [file, encoding] of [
     ['gbk.txt', 'GBK'],

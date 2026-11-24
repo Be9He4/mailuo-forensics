@@ -143,6 +143,28 @@ export class EvidenceService {
       throw new AppError('PLUGIN_UNSUPPORTED', '此原生适配器不支持插件分析');
     return this.native.pluginAnalysis(record, request);
   }
+  requireRaidCryptoSource(caseId: string, id: string) {
+    const record = this.require(id);
+    if (record.caseId !== caseId) throw new AppError('CASE_EVIDENCE', '来源检材不属于当前案件');
+    if (record.detachedAt) throw new AppError('EVIDENCE_DETACHED', '来源检材已移除登记');
+    if (record.kind !== 'native' || record.sourceFingerprint?.kind !== 'file')
+      throw new AppError('NATIVE_FILE_REQUIRED', '请选择指纹已登记的原生普通文件');
+    return record;
+  }
+  raidCrypto(
+    request: import('@contracts').RaidCryptoRequest,
+    sourceIds: string[] = [],
+    signal?: AbortSignal,
+  ) {
+    const owner = this.require(request.evidenceId);
+    const record = this.requireRaidCryptoSource(owner.caseId, owner.id);
+    const sources = [...new Set(sourceIds)].map((id) =>
+      this.requireRaidCryptoSource(owner.caseId, id),
+    );
+    if (!this.native.raidCrypto)
+      throw new AppError('RAID_CRYPTO_UNSUPPORTED', '原生 RAID 与加密卷接口不可用');
+    return this.native.raidCrypto(record, request, sources, signal);
+  }
   inspectTools(request: import('@contracts').EvidenceInspectRequest) {
     const record = this.require(request.evidenceId);
     if (record.kind !== 'native') throw new AppError('NOT_NATIVE', '检材检视需要原生检材');

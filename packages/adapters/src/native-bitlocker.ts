@@ -33,6 +33,7 @@ export type BitlockerSession = {
   rootImageId: string;
   opened: unknown;
   selectedVolume?: string;
+  derivedView?: SourceView;
   bde?: Map<number, { locked: boolean; metadata: unknown }>;
 };
 export function partitions(state: BitlockerSession) {
@@ -102,7 +103,7 @@ export async function bitlockerStatus(state: BitlockerSession): Promise<Bitlocke
       state.bde.set(p.id, { locked, metadata });
     }
     let indexState: 'pending' | 'ready' | 'failed' | undefined, indexError: string | undefined;
-    if (encrypted && !locked) {
+    if (encrypted && !locked && !state.derivedView) {
       const indexes = z
         .array(
           z
@@ -155,6 +156,7 @@ export async function bitlockerStatus(state: BitlockerSession): Promise<Bitlocke
   }
   return {
     isBitlocker,
+    ...(state.derivedView ? { sessionOnly: true } : {}),
     supported: ['raw', 'vhdx'].includes(
       image.parse(state.opened).sourceFormat?.toLowerCase() ?? '',
     ),

@@ -1,3 +1,5 @@
+import { raidCryptoRequests } from './raid-crypto';
+export * from './raid-crypto';
 import { z } from 'zod';
 import { sqliteKeySchema } from './sqlite-preview';
 import { csvDelimiterSchema } from './csv-preview';
@@ -106,6 +108,7 @@ export const requestSchema = z.discriminatedUnion('operation', [
   ...browseToolsRequests,
   ...caseFactsRequests,
   ...evidenceInspectRequests,
+  ...raidCryptoRequests,
   ...recoveryRequests,
   ...nativeExportRequests,
   ...structuredPreviewRequests,
@@ -459,7 +462,27 @@ export type FileRecord = {
   raw?: unknown;
 };
 export type SourceView = {
-  kind: 'original' | 'ios-unlocked' | 'bitlocker-unlocked';
+  kind:
+    | 'original'
+    | 'ios-unlocked'
+    | 'bitlocker-unlocked'
+    | 'encrypted-unlocked'
+    | 'shadow-copy'
+    | 'raid';
+  label?: string;
+  encrypted?: { scheme: string; sourceOffset: string; sourceLength: string; volumeKey?: string };
+  shadowCopy?: Omit<
+    import('zod').output<typeof import('./raid-crypto').shadowOrigin>,
+    'parentImageId'
+  >;
+  raid?: {
+    memberEvidenceIds: (string | null)[];
+    memberImageEvidenceIds: Record<string, string>;
+  } & (
+    | { basis: 'manual'; geometry: import('./raid-crypto').RaidGeometry }
+    | { basis: 'metadata' | 'heuristic'; geometry: import('./raid-crypto').RaidArray }
+    | { basis: 'lvm'; geometry: import('./raid-crypto').RaidLogicalVolume }
+  );
   partition?: {
     volumeKey: string;
     startLba: string;
@@ -474,6 +497,7 @@ export type SourceView = {
 export type BitlockerState = {
   isBitlocker: boolean;
   supported: boolean;
+  sessionOnly?: boolean;
   selectedVolume?: string;
   partitions: {
     id: number;
@@ -656,6 +680,7 @@ export type PersistedTaskKind =
   | 'image-export'
   | 'image-multi-hash'
   | 'mactime-export'
+  | 'bitlocker-export'
   | 'recovery-scan'
   | 'recovery-export'
   | 'delivery-export';

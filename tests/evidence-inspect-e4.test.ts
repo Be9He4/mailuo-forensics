@@ -141,6 +141,8 @@ it('guards absence, lock and node scope, and retains the session on native analy
   await mkdir(dataRoot);
   const close = vi.fn(async () => {});
   let dir = '';
+  let locked = true;
+  let snapshot: { id: string; status: string }[] = [];
   const fake = {
     close,
     request: vi.fn(async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -168,7 +170,11 @@ it('guards absence, lock and node scope, and retains the session on native analy
           dir = String(args.dir);
           return {};
         case 'cases get':
-          return { id: 'case', dir, locked: true, createdAt: '', updatedAt: '' };
+          return { id: 'case', dir, locked, createdAt: '', updatedAt: '' };
+        case 'tasks list':
+          return snapshot;
+        case 'images drive-letters list':
+          return { assignments: [], ambiguous: false };
         case 'files text get':
           return { text: 'abc', encoding: 'GBK', fromBom: false, hadErrors: false };
         case 'ios-backups audit':
@@ -207,8 +213,28 @@ it('guards absence, lock and node scope, and retains the session on native analy
     await expect(
       adapter.inspectTools(e, { operation: 'indexes.lookupMeta', ...scope, query: tuple }),
     ).rejects.toMatchObject({ code: 'CASE_NOT_OPEN' });
+    const driveLetters = { operation: 'evidence.driveLetters', ...scope } as const;
+    await expect(adapter.inspectTools(e, driveLetters)).resolves.toMatchObject({
+      ambiguous: false,
+    });
     await adapter.openCase(e);
     await expect(adapter.inspectTools(e, drop)).rejects.toMatchObject({ code: 'CASE_LOCKED' });
+    fake.request.mockClear();
+    await expect(adapter.inspectTools(e, driveLetters)).rejects.toMatchObject({
+      code: 'CASE_LOCKED',
+    });
+    expect(fake.request).not.toHaveBeenCalledWith(
+      'images drive-letters list',
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+    );
+    locked = false;
+    for (const status of ['queued', 'running', 'cancelling']) {
+      snapshot = [{ id: 'snapshot:img:part:0', status }];
+      await expect(adapter.inspectTools(e, drop)).rejects.toMatchObject({ code: 'CASE_BUSY' });
+    }
+    expect(fake.request.mock.calls.some(([cmd]) => cmd === 'indexes delete')).toBe(false);
     await expect(
       adapter.inspectTools(e, { operation: 'files.contentStat', ...scope, nodeId }),
     ).rejects.toMatchObject({ code: 'NODE_CONTEXT' });

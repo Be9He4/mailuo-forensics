@@ -9,6 +9,17 @@ import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import UiStatus from '../ui/UiStatus.vue';
 
+const derivedEntries = new Set([
+  'LC-009',
+  'LC-010',
+  'LC-101',
+  'LC-102',
+  'LC-105',
+  'LC-106',
+  'LC-107',
+  'LC-108',
+  'LC-109',
+]);
 const matrixColumns: DataTableColumn[] = [
   { key: 'id', label: '编号 / 模块', width: '132px' },
   { key: 'summary', label: '能力与后端入口' },
@@ -171,7 +182,7 @@ const domainCounts = computed(() => {
     </section>
 
     <UiCallout tone="info" style="margin-bottom: 16px">
-      下表来自固定源码的真实注册表，全部条目当前标注为“已盘点”；具体能力验证状态以验收记录为准。
+      下表来自固定源码注册表。派生镜像条目标明桌面入口；平台与样本覆盖详见验收记录。
       <template #actions>
         <span v-for="[name, count] in domainCounts.slice(0, 4)" :key="name" class="badge mono">
           {{ name }} {{ count }}
@@ -210,15 +221,20 @@ const domainCounts = computed(() => {
             <td>
               <code v-for="command in item.commands" :key="command">{{ command }}</code>
             </td>
-            <td><span class="badge unverified">已盘点</span></td>
+            <td>
+              <span
+                v-if="derivedEntries.has(item.id)"
+                class="badge"
+                title="检材分析 → 派生镜像；Windows x64 待复验"
+                >已接入</span
+              >
+              <span v-else class="badge unverified">已盘点</span>
+            </td>
           </tr>
         </template>
       </UiDataTable>
       <div class="table-footer">
-        <span
-          >第 {{ page + 1 }} / {{ Math.max(1, Math.ceil(filtered.length / 30)) }} 页 ·
-          验收尚未开始</span
-        >
+        <span>第 {{ page + 1 }} / {{ Math.max(1, Math.ceil(filtered.length / 30)) }} 页</span>
         <div class="table-footer-actions">
           <button class="button small" :disabled="!page" @click="page--">上一页</button>
           <button

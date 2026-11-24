@@ -135,8 +135,7 @@ try {
 
   await tab('卷索引').click();
   await panel.getByRole('button', { name: '打开原生案件', exact: true }).click();
-  await expect(tab('检材概览')).toHaveAttribute('aria-selected', 'true');
-  await tab('卷索引').click();
+  await expect(tab('卷索引')).toHaveAttribute('aria-selected', 'true');
   const readSnapshots = async () => {
     const runtime = await call<CaseRuntime>({ operation: 'cases.runtime', caseId });
     return (runtime.native.find((e) => e.evidenceId === evidenceId)?.record?.snapshots ?? []) as {

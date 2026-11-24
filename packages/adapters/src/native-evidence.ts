@@ -1,3 +1,17 @@
+import {
+  assertRaidCryptoFile,
+  cryptoTimeout,
+  raidCryptoSourceIds,
+  runRaidCrypto,
+  type DerivedKind,
+  type DerivedSession,
+} from './native-raid-crypto';
+import {
+  derivedImage,
+  type DerivedViewState,
+  type RaidCryptoRequest,
+  type SourceView,
+} from '@contracts';
 import { inspectCommands, runInspectTools, type InspectSend } from './native-inspect-tools';
 import { caseFactsCommands, runCaseFacts } from './native-case-facts';
 import { browseCommands, runBrowseTools } from './native-browse-tools';
@@ -150,6 +164,10 @@ type SessionState = {
   descriptor: unknown;
   opened: unknown;
   caseReady: boolean;
+  baseContext?: { session: LovelyCarveSession; caseReady: boolean; bde?: SessionState['bde'] };
+  activeDerived?: DerivedKind;
+  derivedView?: SourceView;
+  derived?: Map<DerivedKind, DerivedSession>;
   refreshing: boolean;
 };
 type OutputParent = { path: string; device: string; fileId: string };
@@ -207,7 +225,9 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         }
       }
       const state = await entry.ready;
-      if (!state.caseReady) return { ...base, state: 'not-created', generation: state.generation };
+      const primary = state.baseContext ?? state;
+      if (!primary.caseReady)
+        return { ...base, state: 'not-created', generation: state.generation };
       const record = z
         .object({
           id: z.string(),
@@ -217,7 +237,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
           updatedAt: z.string(),
         })
         .passthrough()
-        .parse(await state.session.request('cases get'));
+        .parse(await primary.session.request('cases get'));
       invariant(
         (await realpath(record.dir)).toLowerCase() === (await realpath(directory)).toLowerCase(),
         'CASE_IDENTITY',
@@ -253,6 +273,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   }
   async openCase(evidence: EvidenceRecord) {
     const state = await this.state(evidence);
+    invariant(!state.activeDerived, 'DERIVED_VIEW_READ_ONLY', '请切回原始检材后打开原生案件');
     if (!state.caseReady) {
       await this.searchAdapter.openCase(state.session, evidence);
       state.caseReady = true;
@@ -294,6 +315,16 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     return result;
   }
   async closeCase(evidence: EvidenceRecord) {
+    const dependents = [...this.sessions.entries()].filter(([id]) => id !== evidence.id);
+    for (const [id, candidate] of dependents) {
+      const state = await candidate.ready.catch(() => undefined);
+      if (
+        [...(state?.derived?.values() ?? [])].some((bundle) =>
+          bundle.sources.some((r) => r.id === evidence.id),
+        )
+      )
+        await this.releaseGeneration(id, candidate.generation);
+    }
     const entry = this.sessions.get(evidence.id);
     if (!entry) {
       await this.retiring.get(evidence.id);
@@ -302,9 +333,10 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     let error: unknown;
     try {
       const state = await entry.ready;
-      if (state.caseReady) {
-        await state.session.request('cases close');
-        state.caseReady = false;
+      const primary = state.baseContext ?? state;
+      if (primary.caseReady) {
+        await primary.session.request('cases close');
+        primary.caseReady = false;
       }
     } catch (e) {
       error = e;
@@ -324,19 +356,25 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     { generation: number; controller: AbortController; done: Promise<unknown> }
   >();
   private closed = false;
+  private readonly sessionFactory: (executable: string, cwd: string) => LovelyCarveSession;
   private readonly searchAdapter: NativeSearchAdapter;
   constructor(
     private readonly dataRoot: string,
     private readonly executable: string,
-    private readonly sessionFactory = (executable: string, cwd: string) =>
-      new LovelyCarveSession(executable, {
-        cwd,
-        timeoutMs: 60_000,
-        requireV3: true,
-        env: pluginSessionEnv(dataRoot),
-      }),
+    factory?: (executable: string, cwd: string) => LovelyCarveSession,
+    repoRoot?: string,
   ) {
-    this.searchAdapter = new NativeSearchAdapter(dataRoot, executable, sessionFactory);
+    this.sessionFactory =
+      factory ??
+      ((executable, cwd) =>
+        new LovelyCarveSession(executable, {
+          cwd,
+          timeoutMs: 60_000,
+          requireV3: true,
+          env: pluginSessionEnv(dataRoot),
+          repoRoot,
+        }));
+    this.searchAdapter = new NativeSearchAdapter(dataRoot, executable, this.sessionFactory);
   }
   async register(
     path: string,
@@ -506,6 +544,12 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     );
     this.readable(state);
     invariant(!this.jobs.has(evidence.id), 'FILE_TASK_BUSY', '此检材已有长任务');
+    invariant(
+      state.activeDerived !== 'bitlocker-unlocked' ||
+        state.selectedVolume === `part:${partitionId}`,
+      'BITLOCKER_VIEW_REQUIRED',
+      '请切回原始镜像后选择其他分区',
+    );
     state.selectedVolume = `part:${partitionId}`;
     state.viewEpoch = (state.viewEpoch ?? 0) + 1;
     state.nodes.clear();
@@ -534,6 +578,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       'PARTITION_REQUIRED',
       '请先选择要解锁的分区',
     );
+    invariant(!state.activeDerived, 'DERIVED_VIEW_READ_ONLY', '请切回原始检材后使用恢复密码');
     const p = partitions(state).find((p) => p.id === partitionId);
     invariant(p?.kind.toLowerCase() === 'bitlocker', 'PARTITION_REQUIRED', '此分区不是 BitLocker');
     const groups = recoveryPassword.split('-');
@@ -606,6 +651,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     }
   }
   private selectView(state: SessionState, view: 'original' | 'ios-unlocked') {
+    invariant(!state.activeDerived, 'DERIVED_VIEW_READ_ONLY', '请通过派生视图控制切回原始检材');
     invariant(view === 'original' || state.unlocked, 'IOS_VIEW_REQUIRED', '请先解锁 iOS 备份');
     state.viewEpoch = (state.viewEpoch ?? 0) + 1;
     state.imageId = view === 'original' ? state.rootImageId : state.unlocked!.id;
@@ -950,13 +996,220 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   private source(evidence: EvidenceRecord, state: SessionState, nodeId: string): NativeSource {
     return {
       engine: 'lovelycarve',
-      view: partitionView(state, evidence.id, nodeId) ?? sourceView(state),
+      view: state.derivedView ?? partitionView(state, evidence.id, nodeId) ?? sourceView(state),
       evidenceId: evidence.id,
       imageId: state.imageId,
       nodeId,
       sourcePath: evidence.sourcePath,
     };
   }
+  private async assertDerivedSources(state: SessionState) {
+    if (state.activeDerived) {
+      const bundle = state.derived?.get(state.activeDerived);
+      for (const record of bundle?.sources ?? []) await this.identity(record);
+    }
+  }
+  private chooseDerived(
+    state: SessionState,
+    kind?: DerivedKind,
+    selected?: DerivedSession['views'][number],
+  ) {
+    if (state.baseContext) {
+      const original = state.baseContext;
+      state.session = original.session;
+      state.caseReady = original.caseReady;
+      state.bde = original.bde;
+      state.baseContext = undefined;
+    }
+    state.activeDerived = kind;
+    state.derivedView = selected?.view;
+    state.imageId = selected?.opened.id ?? state.rootImageId;
+    state.opened = selected?.opened ?? state.rootOpened;
+    state.selectedVolume = selected?.selectedVolume;
+    if (kind && selected) {
+      state.baseContext = { session: state.session, caseReady: state.caseReady, bde: state.bde };
+      state.session = state.derived!.get(kind)!.session;
+      state.caseReady = false;
+      state.bde = selected.bde;
+    }
+    state.viewEpoch = (state.viewEpoch ?? 0) + 1;
+    state.nodes.clear();
+    state.locatedDirs.clear();
+    state.nodePaths.clear();
+    state.bcp = undefined;
+  }
+  private derivedViews(evidence: EvidenceRecord, state: SessionState): DerivedViewState {
+    const original: SourceView = {
+      kind: 'original',
+      id: 'original',
+      imageId: state.rootImageId,
+      parentImageId: state.rootImageId,
+    };
+    return {
+      current: state.derivedView ?? partitionView(state, evidence.id) ?? original,
+      views: [
+        original,
+        ...[...(state.derived?.values() ?? [])].flatMap((bundle) =>
+          bundle.views.map((entry) => entry.view),
+        ),
+      ],
+      selectedVolume: state.selectedVolume,
+    };
+  }
+  async raidCrypto(
+    evidence: EvidenceRecord,
+    request: RaidCryptoRequest,
+    records: EvidenceRecord[],
+    signal?: AbortSignal,
+  ) {
+    assertRaidCryptoFile(evidence, evidence.caseId);
+    const { state, assertCurrent } = await this.currentView(evidence);
+    invariant(!this.jobs.has(evidence.id), 'FILE_TASK_BUSY', '检材已有原生长任务');
+    const check = async (record: EvidenceRecord) => {
+      assertRaidCryptoFile(record, evidence.caseId);
+      await this.identity(record);
+    };
+    if (request.operation === 'evidence.derivedViews') return this.derivedViews(evidence, state);
+    if (request.operation === 'evidence.selectDerivedView') {
+      if (request.viewId === 'original') {
+        assertCurrent();
+        this.chooseDerived(state);
+      } else {
+        const found = [...(state.derived?.entries() ?? [])]
+          .flatMap(([kind, bundle]) => bundle.views.map((view) => ({ kind, bundle, view })))
+          .find(({ view }) => view.view.id === request.viewId);
+        invariant(found, 'NATIVE_VIEW_CHANGED', '派生视图已释放，请重新打开');
+        await Promise.all([evidence, ...found.bundle.sources].map(check));
+        assertCurrent();
+        this.chooseDerived(state, found.kind, found.view);
+      }
+      return this.derivedViews(evidence, state);
+    }
+    const requireBitlocker = (opened: unknown, partitionId: number) =>
+      invariant(
+        partitions({ ...state, opened }).some(
+          (p) => p.id === partitionId && p.kind.toLowerCase() === 'bitlocker',
+        ),
+        'PARTITION_REQUIRED',
+        '请选择 BitLocker 分区',
+      );
+    if (request.operation === 'bitlocker.exportDecrypted') {
+      requireBitlocker(state.opened, request.partitionId);
+      invariant(
+        !state.activeDerived || state.activeDerived === 'bitlocker-unlocked',
+        'BITLOCKER_VIEW_REQUIRED',
+        '请切换到已解锁的 BitLocker 视图',
+      );
+      invariant(
+        state.bde?.get(request.partitionId)?.locked === false,
+        'BITLOCKER_VIEW_REQUIRED',
+        '当前会话尚未解锁此 BitLocker 分区',
+      );
+      // This operation is also used to preflight before allocating a task.
+      if (!signal) return this.derivedViews(evidence, state);
+      signal.throwIfAborted();
+      const bytes = checked(
+        u64,
+        await this.request(
+          evidence,
+          state,
+          'bitlocker export',
+          {
+            partitionId: request.partitionId,
+            destination: request.destination,
+            taskId: randomUUID(),
+          },
+          cryptoTimeout,
+          true,
+          { assertCurrent },
+        ),
+      );
+      assertCurrent();
+      signal.throwIfAborted();
+      invariant(
+        bytes === checked(derivedImage, state.opened).sizeBytes,
+        'OUTPUT_VERIFICATION',
+        '明文镜像字节数不等于原镜像长度',
+      );
+      return bytes;
+    }
+    if (request.operation === 'bitlocker.scanVmks' || request.operation === 'bitlocker.unlockVmk')
+      requireBitlocker(state.rootOpened, request.partitionId);
+    const sources = new Map(records.map((record) => [record.id, record]));
+    invariant(
+      raidCryptoSourceIds(request).every((id) => sources.has(id)) &&
+        sources.size === new Set(raidCryptoSourceIds(request)).size,
+      'CASE_EVIDENCE',
+      '来源检材与本次请求不符',
+    );
+    const inputs = [evidence, ...records];
+    await Promise.all(inputs.map(check));
+    assertCurrent();
+
+    let created: DerivedSession | undefined;
+    let selection:
+      | { kind: DerivedKind; bundle: DerivedSession; view: DerivedSession['views'][number] }
+      | undefined;
+    try {
+      const reply = await runRaidCrypto(request, {
+        sources,
+        main: (state.baseContext ?? state).session,
+        rootId: state.rootImageId,
+        assertCurrent,
+        sessionFor: async (kind, reuse) => {
+          const existing = reuse && state.derived?.get(kind);
+          if (existing) return existing;
+          const session = this.sessionFactory(this.executable, this.dataRoot);
+          created = { session, sources: records, views: [] };
+          if (kind !== 'raid')
+            created.parent = checked(
+              derivedImage,
+              await session.request('images open', { path: evidence.sourcePath }, cryptoTimeout, {
+                assertCurrent,
+              }),
+            );
+          return created;
+        },
+        activate: (kind, bundle, view) => {
+          selection = { kind, bundle, view };
+        },
+      });
+      await Promise.all(inputs.map(check));
+      assertCurrent();
+      if (selection) {
+        const { kind, bundle, view } = selection;
+        state.derived ??= new Map();
+        const previous = state.derived.get(kind);
+        if (!bundle.views.includes(view)) bundle.views.push(view);
+        if (view.bde)
+          view.view = {
+            ...view.view,
+            partition: partitionView(
+              {
+                ...state,
+                imageId: view.opened.id,
+                opened: view.opened,
+                selectedVolume: view.selectedVolume,
+                bde: view.bde,
+              },
+              evidence.id,
+            )?.partition,
+          };
+        state.derived.set(kind, bundle);
+        this.chooseDerived(state, kind, view);
+        created = undefined;
+        if (previous && previous !== bundle) await previous.session.close();
+      } else if (request.operation === 'shadowCopies.list' && created) {
+        state.derived ??= new Map();
+        state.derived.set('shadow-copy', created);
+        created = undefined;
+      }
+      return reply;
+    } finally {
+      if (created) await created.session.close();
+    }
+  }
+
   private async request(
     evidence: EvidenceRecord,
     state: SessionState,
@@ -968,6 +1221,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   ): Promise<unknown> {
     const generation = state.generation;
     try {
+      await this.assertDerivedSources(state);
       invariant(
         (await this.identity(evidence)) === state.identity,
         'SOURCE_CHANGED',
@@ -987,6 +1241,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         'SOURCE_CHANGED',
         '读取期间检材文件发生变化',
       );
+      await this.assertDerivedSources(state);
       return raw;
     } catch (error) {
       if (
@@ -998,6 +1253,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         (Object.values(caseFactsCommands).some((entry) => entry === command) ||
           Object.values(inspectCommands).some((entry) => entry === command) ||
           command === 'indexes list' ||
+          command === 'bitlocker export' ||
           command === 'indexes volumes list' ||
           command.startsWith('timezones ') ||
           command.startsWith('files streams ') ||
@@ -1056,6 +1312,13 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     assertCurrent: () => void,
     write: boolean,
   ) {
+    const entry = this.sessions.get(evidence.id);
+    if (entry)
+      invariant(
+        !(await entry.ready).activeDerived,
+        'DERIVED_VIEW_READ_ONLY',
+        '请切回原始检材后使用案件台账',
+      );
     const runtime = await this.caseRuntime(evidence);
     assertCurrent();
     invariant(runtime.state !== 'error', 'CASE_IDENTITY', runtime.error ?? '无法核对原生案件');
@@ -1406,7 +1669,11 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     if (caseRequired && !this.sessions.has(evidence.id))
       await this.assertNativeCase(evidence, () => {}, operation === 'indexes.delete');
     const { state, assertCurrent } = await this.currentView(evidence);
-    if (caseRequired || (operation === 'evidence.dockerBuild' && state.caseReady))
+    if (
+      caseRequired ||
+      (state.caseReady &&
+        (operation === 'evidence.dockerBuild' || operation === 'evidence.driveLetters'))
+    )
       await this.assertNativeCase(evidence, assertCurrent, operation !== 'indexes.lookupMeta');
     const send: InspectSend = async (command, args = {}, opts) => {
       assertCurrent();
@@ -1452,10 +1719,51 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
               : { nodeId: base };
           break;
         }
+        invariant(
+          !/^(?:lvm:|host-docker:)/.test(base),
+          'NODE_CONTEXT',
+          '虚拟卷根不支持相对子路径，请直接选择目标目录',
+        );
         const names: string[] = [];
         let id = base;
         while (id !== 'root' && !partitions(state).some((p) => id === `part:${p.id}`)) {
           const node = state.nodes.get(id);
+          const knownPath = state.nodePaths.get(id);
+          if (knownPath !== undefined || state.locatedDirs.has(id)) {
+            const located =
+              knownPath === undefined
+                ? checked(
+                    z.object({ id: z.string(), kind: z.literal('dir'), path: z.string() }),
+                    await send('files get', { nodeId: id }),
+                  )
+                : { id, path: knownPath };
+            const relativePath = located.path.replace(/^\//, '');
+            invariant(
+              located.id === id &&
+                located.path.startsWith('/') &&
+                relativePath.length > 0 &&
+                imageRelativePath.safeParse(relativePath).success &&
+                !relativePath.split('/').some((segment) => !segment || segment === '.') &&
+                !/^(?:lvm:|host-docker:)/.test(relativePath),
+              'NODE_CONTEXT',
+              '原生目录没有可拼接的卷内路径，请直接选择目标目录',
+            );
+            const match = /(?:^|:)part:(\d+)(?::|$)/.exec(id);
+            const [head, ...tail] = relativePath.split('/');
+            if (match) {
+              const key = `part:${match[1]}`;
+              invariant(
+                head === key ||
+                  head === `分区${match[1]}` ||
+                  head === partitions(state).find((p) => `part:${p.id}` === key)?.label,
+                'NODE_CONTEXT',
+                '原生目录的路径根与当前卷不一致，请直接选择目标目录',
+              );
+              names.unshift([key, ...tail].join('/'));
+            } else names.unshift(relativePath);
+            id = 'root';
+            break;
+          }
           invariant(
             node?.kind === 'dir' &&
               !/[\/\\\0]/.test(node.name) &&
@@ -1490,6 +1798,19 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         break;
       case 'indexes.delete': {
         this.assertNodeInView(state, request.volumeKey);
+        const jobs = checked(
+          z.array(z.object({ id: z.string(), status: z.string() })),
+          await send('tasks list', {}, { includeImage: false }),
+        );
+        invariant(
+          !jobs.some(
+            (job) =>
+              job.id === `snapshot:${state.imageId}:${request.volumeKey}` &&
+              ['running', 'queued', 'cancelling'].includes(job.status),
+          ),
+          'CASE_BUSY',
+          '目标卷的原生索引正在构建，请等待任务结束后再删除',
+        );
         const rows = checked(
           nativeVolumeSnapshots,
           await send('indexes list', {}, { includeImage: false }),
@@ -1777,6 +2098,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   async timezonesSet(evidence: EvidenceRecord, zone: string, scope: TimezoneScope = 'session') {
     const { state, assertCurrent } = await this.currentView(evidence);
     if (scope !== 'session') {
+      invariant(!state.activeDerived, 'DERIVED_VIEW_READ_ONLY', '请切回原始检材后保存持久时区');
       const runtime = await this.caseRuntime(evidence);
       assertCurrent();
       invariant(runtime.state !== 'error', 'CASE_IDENTITY', runtime.error ?? '无法核对原生案件');
@@ -2218,6 +2540,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       'ENGINE_SESSION_CLOSED',
       '批次所属会话已替换',
     );
+    await this.assertDerivedSources(state);
     return JSON.stringify([
       entry.generation,
       state.imageId,
@@ -2263,6 +2586,11 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     publish: (run: SearchRun) => void = () => {},
   ): Promise<SearchRun> {
     const state = await this.state(evidence);
+    invariant(
+      !state.activeDerived,
+      'DERIVED_VIEW_READ_ONLY',
+      '派生视图支持直接浏览、读取及导出；索引搜索请切回原始检材',
+    );
     invariant(
       this.sessions.get(evidence.id)?.generation === state.generation,
       'ENGINE_SESSION_CLOSED',
@@ -2484,7 +2812,13 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     const job = {
       generation: state.generation,
       controller,
-      done: this.runLogicalHash(evidence, state, root.sizeBytes, controller.signal, progress),
+      done: this.runLogicalHash(
+        evidence,
+        state.baseContext ? { ...state, session: state.baseContext.session } : state,
+        root.sizeBytes,
+        controller.signal,
+        progress,
+      ),
     };
     this.jobs.set(evidence.id, job);
     let failed = false;
@@ -2631,6 +2965,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     expectedParent?: OutputParent,
   ): Promise<NativeFileResult> {
     const state = await this.state(evidence);
+    await this.assertDerivedSources(state);
     const node = await this.fileNode(evidence, state, nodeId);
     invariant(
       this.sessions.get(evidence.id)?.generation === state.generation,
@@ -2742,6 +3077,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
           '文件任务结果不完整',
         );
         try {
+          await this.assertDerivedSources(state);
           invariant(
             (await this.identity(evidence)) === state.identity,
             'SOURCE_CHANGED',
@@ -2796,7 +3132,14 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         await job.done.catch(() => undefined);
       }
       await entry.ready.then(
-        (state) => state.session.close(),
+        async (state) => {
+          const sessions = new Set([
+            state.session,
+            state.baseContext?.session,
+            ...[...(state.derived?.values() ?? [])].map((bundle) => bundle.session),
+          ]);
+          await Promise.all([...sessions].map((session) => session?.close()));
+        },
         () => undefined,
       );
     })();

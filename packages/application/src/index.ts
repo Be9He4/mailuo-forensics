@@ -1,3 +1,4 @@
+import { raidCryptoSourceIds } from '@adapters/native-raid-crypto';
 import { queryEngineModules } from '@adapters/native-inspect-tools';
 import { csvOutputCheck } from '@adapters/csv-output-check';
 import { checkedStreamTarget, verifiedStreamOutput } from '@adapters/stream-output';
@@ -103,6 +104,18 @@ const exclusiveCaseOperations = new Set([
   'files.mactimeExport',
   'evidence.multiHash',
   'indexes.delete',
+  'evidence.driveLetters',
+  'ios.audit',
+  'encryptedVolumes.unlock',
+  'filevault.inspect',
+  'shadowCopies.list',
+  'shadowCopies.open',
+  'bitlocker.scanVmks',
+  'bitlocker.unlockVmk',
+  'bitlocker.exportDecrypted',
+  'raid.detect',
+  'raid.assemble',
+  'evidence.selectDerivedView',
   'evidence.dockerBuild',
 ]);
 const batchBlockedOperations = new Set([
@@ -141,7 +154,8 @@ export async function createApplication(options: {
       'third-party/LovelyCarve/src-tauri/target/debug',
       process.platform === 'win32' ? 'lovelycarve-cli.exe' : 'lovelycarve-cli',
     );
-  const native = options.nativePort ?? new NativeEvidenceAdapter(dataRoot, cliPath);
+  const native =
+    options.nativePort ?? new NativeEvidenceAdapter(dataRoot, cliPath, undefined, options.repoRoot);
   const evidence = new EvidenceService(
     repository,
     new LocalDirectoryAdapter(dataRoot),
@@ -156,6 +170,7 @@ export async function createApplication(options: {
     recovered.set(run.id, {
       id: run.id,
       title: run.title,
+      journalKind: run.kind,
       state: 'interrupted',
       cancellable: false,
       caseId: run.caseId,
@@ -345,7 +360,11 @@ export async function createApplication(options: {
     engines[2] = await probeCollector(options.repoRoot);
     try {
       await access(cliPath, constants.X_OK);
-      const session = new LovelyCarveSession(cliPath, { timeoutMs: 15_000, requireV3: true });
+      const session = new LovelyCarveSession(cliPath, {
+        timeoutMs: 15_000,
+        requireV3: true,
+        repoRoot: options.repoRoot,
+      });
       try {
         const descriptor = await session.request('system get');
         engines[1] = {
@@ -907,7 +926,7 @@ export async function createApplication(options: {
           data = await evidence.browseTools(request);
           break;
         case 'engines.modules': {
-          const { descriptor, modules } = await queryEngineModules(cliPath);
+          const { descriptor, modules } = await queryEngineModules(cliPath, options.repoRoot);
           engines[1] = {
             id: 'lovelycarve',
             name: 'LovelyCarve CLI',
@@ -916,6 +935,117 @@ export async function createApplication(options: {
             descriptor,
           };
           data = modules;
+          break;
+        }
+        case 'evidence.derivedViews':
+          data = await evidence.raidCrypto(request);
+          break;
+        case 'evidence.selectDerivedView':
+          tasks.assertEvidenceIdle(request.evidenceId);
+          data = await evidence.raidCrypto(request);
+          break;
+        case 'filevault.inspect':
+        case 'encryptedVolumes.unlock':
+        case 'shadowCopies.list':
+        case 'shadowCopies.open':
+        case 'bitlocker.scanVmks':
+        case 'bitlocker.unlockVmk':
+        case 'raid.detect':
+        case 'raid.assemble': {
+          const primary = evidence.require(request.evidenceId);
+          const sourceIds = raidCryptoSourceIds(request);
+          const members = [...new Set(sourceIds)].map((id) =>
+            evidence.requireRaidCryptoSource(primary.caseId, id),
+          );
+          const locks: (() => void)[] = [];
+          try {
+            tasks.assertEvidenceIdle(primary.id);
+            for (const member of members) {
+              if (member.id !== primary.id)
+                locks.push(lifecycle.enter(primary.caseId, member.id, true));
+              tasks.assertEvidenceIdle(member.id);
+            }
+            const reader = await sequentialReads.acquireSources(
+              [primary, ...members].map((record) => record.sourcePath),
+            );
+            locks.push(reader);
+            if (closed) throw new AppError('WORKSPACE_CLOSED', '工作区已关闭');
+            data = await evidence.raidCrypto(request, sourceIds);
+          } finally {
+            locks.reverse().forEach((release) => release());
+          }
+          break;
+        }
+        case 'bitlocker.exportDecrypted': {
+          const record = evidence.require(request.evidenceId);
+          tasks.assertEvidenceIdle(record.id);
+          await evidence.raidCrypto(request);
+          const getView = () => native.sessionToken(record.id, { bindView: true });
+          const token = await getView();
+          const target = await checkedStreamTarget(
+            request.destination,
+            dataRoot,
+            repository.listEvidence(),
+          );
+          const task = await startSequentialRead(record.id, () => {
+            tasks.assertEvidenceIdle(record.id);
+            return tasks.start(
+              '导出 BitLocker 明文镜像',
+              async (signal, progress) => {
+                const receipt = await verifiedStreamOutput(
+                  target,
+                  async (destination) => {
+                    signal.throwIfAborted();
+                    let writing = true;
+                    const timer = setInterval(() => {
+                      void lstat(destination, { bigint: true }).then(
+                        (info) => {
+                          if (writing && info.isFile()) progress(info.size.toString(), '');
+                        },
+                        () => {},
+                      );
+                    }, 300);
+                    try {
+                      const bytes = await evidence.raidCrypto(
+                        { ...request, destination },
+                        [],
+                        signal,
+                      );
+                      if (typeof bytes !== 'string')
+                        throw new AppError('ENGINE_SCHEMA', '原生未返回导出字节数');
+                      progress(bytes, bytes);
+                      return bytes;
+                    } finally {
+                      writing = false;
+                      clearInterval(timer);
+                    }
+                  },
+                  async () => {
+                    if ((await getView()) !== token)
+                      throw new AppError('NATIVE_VIEW_CHANGED', '导出所属检材视图已切换');
+                    if (
+                      (await checkedStreamTarget(target, dataRoot, repository.listEvidence())) !==
+                      target
+                    )
+                      throw new AppError('UNSAFE_PATH', '导出目录已切换');
+                    signal.throwIfAborted();
+                  },
+                  now,
+                  undefined,
+                  signal,
+                );
+                return JSON.stringify({ ...receipt, partitionId: request.partitionId });
+              },
+              record.caseId,
+              true,
+              record.id,
+              { journalKind: 'bitlocker-export', cancellable: true },
+            );
+          });
+          const release = leave;
+          leave = undefined;
+          void tasks.completion(task.id).then(release, release);
+          data = task;
           break;
         }
         case 'evidence.multiHash': {
@@ -957,13 +1087,26 @@ export async function createApplication(options: {
           tasks.assertEvidenceIdle(request.evidenceId);
           data = await evidence.inspectTools(request);
           break;
-        case 'evidence.info':
+        case 'ios.audit': {
+          tasks.assertEvidenceIdle(request.evidenceId);
+          const unlock = await lockSource(request.evidenceId);
+          try {
+            tasks.assertEvidenceIdle(request.evidenceId);
+            data = await evidence.inspectTools(request);
+          } finally {
+            unlock();
+          }
+          break;
+        }
         case 'evidence.driveLetters':
+          tasks.assertEvidenceIdle(request.evidenceId);
+          data = await evidence.inspectTools(request);
+          break;
+        case 'evidence.info':
         case 'files.textPreview':
         case 'files.contentStat':
         case 'files.tree':
         case 'indexes.lookupMeta':
-        case 'ios.audit':
         case 'evidence.dockerStatus':
           data = await evidence.inspectTools(request);
           break;

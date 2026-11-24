@@ -1,5 +1,21 @@
 # 开发状态
 
+**2026-11-24 · 阶段 1.12（E5）：9 个派生镜像入口，E4 审查收口**
+
+E1–E4 检查点：`e190b7d`。在「检材分析 → 派生镜像」选择加密容器、NTFS 卷影副本、BitLocker 进阶或多盘 RAID；「活动只读视图」可回到原始镜像。原生派生会话随检材释放，保留主工作台最多四份同时打开的原生检材上限。
+
+| LC 编号 | 工作台入口与固定 CLI | Linux 合成差分 |
+| --- | --- | --- |
+| LC-101／102 | 加密容器：`encrypted-volumes unlock`、`filevault get` | LUKS1／2、VeraCrypt 标准／隐藏卷、CoreStorage FileVault；明文字节与独立夹具相同，错误口令与错误格式保留原会话；LUKS 同时验证隔离会话中的源分区接入。 |
+| LC-105／106 | NTFS 卷影副本：`shadow-copies list/open` | 相同 Store ID、原始 FILETIME 与快照字节；打开状态回读一致，文件预览、哈希、核验导出及回切通过。 |
+| LC-107／108／109 | BitLocker 进阶：`bitlocker vmks scan/vmks unlock/export` | 登记内存镜像在 1337 字节处返回预期 VMK 候选；解锁与固定 CLI 一致，导出整盘与直接 CLI 逐字节一致且 NTFS 前缀与独立明文相同。跨案内存源、未解锁导出、已有目标／工作区／登记源目标均拒绝；取消不发布、无暂存残留；`task_runs` 成功及取消终态，schema v10。 |
+| LC-009／010 | 多盘 RAID：`raid detect/assemble` | md 1.2 双成员 RAID1 自动识别、显式降级、手工几何与只读阵列回切；阵列字节与独立 NTFS 夹具相同。跨案成员拒绝，大于 JS 安全整数的事件计数无损。 |
+
+- **E4 收口。** 原生案件已加载且锁定时拒绝可能写入缓存的 Windows 盘符调用；活动快照任务阻止目标卷索引删除。开原生案件保留卷索引及案件事实子标签；长任务占用时关闭相应工具入口并延后自动读取。iOS 审计经顺序读门控；平铺定位的目录可读取相对子路径；重启恢复中断任务保留任务类别。
+- **验证。** Ubuntu x64／WSL2：`pnpm check`（375 项通过、4 项跳过）、`pnpm test:native`、`pnpm test:desktop`、E4 原生差分和生产桌面复验通过。E5 固定 CLI 9/9 对账通过；单独在未设置 `LD_LIBRARY_PATH` 时验证引擎探测、模块清单和原生检材打开。生产 Electron 核验回切、导出回执跨标签可见、切检材／释放会话后丢弃迟到回包，0 `pageErrors`。全部合成源的 SHA-256 前后不变。
+- **回执。** 阶段日志：`.work/stage-1.12-ve2LL3/`；[E5 原生结果](../.work/lc-raid-crypto-e5-native-hqpK8o/result.json)、[E5 桌面结果与 6 张截图](../.work/lc-raid-crypto-e5-desktop-QZFPNU/)；E4 复验：`.work/lc-inspect-e4-native-KdINgx/`、`.work/lc-inspect-e4-desktop-G9HiGK/`。复跑 E5 使用 `scripts/verify-lc-raid-crypto-e5.ts` 和 `scripts/smoke-lc-raid-crypto-e5-desktop.ts`；夹具 Python 需 `cryptography`、`pycryptodome`，用 `MAILUO_FIXTURE_PYTHON` 指定环境。
+- **待复验。** Windows x64 Release CLI、生产 Electron、路径／junction 与同卷硬链接发布；真实转储、实际 VSS 卷、大型多卷、不同 BitLocker 保护器与扇区几何、固件 RAID／复杂降级布局。此轮没有启动任何宿主物理磁盘或内存扫描，也未验收驱动挂载。
+
 **2026-11-24 · 阶段 1.11（E4）：11 个 LC 编号／12 条 CLI 命令，E3 审查收口**
 
 「检材分析 → 检材与索引」提供实时检材信息、Windows 盘符、整盘多算法哈希、有界目录树、卷索引反查及删除、iOS 审计和 Docker 容器视图。选中文件后从检视器进入「智能文本」或「内容探针」；「能力矩阵与引擎状态」显示固定 CLI 模块清单。

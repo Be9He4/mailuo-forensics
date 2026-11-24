@@ -9,6 +9,7 @@ defineProps<{
   directoryPath: string;
   directoryLabel: string;
   busy: boolean;
+  viewRevision: number;
   selectedVolume?: string;
 }>();
 const emit = defineEmits<{ caseOpened: [] }>();
@@ -34,7 +35,13 @@ function select(next: string) {
       @update:model-value="select"
     />
     <EvidenceInspectSection
-      :key="JSON.stringify([current, ['tree', 'views'].includes(current) ? directoryPath : ''])"
+      :key="
+        JSON.stringify([
+          current,
+          viewRevision,
+          ['tree', 'views'].includes(current) ? directoryPath : '',
+        ])
+      "
       :section="current"
       :source="source"
       :directory-path="directoryPath"

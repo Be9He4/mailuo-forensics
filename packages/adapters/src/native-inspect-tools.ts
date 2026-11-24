@@ -40,8 +40,8 @@ export type InspectSend = (
   },
 ) => Promise<unknown>;
 
-export async function queryEngineModules(cliPath: string) {
-  const session = new LovelyCarveSession(cliPath, { timeoutMs: 15_000, requireV3: true });
+export async function queryEngineModules(cliPath: string, repoRoot?: string) {
+  const session = new LovelyCarveSession(cliPath, { timeoutMs: 15_000, requireV3: true, repoRoot });
   try {
     const descriptor = await session.request('system get');
     const modules = checked(engineModules, await session.request('system modules list'));

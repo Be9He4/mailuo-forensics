@@ -220,6 +220,7 @@ function handleMenuAction(actionId: string) {
       <slot name="timezone" />
       <IosUnlockPanel :evidence-id="selectedEvidence" :busy="busy" @changed="emit('viewChanged')" />
       <BitlockerPanel
+        :key="JSON.stringify([selectedEvidence, viewRevision])"
         :evidence-id="selectedEvidence"
         :busy="busy"
         @index-ready="emit('indexReady', $event)"

@@ -10,6 +10,7 @@ defineProps<{
   factsRevision: number;
   selectedFile?: FileRecord | null;
   busy: boolean;
+  viewRevision: number;
 }>();
 const emit = defineEmits<{ caseOpened: []; tagsSaved: [] }>();
 const tabs = [
@@ -34,7 +35,7 @@ const select = (id: string) => {
       @update:model-value="select"
     />
     <CaseFactsSection
-      :key="JSON.stringify([section, factsRevision])"
+      :key="JSON.stringify([section, factsRevision, viewRevision])"
       :section="section"
       :evidence-id="evidenceId"
       :case-id="caseId"

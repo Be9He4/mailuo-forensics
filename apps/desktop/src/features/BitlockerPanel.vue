@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { LockKeyhole, Shield } from '@lucide/vue';
-import type { BitlockerState, TaskRecord } from '../../../../packages/contracts/src/index';
+import type { BitlockerState, TaskRecord } from '@contracts';
 import { invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import UiDisclosure from '../ui/UiDisclosure.vue';
@@ -167,7 +167,7 @@ onBeforeUnmount(() => {
             class="input"
             aria-label="当前分区"
             :value="selected?.id ?? ''"
-            :disabled="loading || running || busy"
+            :disabled="loading || running || busy || status?.sessionOnly"
             @change="select"
           >
             <option disabled value="">请选择分区</option>
@@ -177,24 +177,28 @@ onBeforeUnmount(() => {
             </option>
           </select>
         </label>
-        <span class="muted">
-          搜索范围：{{ status?.selectedVolume ?? '尚未选择分区' }}；释放、重新打开或重启后需重新解锁。
+        <span v-if="!status?.sessionOnly" class="muted">
+          搜索范围：{{
+            status?.selectedVolume ?? '尚未选择分区'
+          }}；释放、重新打开或重启后需重新解锁。
         </span>
         <span v-if="selected?.encrypted && !selected.locked" class="badge teal">
           已解锁 ·
           {{
-            selected.indexState === 'ready'
-              ? '索引就绪'
-              : selected.indexState === 'failed'
-                ? '索引失败'
-                : '正在建立索引'
+            status?.sessionOnly
+              ? '只读派生视图'
+              : selected.indexState === 'ready'
+                ? '索引就绪'
+                : selected.indexState === 'failed'
+                  ? '索引失败'
+                  : '正在建立索引'
           }}（哈希和导出对应解密后字节）
         </span>
       </div>
 
       <div class="unlock-strip-controls">
         <form
-          v-if="selected?.encrypted && selected.locked && status?.supported"
+          v-if="selected?.encrypted && selected.locked && status?.supported && !status.sessionOnly"
           class="unlock-inline-form"
           @submit.prevent="unlock"
         >
@@ -212,7 +216,10 @@ onBeforeUnmount(() => {
           </button>
         </form>
 
-        <div v-if="task && ['running', 'cancelling'].includes(task.state)" class="unlock-task-inline">
+        <div
+          v-if="task && ['running', 'cancelling'].includes(task.state)"
+          class="unlock-task-inline"
+        >
           <span class="muted">{{ task.stage }}</span>
           <button
             class="button small"
@@ -225,7 +232,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <p v-if="status && !status.supported" class="inline-error">
+    <p v-if="status && !status.supported && !status.sessionOnly" class="inline-error">
       此入口支持 RAW 和无父链的 VHDX 文件镜像。
     </p>
     <p v-if="selected?.indexError" class="inline-error" role="alert">{{ selected.indexError }}</p>

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '@domain/errors';
@@ -28,6 +29,7 @@ export class LovelyCarveSession {
       prefixArgs?: string[];
       timeoutMs?: number;
       cwd?: string;
+      repoRoot?: string;
       env?: NodeJS.ProcessEnv;
       requireV3?: boolean;
     } = {},
@@ -66,6 +68,13 @@ export class LovelyCarveSession {
   private start(): ChildProcessWithoutNullStreams {
     if (this.invalid) throw new AppError('ENGINE_SESSION_CLOSED', '引擎会话已失效，请重新建立会话');
     if (this.process) return this.process;
+    let env = this.options.env;
+    if (process.platform === 'linux') {
+      const base = env ?? process.env;
+      const runtime = join(this.options.repoRoot ?? process.cwd(), 'engines/runtime/linux-x64');
+      const paths = base.LD_LIBRARY_PATH?.split(':').filter(Boolean) ?? [];
+      env = { ...base, LD_LIBRARY_PATH: [...new Set([...paths, runtime])].join(':') };
+    }
     const child = spawn(
       this.executable,
       [...(this.options.prefixArgs ?? []), 'session', '--jobs', '1'],
@@ -73,7 +82,7 @@ export class LovelyCarveSession {
         shell: false,
         windowsHide: true,
         cwd: this.options.cwd,
-        env: this.options.env,
+        env,
         stdio: 'pipe',
       },
     );

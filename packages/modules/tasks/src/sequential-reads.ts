@@ -9,7 +9,25 @@ export class SequentialReads {
   ) {}
 
   async acquire(path: string): Promise<() => void> {
-    const disk = await this.identify(path);
+    return this.acquireDisk(await this.identify(path));
+  }
+
+  async acquireSources(paths: string[]): Promise<() => void> {
+    const disks = new Set(await Promise.all(paths.map(this.identify)));
+    // An unidentified device conflicts with all other work. Reserve one global
+    // slot for this operation rather than conflicting with its own members.
+    const releases: (() => void)[] = [];
+    try {
+      for (const disk of disks.has(undefined) ? [undefined] : disks)
+        releases.push(this.acquireDisk(disk));
+      return () => releases.forEach((release) => release());
+    } catch (error) {
+      releases.forEach((release) => release());
+      throw error;
+    }
+  }
+
+  private acquireDisk(disk: string | undefined): () => void {
     const count = this.active.get(disk) ?? 0;
     const competing =
       disk === undefined

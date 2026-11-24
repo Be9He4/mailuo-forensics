@@ -197,13 +197,14 @@ function runAudit() {
     if (isActive()) audit.value = data;
   });
 }
-watch(imageHashRunning, (running) => {
-  if (!running && props.section === 'overview' && !info.value) void readInfo();
-});
-onMounted(() => {
-  if (props.section === 'overview' && !imageHashRunning.value) void readInfo();
-  if (props.section === 'indexes') void act(readIndexes);
-});
+function initialRead() {
+  if (props.busy || imageHashRunning.value || pending.value) return;
+  if (props.section === 'overview' && !info.value) void readInfo();
+  if (props.section === 'indexes' && !snapshots.value && !indexCaseOpen.value)
+    void act(readIndexes);
+}
+watch([() => props.busy, imageHashRunning], initialRead);
+onMounted(initialRead);
 </script>
 
 <template>

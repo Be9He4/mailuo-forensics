@@ -76,6 +76,16 @@ LC10 的五个结构化预览请求经 EvidenceService 路由到 NativeEvidenceP
 - **iOS 与 Docker。** iOS 审计仅读取登记的备份，显示原生发现、严重度、证据和来源；加密备份使用已有解锁视图。Docker 命令针对宿主磁盘检材里的容器根；固定 JSONL 隐藏 `caseDir`，已打开派生案件时无法提供上游校验所需上下文，命令会明确拒绝。未开原生案件时支持会话级查询和构建，不持久化该状态。
 - **会话与界面。** E4 的单检材调用绑定代次、imageId、选卷与 viewEpoch；切换工具作用域后不显示旧回包。引擎模块页使用独立固定 CLI 会话，不需登记检材。E3 的标签表用独立刷新信号同步检视器，切文件保留当前事实页草稿；按节点读取与删除只核验选卷，不再要求节点仍能实时枚举。
 
+### E5：LC05 RAID 与 LC07 加密、卷影副本
+
+「检材分析 → 派生镜像」提供加密容器、NTFS 卷影副本、BitLocker 进阶和多盘 RAID。九个操作从 bridge 经 application、EvidenceService 和 NativeEvidencePort 路由到固定 JSONL。原始检材保留原生进程及原生案件；派生视图用独立、无案件的原生会话承载。原位分区解锁在隔离会话里修改原生分区的逻辑读取方式，不改变原始会话或源文件。切换时同步 imageId、选卷和 viewEpoch，清除节点缓存；源盘核验仍读取原始镜像。派生视图可直接浏览、读取、哈希和核验导出；案件索引、案件事实和持久时区须回到原始镜像。
+
+- **LC-101／102：** `encryptedVolumes.unlock → encrypted-volumes unlock`、`filevault.inspect → filevault get`。LUKS、VeraCrypt 与 CoreStorage FileVault 使用固定引擎的凭据和源范围。FileVault 清单保留卷、源偏移、元数据偏移和审计观察；外部加密上下文只能选同案登记的普通原生文件。失败时释放候选进程，现有可读视图保留。
+- **LC-105／106：** `shadowCopies.list/open → shadow-copies list/open`。按源分区与序号打开；SourceView 绑定父镜像、分区、Store ID 和源创建时间。保留原始 FILETIME 与 Unix 毫秒，不用操作时间填补。引擎区分已打开、无快照和元数据不可读。
+- **LC-107／108／109：** `bitlocker.scanVmks/unlockVmk/exportDecrypted → bitlocker vmks scan/vmks unlock/export`。扫描仅从同案、未移除、指纹一致的登记普通文件读取；Linux 用只读句柄给固定 CLI 提供该文件，拒绝设备、系统虚拟路径及任意前端路径。VMK、恢复密钥和口令仅经当前请求／回包，不写工作区台账。明文导出要求当前会话已解锁目标分区，输出范围与上游一致：整份逻辑镜像内仅替换所选分区的解锁区间。任务使用检材独占许可和顺序读槽；暂存观察字节数，核对镜像总长、流式独立 SHA-256、目标父目录与当前视图，再硬链接独占发布。取消等待 JSONL 阻塞写入退出再清理，不发布文件。`task_runs` 以 `bitlocker-export` 保存终态，schema v10 不变。
+- **LC-009／010：** `raid.detect/assemble → raid detect/assemble`。固定引擎自动识别整个进程的已加载镜像，因此每次 RAID 运算用单独进程只加载本次列出的成员；同案身份、登记状态和指纹逐一核验，相同底层磁盘只占一个顺序读槽。手工组装按列序保留缺盘和布局，自动组装保留元数据／启发式来源及降级同意；同样可显示上游产生的 LVM 视图。SourceView 记录登记成员和原生 imageId 的对应表与几何来源。已移除的引用不再可用。64 位字节数、LBA、偏移和计数用十进制字符串传输。
+- **E4 收口：** Windows 盘符调用与原生开案、锁定及长任务互斥：固定引擎有可能在缓存未命中时回写，案件已加载且锁定便返回 `CASE_LOCKED`。删除卷索引先检查目标卷的原生 `snapshot:` 任务，活动时返回 `CASE_BUSY`。iOS 审计占顺序读槽；卷索引读取等检材空闲再开始。开原生案件仅重挂工具内容，不重置子标签；定位目录的相对子路径从 `files get` 卷内路径核对。重启恢复中断任务保留 journalKind。Linux 原生子进程默认追加仓库内锁定运行库目录，不修改父进程环境。
+
 ### LC16／LC17：插件、原生调度与分析结果
 
 「检材分析 → 分析与插件」通过 bridge、application、EvidenceService 和 NativeEvidencePort 访问固定 CLI。识别报告、分析器和插件状态取自原生会话；当前检材的任务通过原生 `tasks list/get` 查询，和主应用 TaskService 分开。新任务由原生调度器自动派发；「启动」用于已暂停或离线的任务，原生控制动作按台账状态显示。单实例命中时沿用已有任务 ID，并保留 `created: false`。

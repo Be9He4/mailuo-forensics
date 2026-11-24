@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RaidCryptoPanel from './RaidCryptoPanel.vue';
 import EvidenceInspectPanel from './EvidenceInspectPanel.vue';
 import CaseFactsPanel from './CaseFactsPanel.vue';
 import FlatFilesPanel from './FlatFilesPanel.vue';
@@ -33,7 +34,8 @@ export type DockTab =
   | 'file-history'
   | 'image-export'
   | 'case-facts'
-  | 'inspect';
+  | 'inspect'
+  | 'derived';
 
 const props = defineProps<{
   dockTab: DockTab;
@@ -47,6 +49,7 @@ const props = defineProps<{
   selectedVolume?: string;
   released: boolean;
   busy: boolean;
+  nativeFileBusy: boolean;
   selectedFile?: FileRecord | null;
   selectedNodeIds: ReadonlySet<string>;
   selectionEpoch: number;
@@ -62,6 +65,7 @@ const emit = defineEmits<{
   located: [value: SearchLocation];
   prepared: [];
   nativeCaseOpened: [];
+  viewChanged: [volume?: string];
   tagsSaved: [];
   addToBatch: [value: SearchLocation, epoch: number];
   flatSelect: [file: FileRecord];
@@ -85,7 +89,10 @@ const tabs = computed<UiTabItem[]>(() => {
       { id: 'ext4-journal', label: 'ext4 日志' },
     );
   if (!props.released && props.source.sourceFingerprint?.kind !== 'directory')
-    list.push({ id: 'image-export', label: '坏区与镜像导出' });
+    list.push(
+      { id: 'derived', label: '派生镜像' },
+      { id: 'image-export', label: '坏区与镜像导出' },
+    );
   if (props.showTimeline) list.push({ id: 'timeline', label: 'NTFS 时间线' });
   if (
     props.recoveryOpened &&
@@ -170,19 +177,30 @@ function selectTab(tab: string) {
         @native-case-opened="emit('nativeCaseOpened')"
       />
 
+      <RaidCryptoPanel
+        v-if="dockTab === 'derived' && !released && source.sourceFingerprint?.kind === 'file'"
+        :key="selectedEvidence"
+        :source="source"
+        :busy="busy || nativeFileBusy"
+        :view-revision="viewRevision"
+        :selected-node="selectedFile?.path"
+        @changed="emit('viewChanged', $event)"
+      />
       <EvidenceInspectPanel
         v-if="dockTab === 'inspect' && !released"
-        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision])"
+        :key="JSON.stringify([selectedEvidence, selectedVolume])"
+        :view-revision="viewRevision"
         :source="source"
         :directory-path="directoryPath"
         :directory-label="directoryLabel"
         :selected-volume="selectedVolume"
-        :busy="busy"
+        :busy="busy || nativeFileBusy"
         @case-opened="emit('nativeCaseOpened')"
       />
       <CaseFactsPanel
         v-if="dockTab === 'case-facts' && !released"
-        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision])"
+        :key="JSON.stringify([selectedEvidence, selectedVolume])"
+        :view-revision="viewRevision"
         :evidence-id="selectedEvidence"
         :case-id="source.caseId"
         :facts-revision="caseFactsRevision"

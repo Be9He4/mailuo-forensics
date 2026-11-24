@@ -359,7 +359,8 @@ function toggleTheme() {
               案件当前为 {{ caseRuntime.state }}。请到案件概览完成资源释放并打开案件。
             </div>
           </div>
-          <EvidenceBrowser v-else-if="store.page === 'evidence'" :key="caseViewKey" />
+          <!-- Native case opening refreshes the active tools without replacing the browser. -->
+          <EvidenceBrowser v-else-if="store.page === 'evidence'" :key="store.activeCaseId" />
           <Acquisition v-else-if="store.page === 'acquisition'" :key="caseViewKey" />
           <CapabilityMatrix v-else />
         </main>
