@@ -62,7 +62,7 @@ async function audit(view: string, theme: string) {
   const name = `${view}-${theme}`;
   await page.screenshot({ path: join(output, name + '.png'), animations: 'disabled' });
   const { stdout } = await promisify(execFile)(
-    resolve('.github/skills/impeccable/scripts/impeccable'),
+    resolve(process.env.MAILUO_UI_DETECTOR ?? '.github/skills/impeccable/scripts/impeccable'),
     ['detect', '--cdp', '9222', '--json'],
   ).catch((error) => {
     // The detector exits 2 when it finds warnings; retain all evidence for the matrix.

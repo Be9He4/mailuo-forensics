@@ -101,7 +101,7 @@ async function screenshot(name: string) {
 async function audit(name: string) {
   await screenshot(name);
   const { stdout } = await promisify(execFile)(
-    resolve('.github/skills/impeccable/scripts/impeccable'),
+    resolve(process.env.MAILUO_UI_DETECTOR ?? '.github/skills/impeccable/scripts/impeccable'),
     ['detect', '--cdp', '9222', '--json'],
   ).catch((error) => {
     if (error.code !== 2 || !error.stdout) throw error;
@@ -200,9 +200,8 @@ try {
   await dock.getByLabel('搜索关键词', { exact: true }).fill('entry-');
   await dock.getByRole('button', { name: '搜索', exact: true }).click();
   await expect(dock.locator('.search-table-wrap tbody tr').first()).toBeVisible();
-  // Search prepares a new native view and returns the file browser to the evidence root.
-  await cell('分区0').click();
-  await cell('entry-00.txt').waitFor();
+  // Search results must not replace the open partition with the evidence root.
+  await expect(cell('entry-00.txt')).toBeVisible();
   const dockHeightAtCap = (await dock.boundingBox())?.height;
   assert.equal(dockHeightAtCap, 344);
   const fileRowsAtCap = await fullyVisibleRows(table, '.browser-shell');

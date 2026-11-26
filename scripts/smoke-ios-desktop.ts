@@ -74,8 +74,8 @@ async function unlock() {
 async function historyLocate() {
   const panel = page.getByRole('region', { name: '原生检材搜索' });
   await panel.getByText('搜索历史', { exact: true }).click();
+  await panel.getByRole('button', { name: '查看命中列表', exact: true }).first().click();
   await panel.getByRole('button', { name: '查看命中', exact: true }).first().click();
-  await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
 }
 try {
   app = await electron.launch({ args: [resolve('.')], env });
@@ -97,7 +97,7 @@ try {
   let panel = page.getByRole('region', { name: '原生检材搜索' });
   await panel.getByLabel('搜索关键词').fill('exact.bin');
   await panel.getByRole('button', { name: '搜索', exact: true }).click();
-  await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
+  await panel.getByRole('button', { name: '查看命中', exact: true }).first().click();
   await openPreviewProvenance(page);
   await page.locator('.preview-source').filter({ hasText: 'iOS 解锁逻辑文件' }).waitFor();
   const bytes = Buffer.alloc(32, 66),
@@ -125,7 +125,7 @@ try {
   await panel.getByLabel('搜索类型').selectOption('content');
   await panel.getByLabel('搜索关键词').fill('BBBB');
   await panel.getByRole('button', { name: '搜索', exact: true }).click();
-  await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
+  await panel.getByRole('button', { name: '查看命中', exact: true }).first().click();
   await openInspectorTab(page, '文本');
   assert.equal(await page.getByLabel('命中文本窗口').locator('mark').textContent(), 'BBBB');
   await page.screenshot({ path: 'artifacts/ios-0.4.0-desktop.png', fullPage: true });

@@ -16,6 +16,7 @@ const hit = z
   .object({
     hitSeq: integer,
     nodeId: z.string(),
+    volumeKey: z.string().optional(),
     fileName: z.string(),
     filePath: z.string(),
     fileSize: integer,
@@ -334,6 +335,7 @@ export class NativeSearchAdapter {
         const items = page.items.map((x) => ({
           id: x.hitSeq,
           nodeId: x.nodeId,
+          volumeKey: x.volumeKey,
           name: x.fileName,
           path: x.filePath,
           size: x.fileSize,
@@ -399,6 +401,7 @@ export class NativeSearchAdapter {
         items.push({
           id: JSON.stringify(position),
           nodeId: x.nid,
+          volumeKey: keys[position.v],
           name: x.name,
           path: x.fullPath,
           size: x.size,

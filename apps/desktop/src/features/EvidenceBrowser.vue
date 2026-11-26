@@ -13,7 +13,7 @@ import UiSplitPane from '../ui/UiSplitPane.vue';
 import { narrowPaneQuery } from '../lib/split-pane';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { isWorkbenchTextInput } from './evidence/file-table-keyboard';
-import type { FileRecord } from '@contracts';
+import type { FileRecord, SearchLocation } from '@contracts';
 
 const narrow = useMediaQuery(narrowPaneQuery);
 const drawer = ref<'sidebar' | 'inspector'>();
@@ -59,6 +59,7 @@ const {
   released,
   viewRevision,
   selectedVolume,
+  browsedVolume,
   timezone,
   timezoneError,
   timezoneReading,
@@ -70,9 +71,9 @@ const {
   listing,
   opened,
   selected,
-  preview,
-  match,
-  searchEncoding,
+  inspected,
+  inspectedPreview,
+  searchHit,
   filter,
   mode,
   selectMode,
@@ -106,10 +107,10 @@ const {
   restoreEvidence,
   viewChanged,
   indexReady,
-  located,
+  viewSearchHit,
+  locateSearchHit,
   timelineLocated,
   flatLocated,
-  searchPrepared,
   hashEvidence,
   exportDirectory,
   hashFile,
@@ -139,9 +140,9 @@ async function openDockFromSidebar(openTool: (id: string) => Promise<void>, id: 
 }
 
 watch(
-  () => store.quickSearch?.nonce,
-  () => {
-    if (store.quickSearch?.query && drawerActive.value) void closePane();
+  () => store.quickSearch,
+  (request) => {
+    if (request?.evidenceId === selectedEvidence.value && drawerActive.value) void closePane();
   },
 );
 
@@ -185,6 +186,18 @@ function onDockShortcut(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onDockShortcut));
 onScopeDispose(() => window.removeEventListener('keydown', onDockShortcut));
 
+function showHit(location: SearchLocation) {
+  if (viewSearchHit(location) && narrow.value) void openPane('inspector');
+}
+async function showHitInDirectory(location: SearchLocation) {
+  if (!(await locateSearchHit(location))) return;
+  await nextTick();
+  const row = document.querySelector<HTMLElement>(
+    '.file-table-wrap tbody tr[aria-selected="true"]',
+  );
+  row?.focus({ preventScroll: true });
+  row?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
 async function activateRow(item: FileRecord) {
   if (item.kind === 'directory') {
     const evidenceId = selectedEvidence.value;
@@ -395,24 +408,23 @@ async function activateRow(item: FileRecord) {
                       </button>
                     </div>
                     <InspectorPane
-                      :selected="selected"
-                      :preview="preview"
+                      :selected="inspected"
+                      :preview="inspectedPreview"
                       :mode="mode"
                       :source="source"
                       :selected-evidence="selectedEvidence"
                       :view-revision="viewRevision"
                       :selected-volume="selectedVolume"
-                      :export-path="exportPath"
+                      :export-path="inspected?.path === selected?.path ? exportPath : ''"
                       :hex="hex"
-                      :match="match"
-                      :search-encoding="searchEncoding"
+                      :search-hit="searchHit"
                       :native-file-busy="nativeFileBusy"
                       :browse-busy="browseBusy"
                       :released="released"
                       :store-loading="store.loading"
                       :dock-tags-revision="dockTagsRevision"
                       @update:mode="selectMode"
-                      @hash-file="selected && hashFile(selected)"
+                      @hash-file="inspected && hashFile(inspected)"
                       @export-file="exportFile(undefined, $event)"
                       @case-facts-saved="caseFactsRevision++"
                     />
@@ -435,6 +447,7 @@ async function activateRow(item: FileRecord) {
             :selected-evidence="selectedEvidence"
             :view-revision="viewRevision"
             :selected-volume="selectedVolume"
+            :browsed-volume="browsedVolume"
             :released="released"
             :busy="busy"
             :native-file-busy="nativeFileBusy"
@@ -448,8 +461,8 @@ async function activateRow(item: FileRecord) {
             :shortcut-key="ariaShortcut"
             @update:dock-tab="dockTab = $event"
             @collapse="toggleDock"
-            @located="located"
-            @prepared="searchPrepared"
+            @view-hit="showHit"
+            @directory-hit="showHitInDirectory"
             @native-case-opened="viewChanged(selectedVolume)"
             @view-changed="viewChanged($event)"
             @tags-saved="dockTagsRevision++"

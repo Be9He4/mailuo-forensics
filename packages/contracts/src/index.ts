@@ -726,6 +726,7 @@ export type SearchRun = {
   error?: string;
 };
 export type SearchHit = {
+  volumeKey?: string;
   id: string;
   nodeId: string;
   name: string;
@@ -746,6 +747,7 @@ export type SearchPage = {
   expired?: boolean;
 };
 export type SearchLocation = {
+  volumeKey?: string;
   encoding?: 'UTF-8' | 'UTF-16LE';
   node: FileRecord;
   displayPath: string;

@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { searchStateLabel } from '../lib/search-state';
+import {
+  sameSearchView,
+  searchScopeLabel,
+  searchStateLabel,
+  type QuickSearch,
+  type SearchHitAction,
+  type SearchView,
+} from '../lib/search-state';
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { Search, RefreshCw, X } from '@lucide/vue';
 import type {
@@ -24,22 +31,26 @@ const searchColumns: DataTableColumn[] = [
   { key: 'path', label: '文件／来源路径' },
   { key: 'offset', label: '字节偏移', width: '96px', align: 'right', mono: true },
   { key: 'context', label: '上下文' },
-  { key: 'actions', label: '操作', width: '183px' },
+  { key: 'actions', label: '操作', width: '270px' },
 ];
 
 const props = defineProps<{
   evidenceId: string;
+  evidenceName: string;
+  viewRevision: number;
+  released: boolean;
   busy: boolean;
   nativeActive: boolean;
   volumeKey?: string;
+  browsedVolume?: string;
   selectedNodeIds: ReadonlySet<string>;
   selectionEpoch: number;
   batchAvailable: boolean;
-  quickQuery?: { query: string; nonce: number };
+  quickQuery?: QuickSearch;
 }>();
 const emit = defineEmits<{
-  located: [SearchLocation];
-  prepared: [];
+  viewHit: [SearchLocation];
+  directoryHit: [SearchLocation];
   addToBatch: [location: SearchLocation, epoch: number];
 }>();
 
@@ -58,7 +69,21 @@ let generation = 0;
 onBeforeUnmount(() => {
   generation++;
 });
-let lastPrepared = '';
+let lastLoaded = '';
+const scope = computed<SearchView>(() => ({
+  evidenceId: props.evidenceId,
+  volumeKey: props.volumeKey,
+  browseVolume: props.browsedVolume,
+  revision: props.viewRevision,
+  released: props.released,
+}));
+function ticket() {
+  const epoch = ++generation;
+  const view = scope.value;
+  const caseId = store.activeCaseId;
+  return () =>
+    epoch === generation && caseId === store.activeCaseId && sameSearchView(view, scope.value);
+}
 
 const activeTask = computed(() =>
   store.workspace?.tasks.find(
@@ -103,14 +128,11 @@ let nativeEpoch = 0;
 onBeforeUnmount(() => {
   nativeEpoch++;
 });
+watch(scope, () => {
+  csvTaskId.value = '';
+});
 watch(
-  () => [props.evidenceId, props.volumeKey],
-  () => {
-    csvTaskId.value = '';
-  },
-);
-watch(
-  () => [props.evidenceId, props.volumeKey, props.nativeActive],
+  () => [scope.value, props.nativeActive],
   () => {
     deleteTarget.value = undefined;
     nativeEpoch++;
@@ -181,16 +203,18 @@ async function deleteSearch() {
   if (deleteTarget.value === searchId) deleteTarget.value = undefined;
 }
 
-async function history() {
-  const id = props.evidenceId;
-  const records = await invoke<SearchRun[]>({ operation: 'searches.history', evidenceId: id });
-  if (id === props.evidenceId) runs.value = records;
+async function history(current: () => boolean) {
+  const records = await invoke<SearchRun[]>({
+    operation: 'searches.history',
+    evidenceId: props.evidenceId,
+  });
+  if (current()) runs.value = records;
 }
 
 async function loadPage() {
-  const current = ++generation;
+  const applies = ticket();
   const id = active.value;
-  if (!id) return;
+  if (!id || !applies()) return;
   loading.value = true;
   error.value = '';
   try {
@@ -200,50 +224,56 @@ async function loadPage() {
       searchId: id,
       cursor: cursors.value[page.value] ?? null,
     });
-    if (current === generation) {
+    if (applies()) {
       result.value = value;
       cursors.value[page.value + 1] = value.nextCursor;
     }
   } catch (reason) {
-    if (current === generation) error.value = String(reason);
+    if (applies()) error.value = String(reason);
   } finally {
-    if (current === generation) loading.value = false;
+    if (applies()) loading.value = false;
   }
 }
 
+async function loadFinished(task: TaskRecord, applies: () => boolean) {
+  if (!applies() || ['running', 'cancelling'].includes(task.state) || lastLoaded === task.id)
+    return;
+  lastLoaded = task.id;
+  await history(applies);
+  if (applies()) await loadPage();
+}
+
 async function start(record?: SearchRun) {
-  const current = ++generation;
-  const id = props.evidenceId;
+  if (props.released || props.busy || loading.value || running.value) return;
+  const applies = ticket();
   const searchMode = record?.mode ?? mode.value;
   error.value = '';
   result.value = null;
-  const task = await store.run<TaskRecord>({
-    operation: 'searches.start',
-    volumeKey: props.volumeKey,
-    evidenceId: id,
-    mode: searchMode,
-    query: record?.query ?? query.value,
-    encoding: record?.encoding ?? encoding.value,
-  });
-  if (current !== generation || id !== props.evidenceId || !task) return;
-  active.value = task.id;
-  cursors.value = [null];
-  page.value = 0;
+  active.value = '';
+  loading.value = true;
   try {
-    await history();
-    if (searchMode === 'name') {
-      for (let attempt = 0; attempt < 4 && current === generation && searching.value; attempt++) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 25));
-        if (current !== generation || !searching.value) break;
-        await store.refresh();
-      }
-    }
-    if (current !== generation || running.value || lastPrepared === task.id) return;
-    lastPrepared = task.id;
-    emit('prepared');
-    await loadPage();
+    const task = await invoke<TaskRecord>({
+      operation: 'searches.start',
+      volumeKey: props.volumeKey,
+      evidenceId: props.evidenceId,
+      mode: searchMode,
+      query: record?.query ?? query.value,
+      encoding: record?.encoding ?? encoding.value,
+    });
+    if (!applies()) return;
+    store.observeTask(task);
+    active.value = task.id;
+    cursors.value = [null];
+    page.value = 0;
+    await store.refresh();
+    if (!applies()) return;
+    await history(applies);
+    const updated = store.workspace?.tasks.find((item) => item.id === task.id);
+    if (updated) await loadFinished(updated, applies);
   } catch (reason) {
-    if (current === generation) error.value = String(reason);
+    if (applies()) error.value = String(reason);
+  } finally {
+    if (applies()) loading.value = false;
   }
 }
 
@@ -258,10 +288,10 @@ async function view(record: SearchRun) {
   await loadPage();
 }
 
-async function locate(hit: string, forBatch = false) {
-  const current = ++generation;
+async function locate(hit: string, action: SearchHitAction) {
+  const current = ticket();
   const epoch = props.selectionEpoch;
-  const applies = () => current === generation && (!forBatch || epoch === props.selectionEpoch);
+  const applies = () => current() && (action !== 'batch' || epoch === props.selectionEpoch);
   loading.value = true;
   error.value = '';
   try {
@@ -270,61 +300,73 @@ async function locate(hit: string, forBatch = false) {
       searchId: active.value,
       hit,
     });
-    if (!applies()) return;
-    if (forBatch) {
+    if (!applies() || value.node.native?.evidenceId !== props.evidenceId) return;
+    if (action === 'batch') {
       if (value.node.kind !== 'file' || !value.node.readable)
         throw new Error('此命中不是可读取的普通文件，无法加入批量清单。');
       emit('addToBatch', value, epoch);
-    } else {
-      emit('located', value);
-    }
+    } else if (action === 'directory') emit('directoryHit', value);
+    else emit('viewHit', value);
   } catch (reason) {
     if (applies()) error.value = String(reason);
   } finally {
-    if (current === generation) loading.value = false;
+    if (current()) loading.value = false;
   }
 }
 
 watch(
-  () => props.evidenceId,
+  [scope, () => store.activeCaseId],
   () => {
-    generation++;
+    const applies = ticket();
     runs.value = [];
     active.value = '';
     result.value = null;
     error.value = '';
     loading.value = false;
-    void history().catch((r) => (error.value = String(r)));
+    if (applies())
+      void history(applies).catch((reason) => {
+        if (applies()) error.value = String(reason);
+      });
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 );
 
 watch(
-  () => props.quickQuery?.nonce,
-  () => {
-    const text = props.quickQuery?.query?.trim();
-    if (!text) return;
+  [() => props.quickQuery, () => props.nativeActive],
+  ([request, visible]) => {
+    if (
+      !visible ||
+      !request ||
+      request.caseId !== store.activeCaseId ||
+      request.evidenceId !== props.evidenceId ||
+      request.volumeKey !== props.volumeKey ||
+      request.browseVolume !== props.browsedVolume
+    )
+      return;
+    store.quickSearch = undefined;
     mode.value = 'name';
-    query.value = text;
+    query.value = request.query;
+    if (running.value || loading.value || props.busy) {
+      error.value = '当前检材正在处理其他请求；等待完成后可重试搜索。';
+      return;
+    }
     void start();
   },
-  { immediate: true },
+  { immediate: true, flush: 'post' },
 );
 
 watch(
-  () => store.workspace?.tasks.map((t) => `${t.id}:${t.state}`).join(','),
+  () => store.workspace?.tasks.find((t) => t.id === active.value)?.state,
   async () => {
-    const current = generation;
     const task = store.workspace?.tasks.find((t) => t.id === active.value);
-    if (task && !['running', 'cancelling'].includes(task.state) && lastPrepared !== task.id) {
-      lastPrepared = task.id;
-      try {
-        await history();
-        if (current !== generation) return;
-        emit('prepared');
-        await loadPage();
-      } catch (reason) {
-        if (current === generation) error.value = String(reason);
+    if (!task || ['running', 'cancelling'].includes(task.state) || lastLoaded === task.id) return;
+    const applies = ticket();
+    try {
+      await loadFinished(task, applies);
+    } catch (reason) {
+      if (applies()) {
+        error.value = String(reason);
+        loading.value = false;
       }
     }
   },
@@ -353,7 +395,7 @@ watch(
       </select>
       <button
         class="button small primary"
-        :disabled="store.loading || running || loading || props.busy || !query.trim()"
+        :disabled="released || store.loading || running || loading || props.busy || !query.trim()"
       >
         <Search :size="13" />搜索
       </button>
@@ -375,7 +417,7 @@ watch(
         <RefreshCw :size="13" />刷新命中
       </button>
       <span class="muted search-scope">
-        {{ volumeKey ? '分区 ' + volumeKey : '当前原生检材' }} · 内容区分大小写
+        范围：{{ searchScopeLabel(evidenceName, volumeKey) }} · 内容区分大小写
       </span>
     </form>
 
@@ -454,10 +496,18 @@ watch(
               <button
                 class="button small"
                 :disabled="running || loading || props.busy"
-                aria-label="定位命中"
-                @click="locate(hit.id)"
+                type="button"
+                @click="locate(hit.id, 'view')"
               >
-                定位
+                查看命中
+              </button>
+              <button
+                type="button"
+                class="button small"
+                :disabled="running || loading || props.busy"
+                @click="locate(hit.id, 'directory')"
+              >
+                在目录中定位
               </button>
               <button
                 type="button"
@@ -470,7 +520,7 @@ watch(
                   props.selectedNodeIds.has(hit.nodeId)
                 "
                 :aria-label="props.selectedNodeIds.has(hit.nodeId) ? '已加入' : '加入批量清单'"
-                @click="locate(hit.id, true)"
+                @click="locate(hit.id, 'batch')"
               >
                 {{ props.selectedNodeIds.has(hit.nodeId) ? '已加入' : '加批量' }}
               </button>
@@ -544,7 +594,7 @@ watch(
             :disabled="running || loading"
             @click="view(run)"
           >
-            {{ run.mode === 'name' ? '再次查询' : '查看命中' }}
+            {{ run.mode === 'name' ? '再次查询' : '查看命中列表' }}
           </button>
         </div>
         <p class="muted mono" :title="run.startedAt">
@@ -596,7 +646,7 @@ watch(
 }
 .search-scope {
   margin-left: auto;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
 }
 .search-table-wrap {
   border: 1px solid var(--line);

@@ -120,7 +120,7 @@ async function screenshot(name: string) {
 async function audit(name: string) {
   await screenshot(name);
   const { stdout } = await promisify(execFile)(
-    resolve('.github/skills/impeccable/scripts/impeccable'),
+    resolve(process.env.MAILUO_UI_DETECTOR ?? '.github/skills/impeccable/scripts/impeccable'),
     ['detect', '--cdp', '9222', '--json'],
   ).catch((error) => {
     if (error.code !== 2 || !error.stdout) throw error;
@@ -555,14 +555,14 @@ try {
   const actionPositions = await firstHit
     .locator('.hit-actions button')
     .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
-  assert.equal(actionPositions.length, 3);
+  assert.equal(actionPositions.length, 4);
   assert.equal(new Set(actionPositions).size, 1, 'Search hit actions share one line');
   const searchRows = await fullyVisibleRows(
     dock.locator('.search-table-wrap'),
     '.evidence-dock-body',
   );
   assert(searchRows >= 3, `Expected at least three full search results, got ${searchRows}`);
-  await cell('分区0').click();
+  await expect(cell('entry-00.txt')).toBeVisible();
   await cell('entry-00.txt').click();
   const fileRows = await fullyVisibleRows(table, '.browser-shell');
   assert(fileRows >= 12, `Expected >=12 full file rows; got ${fileRows}`);
@@ -674,7 +674,7 @@ try {
   );
 
   await resize(1440, 900);
-  await cell('分区0').click();
+  await expect(cell('entry-00.txt')).toBeVisible();
   await cell('entry-00.txt').click();
   await expect(title).toHaveText('entry-00.txt');
   await openInspectorTab(page, '文本');

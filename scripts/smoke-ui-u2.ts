@@ -66,7 +66,7 @@ async function auditView(view: string) {
     const name = `${view}-${theme}`;
     await page.screenshot({ path: join(output, name + '.png'), animations: 'disabled' });
     const { stdout } = await promisify(execFile)(
-      resolve('.github/skills/impeccable/scripts/impeccable'),
+      resolve(process.env.MAILUO_UI_DETECTOR ?? '.github/skills/impeccable/scripts/impeccable'),
       ['detect', '--cdp', '9222', '--json'],
     ).catch((error) => {
       if (error.code !== 2 || !error.stdout) throw error;

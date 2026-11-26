@@ -199,6 +199,9 @@ function checked<T>(schema: z.ZodType<T>, raw: unknown): T {
 
 /** Fixed native operations scoped to registered evidence, never arbitrary CLI dispatch. */
 export class NativeEvidenceAdapter implements NativeEvidencePort {
+  // Folder node IDs are stable relative paths across a search refresh. Keep
+  // previously enumerated IDs as admission hints, not fresh file metadata.
+  private readonly refreshedFolderNodes = new WeakSet<z.infer<typeof nodeSchema>>();
   private readonly nodeDisplays = new WeakMap<z.infer<typeof nodeSchema>, FileTimestampDisplay>();
   private readonly caseMetadata = new Map<
     string,
@@ -975,11 +978,14 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   ) {
     let node = state.nodes.get(nodeId);
     invariant(node?.kind === 'file', 'NODE_CONTEXT', '请先在当前会话目录中选择普通文件');
-    if (assertCurrent || partitionView(state, evidence.id, nodeId)) {
+    const refreshed = this.refreshedFolderNodes.has(node);
+    if (refreshed || assertCurrent || partitionView(state, evidence.id, nodeId)) {
+      const current =
+        assertCurrent ?? (refreshed ? (await this.currentView(evidence)).assertCurrent : undefined);
       const info = await this.request(evidence, state, 'files get', { nodeId }, undefined, true, {
-        assertCurrent,
+        assertCurrent: current,
       });
-      assertCurrent?.();
+      current?.();
       const fresh = checked(nodeSchema, info);
       const location = checked(z.object({ path: z.string() }).passthrough(), info);
       invariant(
@@ -988,6 +994,14 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         '会话已释放',
       );
       invariant(fresh.id === nodeId && fresh.kind === 'file', 'NODE_CONTEXT', '原生文件节点已变化');
+      if (refreshed)
+        invariant(
+          node.size === fresh.size &&
+            node.inode === fresh.inode &&
+            modifiedTime(node).modifiedAt === modifiedTime(fresh).modifiedAt,
+          'SOURCE_CHANGED',
+          '搜索刷新后原文件已变化，请重新枚举目录并选择文件',
+        );
       state.nodes.set(nodeId, fresh);
       state.nodePaths.set(nodeId, location.path);
       node = fresh;
@@ -2162,8 +2176,8 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     pageSize: number,
     cursor?: string | null,
   ): Promise<FilePage> {
-    const state = await this.state(evidence);
-    this.readable(state);
+    await this.state(evidence);
+    const { state, assertCurrent } = await this.currentView(evidence);
     invariant(
       nodeId === '' || state.nodes.get(nodeId)?.kind === 'dir' || state.locatedDirs.has(nodeId),
       'NODE_CONTEXT',
@@ -2180,11 +2194,20 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         '请先选择并解锁该分区，再浏览文件',
       );
     }
-    const raw = await this.request(evidence, state, 'files list', {
-      parentId: nodeId || state.selectedVolume || '',
-      pageSize,
-      ...(cursor ? { cursor } : {}),
-    });
+    const raw = await this.request(
+      evidence,
+      state,
+      'files list',
+      {
+        parentId: parent,
+        pageSize,
+        ...(cursor ? { cursor } : {}),
+      },
+      undefined,
+      true,
+      { assertCurrent },
+    );
+    assertCurrent();
     const result = checked(pageSchema, raw);
     invariant(
       state.nodes.size +
@@ -2485,17 +2508,30 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     nodeId: string,
     offset: string,
     length: number,
+    view?: Awaited<ReturnType<NativeEvidenceAdapter['currentView']>>,
   ): Promise<Preview> {
-    const state = await this.state(evidence);
+    const state = view?.state ?? (await this.state(evidence));
     this.readable(state);
-    const node = state.nodes.get(nodeId);
-    invariant(node?.kind === 'file', 'NODE_CONTEXT', '请先在当前会话目录中选择普通文件');
+    const known = state.nodes.get(nodeId);
+    invariant(known?.kind === 'file', 'NODE_CONTEXT', '请先在当前会话目录中选择普通文件');
+    const node = this.refreshedFolderNodes.has(known)
+      ? await this.fileNode(evidence, state, nodeId, view?.assertCurrent)
+      : known;
     invariant(BigInt(offset) <= 18446744073709551615n, 'OFFSET_RANGE', '偏移超过原生 u64 范围');
-    const raw = await this.request(evidence, state, 'files read', {
-      nodeId,
-      offset: BigInt(offset),
-      length,
-    });
+    const raw = await this.request(
+      evidence,
+      state,
+      'files read',
+      {
+        nodeId,
+        offset: BigInt(offset),
+        length,
+      },
+      undefined,
+      true,
+      { assertCurrent: view?.assertCurrent },
+    );
+    view?.assertCurrent();
     const bytes = checked(
       z
         .object({
@@ -2640,8 +2676,12 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
           state.refreshing = true;
           state.viewEpoch = (state.viewEpoch ?? 0) + 1;
           await state.session.request('images close', { imageId: state.imageId });
-          state.nodes.clear();
-          state.locatedDirs.clear();
+          for (const [id, node] of state.nodes) {
+            if (id.startsWith('folder:')) this.refreshedFolderNodes.add(node);
+            else state.nodes.delete(id);
+          }
+          for (const id of state.locatedDirs)
+            if (!id.startsWith('folder:')) state.locatedDirs.delete(id);
           state.nodePaths.clear();
           const opened = checked(
             z.object({ id: z.string() }).passthrough(),
@@ -2719,18 +2759,23 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         live?.caseReady ? live : undefined,
       );
     }
-    const state = await this.state(evidence);
+    await this.state(evidence);
+    const { state, assertCurrent } = await this.currentView(evidence);
     this.requireView(state, run);
     invariant((await this.identity(evidence)) === state.identity, 'SOURCE_CHANGED', '检材源已变化');
-    return this.searchAdapter.page(evidence, run, cursor, size, state);
+    assertCurrent();
+    const page = await this.searchAdapter.page(evidence, run, cursor, size, state);
+    assertCurrent();
+    return page;
   }
   async locateSearch(
     evidence: EvidenceRecord,
     run: SearchRun,
     id: string,
   ): Promise<SearchLocation> {
-    const state = await this.state(evidence);
-    this.readable(state);
+    await this.state(evidence);
+    const view = await this.currentView(evidence);
+    const { state, assertCurrent } = view;
     this.requireView(state, run);
     invariant(
       !this.jobs.has(evidence.id) || this.jobs.get(evidence.id)?.generation === state.generation,
@@ -2738,7 +2783,18 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       '旧搜索正在收束，请稍后定位',
     );
     const hit = await this.searchAdapter.find(evidence, run, id, state);
-    const info = await this.request(evidence, state, 'files get', { nodeId: hit.nodeId });
+    assertCurrent();
+    this.assertNodeInView(state, hit.nodeId);
+    const info = await this.request(
+      evidence,
+      state,
+      'files get',
+      { nodeId: hit.nodeId },
+      undefined,
+      true,
+      { assertCurrent },
+    );
+    assertCurrent();
     const raw = { node: checked(nodeSchema, info) };
     const location = checked(z.object({ path: z.string() }).passthrough(), info);
     invariant(
@@ -2748,18 +2804,16 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     );
     state.nodes.set(raw.node.id, raw.node);
     state.nodePaths.set(raw.node.id, location.path);
-    const start = BigInt(hit.offset) > 64n ? BigInt(hit.offset) - 64n : 0n;
-    const preview = await this.preview(
-      evidence,
-      hit.nodeId,
-      start.toString(),
-      Math.min(65536, Math.max(512, Number(BigInt(hit.length)) + 128)),
-    );
+    const offset = BigInt(hit.offset);
+    const start = offset > 64n ? offset - 64n : 0n;
+    const window = BigInt(hit.length) + 128n;
+    const length = Number(window > 65536n ? 65536n : window < 512n ? 512n : window);
+    const preview = await this.preview(evidence, hit.nodeId, start.toString(), length, view);
     if (run.mode === 'content') {
       const expected = Buffer.from(run.query, run.encoding === 'UTF-16LE' ? 'utf16le' : 'utf8');
       const actual = Buffer.from(preview.hex, 'hex').subarray(
-        Number(BigInt(hit.offset) - start),
-        Number(BigInt(hit.offset) - start) + expected.length,
+        Number(offset - start),
+        Number(offset - start) + expected.length,
       );
       invariant(
         hit.length === String(expected.length) && actual.equals(expected),
@@ -2767,8 +2821,10 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         '当前字节与历史命中不符，请重新搜索',
       );
     }
-    const context = await this.context(evidence, hit.nodeId);
+    const context = await this.context(evidence, hit.nodeId, view);
+    assertCurrent();
     return {
+      volumeKey: hit.volumeKey,
       node: context.node,
       displayPath: location.path,
       preview,

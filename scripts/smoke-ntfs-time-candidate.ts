@@ -107,7 +107,7 @@ try {
     .filter({
       has: page.getByRole('cell', { name: '0', exact: true }),
     });
-  await expect(search.getByRole('button', { name: '定位命中' }).first()).toBeEnabled({
+  await expect(search.getByRole('button', { name: '查看命中' }).first()).toBeEnabled({
     timeout: 30_000,
   });
   const next = search.getByRole('button', { name: '下一页命中' });
@@ -115,9 +115,9 @@ try {
     if (!(await next.isEnabled())) break;
     await next.click();
     await expect(search.getByText(new RegExp(`· 第 ${i + 1} 页$`))).toBeVisible();
-    await expect(search.getByRole('button', { name: '定位命中' }).first()).toBeEnabled();
+    await expect(search.getByRole('button', { name: '查看命中' }).first()).toBeEnabled();
   }
-  await hit.getByRole('button', { name: '定位命中' }).click();
+  await hit.getByRole('button', { name: '查看命中' }).click();
   await openPreviewProvenance(page);
   const locatedTime = page.getByLabel('文件时间溯源');
   await expect(locatedTime).toContainText('源修改时间（原始值）：' + oracle.mftFileName);

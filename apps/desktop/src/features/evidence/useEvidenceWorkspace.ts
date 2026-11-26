@@ -10,6 +10,12 @@ import type {
   TimezoneScope,
   TimezoneState,
 } from '@contracts';
+import {
+  sameSearchView,
+  searchDirectoryTarget,
+  searchInspectorTarget,
+  type SearchView,
+} from '../../lib/search-state';
 import { directoryTrail, type DirectoryAncestor } from '../../lib/evidence-display';
 import { bridge, invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
@@ -39,12 +45,36 @@ export function useEvidenceWorkspace() {
   const opened = ref<unknown>();
   const selected = ref<FileRecord | null>(null);
   const preview = ref<Preview | null>(null);
-  const match = ref<{ offset: string; length: string } | null>(null);
-  const searchEncoding = ref<'UTF-8' | 'UTF-16LE' | null>(null);
-
+  const searchHit = ref<SearchLocation | null>(null);
+  const inspection = computed(() =>
+    searchInspectorTarget(selected.value, preview.value, searchHit.value),
+  );
+  const inspected = computed(() => inspection.value.file);
+  const inspectedPreview = computed(() => inspection.value.preview);
+  const browsedVolume = computed(() =>
+    [path.value, ...ancestors.value.map(({ path }) => path)].find((id) => /^part:\d+$/.test(id)),
+  );
+  let hitAction = 0;
+  const searchView = computed<SearchView>(() => ({
+    evidenceId: selectedEvidence.value,
+    volumeKey: selectedVolume.value,
+    browseVolume: browsedVolume.value,
+    revision: viewRevision.value,
+    released: released.value,
+  }));
   const filter = ref('');
   const mode = ref('text');
   const ancestors = ref<DirectoryAncestor[]>([]);
+  watch(
+    searchView,
+    (view) => {
+      store.browserSearchView = view;
+      searchHit.value = null;
+      hitAction++;
+    },
+    { flush: 'sync', immediate: true },
+  );
+
   const cursors = ref<(string | null)[]>([null]);
   const busy = ref(false);
   const error = ref('');
@@ -141,13 +171,13 @@ export function useEvidenceWorkspace() {
     ),
   );
   const hex = computed(() => {
-    if (!preview.value) return '';
+    if (!inspectedPreview.value) return '';
     return (
-      preview.value.hex
+      inspectedPreview.value.hex
         .match(/.{1,32}/g)
         ?.map(
           (line, i) =>
-            `${(BigInt(preview.value!.offset) + BigInt(i * 16)).toString(16).padStart(8, '0')}  ${line.match(/.{2}/g)?.join(' ')}`,
+            `${(BigInt(inspectedPreview.value!.offset) + BigInt(i * 16)).toString(16).padStart(8, '0')}  ${line.match(/.{2}/g)?.join(' ')}`,
         )
         .join('\n') ?? ''
     );
@@ -182,23 +212,97 @@ export function useEvidenceWorkspace() {
   function viewChanged(volumeKey?: string) {
     selectedVolume.value = volumeKey;
     viewRevision.value++;
-    searchPrepared();
+    reloadView();
   }
   function indexReady(volumeKey: string) {
-    if (released.value || selectedVolume.value !== volumeKey) return;
-    clearBatchSelection();
-    page.value = 0;
-    cursors.value = [null];
-    void load();
+    // An already displayed directory does not move when indexing finishes.
+    if (!released.value && selectedVolume.value === volumeKey && !listing.value && !busy.value)
+      void load();
   }
-  function located(value: SearchLocation) {
-    generation++;
-    selected.value = value.node;
-    preview.value = value.preview;
-    match.value = { offset: value.matchOffset, length: value.matchLength };
-    searchEncoding.value = value.encoding ?? null;
+
+  function viewSearchHit(value: SearchLocation) {
+    if (released.value || value.node.native?.evidenceId !== selectedEvidence.value) return false;
+    hitAction++;
+    searchHit.value = value;
     mode.value = 'hex';
+    return true;
   }
+
+  async function locateSearchHit(value: SearchLocation) {
+    const view = searchView.value;
+    const caseId = store.activeCaseId;
+    const current = generation;
+    const action = ++hitAction;
+    const stillCurrent = () =>
+      action === hitAction &&
+      current === generation &&
+      caseId === store.activeCaseId &&
+      sameSearchView(view, searchView.value);
+    if (browseBusy.value || !stillCurrent() || value.node.native?.evidenceId !== view.evidenceId)
+      return false;
+    error.value = '';
+    try {
+      const location = await invoke<BrowseLocation>({
+        operation: 'files.ancestors',
+        evidenceId: view.evidenceId,
+        nodeId: value.node.path,
+      });
+      if (!stillCurrent()) return false;
+      if (value.volumeKey && value.volumeKey !== location.volumeKey)
+        throw new Error('命中与返回的卷不一致，请重新搜索。');
+      const target = searchDirectoryTarget(location, value.node, view.volumeKey);
+      const targetCursors: (string | null)[] = [null];
+      const visited = new Set<string>();
+      for (let targetPage = 0; stillCurrent(); targetPage++) {
+        const result = await invoke<FilePage>({
+          operation: 'files.list',
+          evidenceId: view.evidenceId,
+          path: target.path,
+          page: targetPage,
+          pageSize: 100,
+          cursor: targetCursors[targetPage],
+        });
+        if (!stillCurrent()) return false;
+        const file = result.items.find((item) => item.path === value.node.path);
+        if (file) {
+          if (
+            file.kind !== 'file' ||
+            file.size !== value.node.size ||
+            (file.modifiedAtSource === value.node.modifiedAtSource &&
+              file.modifiedAt &&
+              value.node.modifiedAt &&
+              file.modifiedAt !== value.node.modifiedAt) ||
+            file.deleted !== value.node.deleted
+          )
+            throw new Error('命中文件已变化，请重新搜索。');
+          generation++;
+          previewGeneration++;
+          path.value = target.path;
+          ancestors.value = target.ancestors;
+          page.value = targetPage;
+          cursors.value = [...targetCursors, result.nextCursor ?? null];
+          listing.value = result;
+          if (!file.name.toLowerCase().includes(filter.value.toLowerCase())) filter.value = '';
+          selected.value = file;
+          preview.value = value.preview;
+          exportPath.value = '';
+          searchHit.value = { ...value, node: file };
+          mode.value = 'hex';
+          return true;
+        }
+        const next = result.nextCursor;
+        if (!next) break;
+        if (visited.has(next)) throw new Error('目录游标重复，无法定位命中文件。');
+        visited.add(next);
+        targetCursors.push(next);
+      }
+      if (stillCurrent()) throw new Error('当前目录清单中没有该命中文件，请重新搜索。');
+    } catch (reason) {
+      if (stillCurrent()) error.value = String(reason);
+    }
+    return false;
+  }
+
   function timelineLocated(node: FileRecord, value?: Preview) {
     if (node.kind === 'directory') {
       void open(node);
@@ -207,8 +311,7 @@ export function useEvidenceWorkspace() {
     generation++;
     selected.value = node;
     preview.value = value ?? null;
-    match.value = null;
-    searchEncoding.value = null;
+    searchHit.value = null;
     mode.value = 'hex';
     void nextTick(() =>
       document.querySelector('.preview-panel')?.scrollIntoView({ block: 'nearest' }),
@@ -235,7 +338,7 @@ export function useEvidenceWorkspace() {
     await pending;
     if (file && current === generation && !error.value) await open(file, 'props');
   }
-  function searchPrepared() {
+  function reloadView() {
     resetTimezone();
     clearBatchSelection();
     path.value = '';
@@ -276,16 +379,21 @@ export function useEvidenceWorkspace() {
   }
 
   async function exportFile(target?: FileRecord, pathOverride?: string) {
-    const file = target ?? selected.value;
+    const file = target ?? inspected.value;
     const id = selectedEvidence.value;
     if (!file || !id) return;
     const current = generation;
-    const reusePath = !target || file.path === selected.value?.path;
+    const reusePath = file.path === selected.value?.path;
+    const currentHit = target ? undefined : searchHit.value;
+    const applies = () =>
+      current === generation &&
+      id === selectedEvidence.value &&
+      (!!target || currentHit === searchHit.value);
     try {
       const destination =
         (pathOverride ?? (reusePath ? exportPath.value : '')) ||
         (await bridge.chooseExportFile(file.name));
-      if (!destination || current !== generation || id !== selectedEvidence.value) return;
+      if (!destination || !applies()) return;
       if (reusePath) exportPath.value = destination;
       await store.run({
         operation: 'files.export',
@@ -294,7 +402,7 @@ export function useEvidenceWorkspace() {
         destination,
       });
     } catch (reason) {
-      if (current === generation && id === selectedEvidence.value) error.value = String(reason);
+      if (applies()) error.value = String(reason);
     }
   }
 
@@ -495,8 +603,7 @@ export function useEvidenceWorkspace() {
   }
 
   async function load() {
-    match.value = null;
-    searchEncoding.value = null;
+    searchHit.value = null;
     const current = ++generation;
     selected.value = null;
     preview.value = null;
@@ -551,7 +658,7 @@ export function useEvidenceWorkspace() {
       });
       if (!isCurrent()) return;
       preview.value = result;
-      if (autoBinary && (mode.value === 'text' || mode.value === 'hex'))
+      if (autoBinary && !searchHit.value && (mode.value === 'text' || mode.value === 'hex'))
         mode.value = result.binary ? 'hex' : 'text';
     } catch (reason) {
       if (isCurrent()) error.value = String(reason);
@@ -562,7 +669,8 @@ export function useEvidenceWorkspace() {
     if (mode.value === value) return;
     previewGeneration++;
     mode.value = value;
-    if (!preview.value && ['text', 'hex', 'props'].includes(value)) void readInitialPreview();
+    if (!inspectedPreview.value && ['text', 'hex', 'props'].includes(value))
+      void readInitialPreview();
   }
 
   async function open(item: FileRecord, targetMode?: string) {
@@ -580,12 +688,11 @@ export function useEvidenceWorkspace() {
       return;
     }
     error.value = '';
-    if (selected.value?.path === item.path && !match.value && preview.value) {
+    if (selected.value?.path === item.path && !searchHit.value && preview.value) {
       if (targetMode) selectMode(targetMode);
       return;
     }
-    match.value = null;
-    searchEncoding.value = null;
+    searchHit.value = null;
     selected.value = item;
     preview.value = null;
     exportPath.value = '';
@@ -754,9 +861,9 @@ export function useEvidenceWorkspace() {
     },
   );
   watch(
-    () => store.quickSearch?.nonce,
-    () => {
-      if (store.quickSearch?.query) {
+    () => store.quickSearch,
+    (request) => {
+      if (request?.evidenceId === selectedEvidence.value) {
         dockOpen.value = true;
         dockTab.value = 'search';
       }
@@ -809,6 +916,8 @@ export function useEvidenceWorkspace() {
 
   onBeforeUnmount(() => {
     clearTimeout(noticeTimer);
+    store.browserSearchView = undefined;
+    hitAction++;
     timezoneEpoch++;
     generation++;
     selectionEpoch.value++;
@@ -823,6 +932,7 @@ export function useEvidenceWorkspace() {
     released,
     viewRevision,
     selectedVolume,
+    browsedVolume,
     timezone,
     timezoneError,
     timezoneReading,
@@ -834,9 +944,9 @@ export function useEvidenceWorkspace() {
     listing,
     opened,
     selected,
-    preview,
-    match,
-    searchEncoding,
+    inspected,
+    inspectedPreview,
+    searchHit,
     filter,
     mode,
     selectMode,
@@ -870,10 +980,10 @@ export function useEvidenceWorkspace() {
     restoreEvidence,
     viewChanged,
     indexReady,
-    located,
+    viewSearchHit,
+    locateSearchHit,
     timelineLocated,
     flatLocated,
-    searchPrepared,
     hashEvidence,
     exportDirectory,
     hashFile,

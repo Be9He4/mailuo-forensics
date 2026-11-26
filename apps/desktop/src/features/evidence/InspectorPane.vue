@@ -5,7 +5,7 @@ import FileContentTools from './FileContentTools.vue';
 import NamedStreamsPanel from './NamedStreamsPanel.vue';
 import { computed, ref, watch } from 'vue';
 import { ChevronRight, FileSearch, Hash } from '@lucide/vue';
-import type { EvidenceRecord, FileRecord, Preview } from '@contracts';
+import type { EvidenceRecord, FileRecord, Preview, SearchLocation } from '@contracts';
 import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
 import BookmarkButton from '../BookmarkButton.vue';
 import FileModifiedTime from '../FileModifiedTime.vue';
@@ -40,8 +40,7 @@ const props = defineProps<{
   selectedVolume?: string;
   exportPath: string;
   hex: string;
-  match: { offset: string; length: string } | null;
-  searchEncoding: 'UTF-8' | 'UTF-16LE' | null;
+  searchHit: SearchLocation | null;
   nativeFileBusy: boolean;
   browseBusy: boolean;
   released: boolean;
@@ -55,6 +54,15 @@ const emit = defineEmits<{
   exportFile: [path: string];
   caseFactsSaved: [];
 }>();
+
+const match = computed(
+  () =>
+    props.searchHit && {
+      offset: props.searchHit.matchOffset,
+      length: props.searchHit.matchLength,
+    },
+);
+const searchEncoding = computed(() => props.searchHit?.encoding);
 
 const exporting = ref(false);
 const exportDraft = ref('');
@@ -184,6 +192,11 @@ const propertyRows = computed(() => {
           >
             导出…
           </button>
+        </div>
+        <div v-if="searchHit" class="muted" aria-label="命中来源">
+          检材 {{ source?.name ?? searchHit.node.native?.evidenceId }} · 卷
+          {{ searchHit.volumeKey ?? '未报告' }} · 文件 {{ searchHit.displayPath }} · 偏移
+          {{ searchHit.matchOffset }} 字节
         </div>
         <UiTabs
           group="inspector-view"

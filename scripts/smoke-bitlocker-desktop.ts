@@ -124,7 +124,7 @@ try {
   await panel.getByLabel('搜索类型').selectOption('content');
   await panel.getByLabel('搜索关键词').fill('12345');
   await panel.getByRole('button', { name: '搜索', exact: true }).click();
-  await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
+  await panel.getByRole('button', { name: '查看命中', exact: true }).first().click();
   await openInspectorTab(page!, '文本');
   await page!.getByLabel('命中文本窗口').locator('mark').first().waitFor();
   checks.push(
@@ -139,8 +139,8 @@ try {
   await selector.selectOption(second);
   panel = page!.getByRole('region', { name: '原生检材搜索' });
   await panel.getByText('搜索历史', { exact: true }).click();
+  await panel.getByRole('button', { name: '查看命中列表', exact: true }).first().click();
   await panel.getByRole('button', { name: '查看命中', exact: true }).first().click();
-  await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
   await panel.getByText('请先选择并解锁历史记录对应的分区', { exact: false }).waitFor();
   await page!.getByRole('button', { name: '重新打开', exact: true }).click();
   await page!.getByLabel('当前分区').waitFor();
@@ -259,7 +259,7 @@ try {
         await search.getByLabel('搜索类型').selectOption(mode);
         await search.getByLabel('搜索关键词').fill(mode === 'name' ? 'file-with-12345' : '12345');
         await search.getByRole('button', { name: '搜索', exact: true }).click();
-        await search.getByRole('button', { name: '定位命中', exact: true }).first().click();
+        await search.getByRole('button', { name: '查看命中', exact: true }).first().click();
         await openPreviewProvenance(page!);
         await page!.locator('.preview-source').filter({ hasText: 'BitLocker 解锁文件' }).waitFor();
       }

@@ -27,7 +27,12 @@ await writeFile(join(other, 'other.txt'), 'other');
 const env: Record<string, string> = {
   ...process.env,
   MAILUO_DATA_ROOT: join(root, 'workspace'),
-  MAILUO_LC_CLI: process.env.MAILUO_LC_CLI ?? resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' + (process.platform === 'win32' ? '.exe' : '')),
+  MAILUO_LC_CLI:
+    process.env.MAILUO_LC_CLI ??
+    resolve(
+      'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' +
+        (process.platform === 'win32' ? '.exe' : ''),
+    ),
 };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.MAILUO_DEV_URL;
@@ -83,17 +88,21 @@ try {
       );
       throw error;
     });
-  await add.first().click();
+  await panel
+    .getByRole('row')
+    .filter({ hasNotText: /nested[/\\]same\.txt/ })
+    .getByRole('button', { name: '加入批量清单', exact: true })
+    .click();
   await count(1);
   await expect(page.locator('.preview-panel')).toHaveCount(0);
-  await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
+  await panel.getByRole('button', { name: '查看命中', exact: true }).first().click();
   await expect(page.locator('.preview-panel')).toBeVisible();
   await search('content', 'TOKEN');
-  await expect(add).toHaveCount(3);
-  await count(0);
+  await expect(add).toHaveCount(1);
+  await expect(added).toHaveCount(2);
+  await count(1);
   const nested = panel.getByRole('row').filter({ hasText: /nested[/\\]same\.txt/ });
   await nested.getByRole('button', { name: '加入批量清单', exact: true }).click();
-  await add.first().click();
   await expect(added).toHaveCount(3);
   await count(2);
   await page.getByText('查看已选文件', { exact: false }).click();

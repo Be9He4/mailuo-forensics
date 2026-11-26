@@ -1,6 +1,6 @@
 import { chooseEvidenceEntry, openInspectorTab } from './workbench-navigation';
 /** Production Windows Electron UI, IPC, SQLite and real CLI search workflow. */
-import { _electron as electron } from 'playwright';
+import { _electron as electron, expect } from 'playwright/test';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -44,15 +44,15 @@ try {
   const panel = page.getByRole('region', { name: '原生检材搜索' });
   await panel.getByLabel('搜索关键词').fill('known');
   await panel.getByRole('button', { name: '搜索', exact: true }).click();
-  await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
+  await panel.getByRole('button', { name: '查看命中', exact: true }).first().click();
   await page.getByText('known.txt', { exact: true }).last().waitFor();
   await panel.getByLabel('搜索类型').selectOption('content');
   await panel.getByLabel('搜索关键词').fill('TOKEN_030');
   await panel.getByRole('button', { name: '搜索', exact: true }).click();
-  await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
+  await panel.getByRole('button', { name: '查看命中', exact: true }).first().click();
   const preview = page.getByLabel('命中字节窗口');
   await preview.waitFor();
-  assert.equal(await preview.locator('mark').count(), 9);
+  await expect(preview.locator('mark')).toHaveCount(9);
   await openInspectorTab(page, '文本');
   let text = page.getByLabel('命中文本窗口');
   await text.waitFor();
@@ -60,7 +60,7 @@ try {
   assert((await text.textContent())!.includes('<b>字面</b>'));
   assert.equal(await text.locator('b').count(), 0);
   await openInspectorTab(page, '十六进制');
-  assert.equal(await preview.locator('mark').count(), 9);
+  await expect(preview.locator('mark')).toHaveCount(9);
   await openInspectorTab(page, '属性与时间');
   await page.getByRole('button', { name: 'SHA-256', exact: true }).click();
   await page.getByRole('button', { name: /任务中心/ }).click();
@@ -96,9 +96,9 @@ try {
   await panel.getByLabel('搜索编码').selectOption('UTF-16LE');
   await panel.getByLabel('搜索关键词').fill('关键词');
   await panel.getByRole('button', { name: '搜索', exact: true }).click();
-  await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
+  await panel.getByRole('button', { name: '查看命中', exact: true }).first().click();
   await preview.waitFor();
-  assert.equal(await preview.locator('mark').count(), 6);
+  await expect(preview.locator('mark')).toHaveCount(6);
   await openInspectorTab(page, '文本');
   text = page.getByLabel('命中文本窗口');
   await text.waitFor();
@@ -125,18 +125,18 @@ try {
   await text.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `artifacts/search-${version}-utf16-text.png`, fullPage: true });
   await openInspectorTab(page, '十六进制');
-  assert.equal(await preview.locator('mark').count(), 6);
+  await expect(preview.locator('mark')).toHaveCount(6);
   await app.close();
   app = await electron.launch({ args: [resolve('.')], env });
   page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
   await page.getByText('搜索历史', { exact: true }).click();
+  await page.getByRole('button', { name: '查看命中列表', exact: true }).first().click();
+  await page.getByRole('button', { name: '查看命中', exact: true }).first().waitFor();
   await page.getByRole('button', { name: '查看命中', exact: true }).first().click();
-  await page.getByRole('button', { name: '定位命中', exact: true }).first().waitFor();
-  await page.getByRole('button', { name: '定位命中', exact: true }).first().click();
   await openInspectorTab(page, '文本');
-  assert.equal(await page.getByLabel('命中文本窗口').locator('mark').textContent(), '关键词');
+  await expect(page.getByLabel('命中文本窗口').locator('mark')).toHaveText('关键词');
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({

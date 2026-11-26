@@ -168,7 +168,7 @@ try {
       .locator('tbody tr')
       .filter({ has: page!.getByRole('cell').filter({ hasText: oracle.search.path }) })
       .first();
-    await hit.getByRole('button', { name: '定位命中', exact: true }).click({ timeout: 180000 });
+    await hit.getByRole('button', { name: '查看命中', exact: true }).click({ timeout: 180000 });
     await page!.locator('.preview-panel').getByText(oracle.search.name, { exact: true }).waitFor();
   }
   checks.push('actual UI scoped name/content search and locate');
@@ -187,8 +187,8 @@ try {
   await unlock();
   const search = page!.getByRole('region', { name: '原生检材搜索' });
   await search.getByText('搜索历史', { exact: true }).click();
+  await search.getByRole('button', { name: '查看命中列表', exact: true }).first().click();
   await search.getByRole('button', { name: '查看命中', exact: true }).first().click();
-  await search.getByRole('button', { name: '定位命中', exact: true }).first().click();
   await openPreviewProvenance(page!);
   await page!.locator('.preview-source').filter({ hasText: 'BitLocker 解锁文件' }).waitFor();
   checks.push('reopen and restart relock; persisted search history and re-unlock locate');

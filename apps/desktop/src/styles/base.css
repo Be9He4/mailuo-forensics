@@ -695,3 +695,22 @@ main {
   color: var(--error);
   font-size: var(--fs-sm);
 }
+
+.topbar-search:not(:focus-within) .quick-search-scope,
+.topbar-search:focus-within kbd {
+  display: none;
+}
+
+.quick-search-scope {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  max-width: 53%;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.quick-search-scope > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

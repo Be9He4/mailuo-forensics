@@ -441,13 +441,14 @@ function handleMenuAction(actionId: string) {
             v-for="item in entries"
             :key="item.path"
             :class="{
-              selected: (cursor ?? selected?.path) === item.path,
+              selected: selected?.path === item.path,
               'deleted-entry': item.deleted,
               'context-target': menuTarget?.path === item.path,
             }"
             @click="openRow(item)"
             @contextmenu.prevent="openContextMenu($event, item)"
             :aria-disabled="browseBusy"
+            :aria-selected="selected?.path === item.path"
             :tabindex="!browseBusy && tabStop === item.path ? 0 : -1"
             @keydown="onRowKeydown($event, item)"
           >
@@ -459,7 +460,6 @@ function handleMenuAction(actionId: string) {
                 :checked="selectedFiles.has(item.path)"
                 :disabled="!item.readable || browseBusy || nativeFileBusy || loading"
                 @click.stop
-                @keydown.stop
                 @change="emit('toggleBatch', item)"
               />
               <Folder v-if="item.kind === 'directory'" :size="15" class="folder-color" />

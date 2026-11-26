@@ -8,6 +8,7 @@ import type {
   Workspace,
 } from '../../../../packages/contracts/src/index';
 import { invoke } from '../lib/bridge';
+import type { QuickSearch, SearchView } from '../lib/search-state';
 
 export const useWorkspace = defineStore('workspace', () => {
   const workspace = ref<Workspace | null>(null);
@@ -18,7 +19,8 @@ export const useWorkspace = defineStore('workspace', () => {
   const error = ref('');
   const loading = ref(false);
   const bookmarkLocation = ref<BookmarkLocation>();
-  const quickSearch = ref<{ query: string; nonce: number }>();
+  const quickSearch = ref<QuickSearch>();
+  const browserSearchView = ref<SearchView>();
   let cachedCapabilities: Workspace['capabilities'] | null = null;
   let cachedBaseline: Workspace['baseline'] | null = null;
 
@@ -108,6 +110,7 @@ export const useWorkspace = defineStore('workspace', () => {
     loading,
     bookmarkLocation,
     quickSearch,
+    browserSearchView,
     refresh,
     observeTask,
     run,

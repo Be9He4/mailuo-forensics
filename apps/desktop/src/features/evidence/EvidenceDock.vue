@@ -15,6 +15,7 @@ import type {
   Preview,
   SearchLocation,
 } from '@contracts';
+import type { QuickSearch } from '../../lib/search-state';
 import SearchPanel from '../SearchPanel.vue';
 import TimelinePanel from '../TimelinePanel.vue';
 import RecoveryPanel from '../RecoveryPanel.vue';
@@ -35,13 +36,14 @@ const props = defineProps<{
   selectedEvidence: string;
   viewRevision: number;
   selectedVolume?: string;
+  browsedVolume?: string;
   released: boolean;
   busy: boolean;
   nativeFileBusy: boolean;
   selectedFile?: FileRecord | null;
   selectedNodeIds: ReadonlySet<string>;
   selectionEpoch: number;
-  quickQuery?: { query: string; nonce: number };
+  quickQuery?: QuickSearch;
   opened?: unknown;
   active: boolean;
   shortcut: string;
@@ -51,8 +53,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:dockTab': [tab: DockTab];
   collapse: [];
-  located: [value: SearchLocation];
-  prepared: [];
+  viewHit: [value: SearchLocation];
+  directoryHit: [value: SearchLocation];
   nativeCaseOpened: [];
   viewChanged: [volume?: string];
   tagsSaved: [];
@@ -167,15 +169,19 @@ function selectTab(tab: string) {
           v-show="activeTab === 'search' && dockTab !== 'bcp'"
           :key="selectedEvidence + ':' + viewRevision"
           :volume-key="selectedVolume"
+          :browsed-volume="browsedVolume"
           :evidence-id="selectedEvidence"
+          :evidence-name="source.name"
+          :view-revision="viewRevision"
+          :released="released"
           :busy="busy"
           :native-active="!released && active && activeTab === 'search' && dockTab !== 'bcp'"
           :selected-node-ids="selectedNodeIds"
           :selection-epoch="selectionEpoch"
           :batch-available="!released"
           :quick-query="quickQuery"
-          @located="emit('located', $event)"
-          @prepared="emit('prepared')"
+          @view-hit="emit('viewHit', $event)"
+          @directory-hit="emit('directoryHit', $event)"
           @add-to-batch="(loc, epoch) => emit('addToBatch', loc, epoch)"
         />
 

@@ -29,6 +29,7 @@ import EvidenceBrowser from './features/EvidenceBrowser.vue';
 import CapabilityMatrix from './features/CapabilityMatrix.vue';
 import Acquisition from './features/Acquisition.vue';
 import UiDialog from './ui/UiDialog.vue';
+import { searchScopeLabel } from './lib/search-state';
 import { taskStateText } from './lib/task-state';
 import { useMediaQuery } from './lib/useMediaQuery';
 import { compactSearchQuery } from './lib/split-pane';
@@ -63,6 +64,22 @@ watch([quickQuery, () => store.activeCaseId], () => {
   quickSearchError.value = '';
 });
 const quickSearchInput = ref<HTMLInputElement | null>(null);
+const quickEvidence = computed(() => {
+  const selected = store.evidence.find(({ id }) => id === store.selectedEvidenceId);
+  if (selected?.kind === 'native') return selected;
+  // Starting outside the workbench may choose the first native source; a
+  // query from within the workbench must not replace the browsed evidence.
+  return store.page === 'evidence' ? undefined : store.evidence.find((e) => e.kind === 'native');
+});
+const quickVolume = computed(() => {
+  const view = store.browserSearchView;
+  return view && view.evidenceId === quickEvidence.value?.id ? view.volumeKey : undefined;
+});
+const quickScope = computed(() =>
+  quickEvidence.value
+    ? searchScopeLabel(quickEvidence.value.name, quickVolume.value)
+    : '请先选择可搜索的原生检材。',
+);
 
 const compactSearch = useMediaQuery(compactSearchQuery);
 const searchOpen = ref(false);
@@ -238,20 +255,27 @@ function submitQuickSearch() {
     quickSearchError.value = '请先打开活动案件。';
     return;
   }
-  const nativeList = store.evidence.filter((e) => e.kind === 'native');
-  if (!nativeList.length) {
-    quickSearchError.value = '请先登记原生检材，再搜索文件名。';
+  const source = quickEvidence.value;
+  if (!source) {
+    quickSearchError.value = '请先打开要搜索的原生检材。';
     return;
   }
-  if (!nativeList.some((e) => e.id === store.selectedEvidenceId))
-    store.selectedEvidenceId = nativeList[0].id;
+  if (store.browserSearchView?.evidenceId === source.id && store.browserSearchView.released) {
+    quickSearchError.value = '请重新打开当前检材后再搜索。';
+    return;
+  }
+  const request = {
+    caseId: store.activeCaseId,
+    evidenceId: source.id,
+    volumeKey: quickVolume.value,
+    browseVolume: store.browserSearchView?.browseVolume,
+    query: text,
+  };
   quickSearchError.value = '';
   store.error = '';
   closeSearch();
-  store.page = 'evidence';
-  void nextTick(() => {
-    store.quickSearch = { query: text, nonce: Date.now() };
-  });
+  if (store.page !== 'evidence') store.openEvidence(source.id);
+  store.quickSearch = request;
 }
 
 let timer: ReturnType<typeof setInterval>;
@@ -417,6 +441,7 @@ function toggleTheme() {
           ref="quickSearchInput"
           v-model="quickQuery"
           aria-label="全局文件名搜索"
+          aria-describedby="quick-search-scope"
           placeholder="在当前原生检材搜索文件名…"
           maxlength="256"
         />
@@ -433,6 +458,18 @@ function toggleTheme() {
         >
           <X :size="14" />
         </button>
+        <span
+          v-show="!quickSearchError"
+          id="quick-search-scope"
+          class="quick-search-scope"
+          :title="quickScope"
+        >
+          <template v-if="quickEvidence">
+            <span>{{ quickEvidence.name }}</span>
+            <span>· {{ quickVolume ? '卷 ' + quickVolume : '全部可搜索卷' }}</span>
+          </template>
+          <span v-else>{{ quickScope }}</span>
+        </span>
         <kbd v-if="!compactSearch">Ctrl K</kbd>
         <p v-if="quickSearchError" class="quick-search-error" role="alert">
           {{ quickSearchError }}
