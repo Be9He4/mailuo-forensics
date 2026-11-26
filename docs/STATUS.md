@@ -1,5 +1,11 @@
 # 开发状态
 
+**2026-11-26 · WI01～WI14 固定源码盘点（规划）**
+
+- [盘点与实施计划](acceptance/WI-INVENTORY-0.10.0.md) · [机器清单](generated/wi-inventory-0.10.0.json)：**401 个可独立验收子项**，inventoried 0、mapped 40、implemented 36、verified 48、blocked 275、excluded-with-reason 2。48 项仅指 47 个合成事件投影与 1 个历史独立 Windows EVTX 候选场景，不是当前生产 Windows 验收；旧函数/回调索引不计数。
+- **关键缺口：** 固定采集器的 `--json` 仍由 GPUI 可执行文件承载，stdout 是阶段文本，逐源错误／截断不完整；模块与本机文件预览是按需入口，处置不经过生产应用。建议 W1 独立 console worker → W2 逐源读取 → W3 研判和导出 → W4 单独授权处置。阻塞条件：Windows x64 构建与多权限测试环境、可复位处置 VM、代表性的 EVTX/XML 与策略/文件夹具。
+- **验收校验：** 独立清单不进入当前发布门禁。改动前后 `pnpm test:acceptance` 同为 26 项中 4 项失败；`pnpm acceptance:check` 同为退出 1，原因包括已有 baseline.lock 登记漂移、历史回执缺失及若干证据摘要不符。[对比日志](../.work/wi-inventory-N2H4Gj/)；未改登记、政策锁、业务代码或子模块，未运行采集或处置。
+
 **2026-11-26 · 阶段 U6 P1（U6-01／02）：保留检索现场，区分 SQLite 失败**
 
 - **U6-02 · SQLite：** 复评的 `sample.sqlite` 是 24 字节纯文本。固定 CLI 将部分架构探测失败归为 `SQLITE_LOCKED`，适配器与界面原先直接透传。现在适配器区分密钥、格式不明、其他读取失败；仅在已声明 SQLCipher 或实际提供密钥、且诊断吻合时提示密钥。底层码和消息可从「技术详情」查看。契约增补可选 `formatHint`、`sqliteFailure`，既有请求与响应继续兼容。
