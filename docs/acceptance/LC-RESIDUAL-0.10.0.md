@@ -44,8 +44,8 @@
 | LC-045 | files ancestors list | 未打开案件时显式拒绝定位 | searches.locate，应用从搜索结果定位；任意原生节点祖先链待对照（p0-02-lc-core.json） | 按命令准备文件系统或解析器夹具，核对字段、错误及限制 |
 | LC-046 | files lookup | FAT12卷相对路径定位与浏览节点相同 | 待定位 | 按命令准备文件系统或解析器夹具，核对字段、错误及限制 |
 | LC-047 | files docker get／files docker build | 待实测 | 待定位 | 本地离线容器归档和缺层夹具，核对重建、来源和失败 |
-| LC-051 | files media create | 待实测 | files.richPrepare，应用预览租约和已核对字节流；原生媒体临时文件接口另验（rich-0.10.0-native.json） | 按命令准备文件系统或解析器夹具，核对字段、错误及限制 |
-| LC-052 | files media release | 待实测 | files.richRelease，应用租约释放和读取流清理；原生释放接口另验（rich-0.10.0-native.json） | 按命令准备文件系统或解析器夹具，核对字段、错误及限制 |
+| LC-051 | files media create | E6-B：合成 WAV 和直接 CLI 逐字节／SHA-256 一致 | `files.nativeMediaCreate` → 检视器「媒体与识别」，校验受控路径与实际长度；不同于 `files.richPrepare` | Windows x64；真实大媒体与坏区上的上游物化行为 |
+| LC-052 | files media release | E6-B：固定 CLI 仅撤销引用，应用在最后一个租约释放时立即删除 | `files.nativeMediaRelease` → 手动释放；切文件／检材、关案、会话和进程退出清理 | Windows x64；播放器持有文件句柄时的行为 |
 | LC-054 | files text get | UTF-8文本及原始换行 | files.preview，应用字节预览；原生文本解码、编码及错误差分待扩充（p0-02-lc-core.json） | 按命令准备文件系统或解析器夹具，核对字段、错误及限制 |
 | LC-055 | files content get | 文件节点、字节数和起始魔数 | files.preview，应用返回节点及范围字节；原生熵及数据段字段无对应证据（p0-02-lc-core.json） | 按命令准备文件系统或解析器夹具，核对字段、错误及限制 |
 | LC-056 | files export | 直接单文件导出字节对照 | files.export，应用异步导出及输出边界；原生直接导出已另测（p0-02-lc-core.json） | 按命令准备文件系统或解析器夹具，核对字段、错误及限制 |
@@ -95,8 +95,8 @@
 | LC-108 | bitlocker vmks unlock | 待实测 | 待定位 | 自有内存夹具及VMK正确性对照，不扫描本机内存 |
 | LC-109 | bitlocker export | 待实测 | 待定位 | 自有加密镜像及密钥夹具，核对只读、错误凭据与完整明文 |
 | LC-110 | images hash | 严格RAW逻辑读取SHA-256与合成输入字节对照 | evidence.hash，应用逻辑哈希与物理源哈希分开；同步RAW验证仅覆盖SHA-256（logical-hash-0.10.0-native.json） | 按命令验证镜像读取模式、格式、身份、故障与输出边界 |
-| LC-111 | files qr-codes scan | 待实测 | 待定位 | 已知二维码及损坏图像，核对解码和空结果 |
-| LC-112 | files ocr scan | 待实测 | 待定位 | 固定模型和已知文档，核对模型缺失、多语种及识别差异 |
+| LC-111 | files qr-codes scan | E6-B：轻量构建禁用态原生错误及启用指引差分一致 | `files.qrScan` → 检视器「媒体与识别」显式运行 | `limited`：待 OpenCV contrib（wechat_qrcode）＋LLVM 完整构建与合成二维码 |
+| LC-112 | files ocr scan | E6-B：轻量构建禁用态原生错误及启用指引差分一致 | `files.ocrScan` → 检视器「媒体与识别」显式运行 | `limited`：固定 PP-OCRv6 模型在库，CPU 构建首个缺失的离线 Cargo 依赖为 `ab_glyph 0.2.32`；待真实识别差分 |
 | LC-113 | images os detect | 待实测 | 待定位 | 按命令验证镜像读取模式、格式、身份、故障与输出边界 |
 | LC-114 | images platform detect | 待实测 | 待定位 | 按命令验证镜像读取模式、格式、身份、故障与输出边界 |
 | LC-115 | plugins list | 待实测 | 待定位 | 固定插件包、离线隔离宿主和合成案件台账，核对执行与错误 |

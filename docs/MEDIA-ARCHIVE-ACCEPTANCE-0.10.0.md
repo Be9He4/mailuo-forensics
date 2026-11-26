@@ -30,7 +30,7 @@ MediaRecorder的WebM以流式头输出；夹具生成器在登记前补入标准
 
 ## 复现与证据
 
-顺序执行`pnpm test:media:prepare`、`pnpm test:media:native`、`pnpm test:media:desktop`、`pnpm test:media:source`。夹具依赖当前本机Python的OpenCV／pyzipper和`C:\Program Files\7-Zip\7z.exe`；它们是合成验收依赖，不是产品新增运行服务。C:\forensics\tools中的独立7z工具不支持ZIP，本轮使用本机完整7-Zip，没有替换或配置原工具。
+顺序执行`pnpm test:media:prepare`、`pnpm test:media:native`、`pnpm test:media:desktop`、`pnpm test:media:source`。夹具依赖本机 Python 的 OpenCV／pyzipper 和完整 7-Zip；Windows 默认 `C:\Program Files\7-Zip\7z.exe`，Linux 默认使用 PATH 上的 `7z`，可用 `MAILUO_7ZIP` 指定。这些只用于合成验收。C:\forensics\tools中的独立7z工具不支持ZIP，本轮使用本机完整7-Zip，没有替换或配置原工具。
 
 - media-0.10.0-fixtures.json／对应.work内fixture-oracles.json：同一运行目录、已知内容、Python SHA、原时间和独立解码数据。
 - media-0.10.0-native.json：13文件实际CLI准备、SHA／末端Range、大小拒绝、取消及跨案件租约。

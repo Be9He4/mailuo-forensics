@@ -1,5 +1,18 @@
 # 开发状态
 
+**2026-11-26 · 阶段 E6-B：范围读取、原生媒体租约与可选识别**
+
+| 编号 | 桌面入口与实现 | 平台档 |
+| --- | --- | --- |
+| LC-050 | 文件检视器 → 字节与字符串 → 范围读取；`files.preview → files read`，u64 十进制偏移、每次至多 64 KiB，可直接跳转或读下一段。固定目录确认为 [`fs_read_large` 的替代入口](acceptance/LC-SUPERSEDED-0.10.0.md)。 | linux |
+| LC-051／052 | 文件检视器 → 预览 → 媒体与识别 → 原生媒体临时文件；显示路径、租约 ID 和字节数，可手动释放。切文件／检材（包括迟到的创建回包）、关案、释放会话、退出均清理。固定 CLI 只撤销引用；应用最后一次释放即删除副本，重复或未知租约明确报错，不关闭健康会话。与「原类型」独立持有，在关闭案件或释放检材时一起清理。 | linux |
+| LC-111／112 | 文件检视器 → 预览 → 媒体与识别 → 二维码识别／文字识别（OCR）；显式触发，保留原生错误码和启用指引。「关于」与检视器均显示实际 CLI 特性状态。 | limited |
+
+- **原生差分：** [合成样本及回执](../.work/lc-e6b-native-I3ABHG/result.json)。在偏移 `4294967431` 读取与已知字节一致；跨 EOF 的 64 KiB 请求返回 26 字节，恰好 EOF 返回 0 字节。损坏的合成 EWF 和直接 CLI 均返回 `readFaultsDetected`，不发布补零字节。844 字节 WAV 副本与源文件、直接 CLI 逐字节及 SHA-256 一致；验证共享副本最后一次释放删除、会话／案件／应用退出清理。合成源 SHA-256 前后一致。
+- **可选构建：** 默认固定 Linux CLI 报告 `qrcode=false`、`ocr=false`、`ocrCuda=false`。二维码和 OCR 均实测原生 `internal` 错误与指引，未返回命中列表。二维码完整构建缺系统 OpenCV contrib（`wechat_qrcode`）；Python 合成夹具依赖不等于 C++ 构建依赖。OCR CPU 管线无需 OpenCV，固定 PP-OCRv6 检测／识别模型及词典均在库；[隔离离线构建](../.work/lc-e6b-ocr-cli/build.log)先被未缓存的锁定依赖 `ab_glyph 0.2.32` 阻塞。未覆盖启用态真实识别；依赖就绪后，用 `MAILUO_LC_CLI=<隔离构建的 CLI> MAILUO_FIXTURE_PYTHON=<带 OpenCV 的夹具 Python> node --import tsx scripts/verify-lc-media-optional-e6b.ts --optional-build` 单列运行。
+- **生产桌面与回归：** [WSLg Electron 45 截图与结果](../.work/lc-e6b-desktop-9mjdlK/)验证有界续读、租约准备／释放、显式识别、切文件／释放会话丢弃迟到回包，0 `pageErrors`，源 SHA-256 前后一致。[`pnpm check` 日志](../.work/lc-e6b-regress-jkh64W/check.log)通过（65 个测试文件，443 项通过，4 项跳过）；[`smoke-rich-preview`、`smoke-media-archive`、`smoke-ui-u4`、`smoke-desktop`](../.work/lc-e6b-regress-jkh64W/smokes.tsv)全部通过。Windows x64 Release CLI／生产桌面待复验。
+- **153 项台账：** 144 项已有接入路径（31 `both`、93 `linux`、20 `limited`，含替代流程），剩余 9 项待 Windows：LC-011 物理磁盘枚举；LC-090 只读挂载、091 卸载、092 列表、093 SMB 共享、094 取消共享、095 推荐挂载点、096 枚举挂载点、097 创建文件夹挂载点。固定基线、子模块指针及工作区 schema v10 不变。
+
 **2026-11-26 · 阶段 E6-A：原生案件登记簿、会话检材与受控路径**
 
 - **案件概览 → 原生会话检材与原生案件台账：** LC-007（活动会话镜像，与工作区检材清单分开）、LC-142／143／146（原生案件枚举、移除、改名）、LC-149／150（原生检材台账、源缺失与移除）。两种移除均需二次确认，清理的是原生台账及派生文件，保留原始检材及工作区登记。原生案件锁定时拒写；切检材或释放会话后不应用旧回包。
