@@ -1,5 +1,11 @@
 # 开发状态
 
+**2026-11-26 · U5 收官复评：24 / 40，未达 33 / 40**
+
+- **趋势 24 → 25 → 24。** A 盲评按历史 10 维 rubric 得 24 分；B 用三视口、双主题实测 213 个状态，不另计分；插件卸载的六个组合未覆盖。旧版窄窗检视器挤压未复现，本次已测正文均 ≥380 px；未发现 P0。
+- **P1：** 检索后浏览位置会被重置，命中「定位」只改检视器而未同步文件表；非 SQLite 文件的校验失败被呈现为「已加密」。任务中心的终态可读性、对比度、首次登记和空态纳入 [U6 验收条目](PLAN-UI-REFINEMENT-0.10.0.md#阶段-u6保持调查上下文明确失败与下一步)，本轮未改业务代码。
+- **证据：** [复评快照](../.impeccable/critique/2026-11-26T11-20-16Z__apps-desktop.md) · [盲评走查](../.work/ui-u5-critique-BdqO4l/a/existing-fixture/) · [渲染覆盖矩阵](../.work/ui-u5-critique-BdqO4l/b/assessment-b.json)。原始 CDP JSON 和图像均在 `.work/ui-u5-critique-BdqO4l/`。仅在 Linux WSLg 测试生产 Electron 45 和固定 Linux CLI；Windows x64 生产桌面、Release CLI 与 125%／150% 实际系统缩放仍待复验。
+
 **2026-11-26 · UI 精修 U2～U5 分阶段提交**
 
 - 阶段提交（U2、U3、U4、U5 第一批、U5 第二批）：`363e224`、`342c12f`、`797322f`、`538ca02`、`9872cb6`。
