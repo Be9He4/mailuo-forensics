@@ -1,3 +1,4 @@
+import { NativeSqliteError } from '@adapters/native-sqlite-error';
 import { raidCryptoSourceIds } from '@adapters/native-raid-crypto';
 import { queryEngineModules } from '@adapters/native-inspect-tools';
 import { csvOutputCheck } from '@adapters/csv-output-check';
@@ -389,6 +390,7 @@ export async function createApplication(options: {
   }
   async function invoke(raw: unknown): Promise<AppResponse> {
     let leave: (() => void) | undefined;
+    let sqliteRead = false;
     try {
       if (closed) throw new AppError('WORKSPACE_CLOSED', '工作区已关闭');
       const parsed = requestSchema.safeParse(raw);
@@ -400,6 +402,7 @@ export async function createApplication(options: {
             .join('; '),
         );
       const request = parsed.data;
+      sqliteRead = request.operation.startsWith('files.sqlite');
       if (!savedReads.has(request.operation)) {
         const owner =
           'caseId' in request
@@ -1245,6 +1248,7 @@ export async function createApplication(options: {
           data = await evidence.sqlite(request.evidenceId, request.path, {
             kind: 'schema',
             key: request.key,
+            formatHint: request.formatHint,
           });
           break;
         case 'files.sqliteRows':
@@ -1259,6 +1263,7 @@ export async function createApplication(options: {
             data = await evidence.sqlite(request.evidenceId, request.path, {
               kind: 'recovery',
               key: request.key,
+              formatHint: request.formatHint,
             });
           } finally {
             release();
@@ -1453,6 +1458,9 @@ export async function createApplication(options: {
         error: {
           code: error instanceof AppError ? error.code : 'IO_ERROR',
           message: errorMessage(error),
+          ...(sqliteRead && {
+            sqliteFailure: error instanceof NativeSqliteError ? error.sqliteFailure : 'read-failed',
+          }),
         },
       };
     } finally {

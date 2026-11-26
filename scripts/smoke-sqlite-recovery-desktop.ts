@@ -75,12 +75,13 @@ try {
   await page.locator('td[aria-label="enc_v4.db"]').click();
   await openInspectorTab(page, 'SQLite');
   assert.equal(await panel.locator('.sqlite-recovery').count(), 0);
+  await panel.getByLabel('已确认来源为 SQLCipher').check();
   await panel.getByRole('button', { name: '读取 SQLite 结构', exact: true }).click();
-  await panel.getByRole('alert').filter({ hasText: 'SQLITE_LOCKED' }).waitFor();
+  await panel.getByRole('alert').getByText('未能解锁 SQLCipher 数据库').waitFor();
   await panel.getByText('SQLCipher 密钥与兼容参数（仅当前视图内存）', { exact: true }).click();
   await panel.getByLabel('口令', { exact: true }).fill('SYNTHETIC_WRONG_KEY');
   await panel.getByRole('button', { name: '读取 SQLite 结构', exact: true }).click();
-  await panel.getByRole('alert').filter({ hasText: 'SQLITE_LOCKED' }).waitFor();
+  await panel.getByRole('alert').getByText('未能解锁 SQLCipher 数据库').waitFor();
   await panel.getByLabel('口令', { exact: true }).fill('correct horse battery staple');
   await panel.getByRole('button', { name: '读取 SQLite 结构', exact: true }).click();
   await panel.getByLabel('SQLite 表', { exact: true }).waitFor();

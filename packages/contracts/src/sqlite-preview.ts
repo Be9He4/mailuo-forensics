@@ -139,7 +139,11 @@ export const sqliteKeySchema = z
     kdfIter: z.number().int().min(1).max(4294967295).optional(),
   })
   .refine((v) => !(v.passphrase && v.rawHexKey), '口令与原始密钥只能选一种');
+export const sqliteFailureSchema = z.enum(['key-required', 'format-unrecognized', 'read-failed']);
+export type SqliteFailure = z.infer<typeof sqliteFailureSchema>;
+export const sqliteFormatHintSchema = z.literal('sqlcipher');
 export type SqliteReadOptions = {
+  formatHint?: z.infer<typeof sqliteFormatHintSchema>;
   kind: 'schema' | 'rows' | 'recovery';
   table?: string;
   offset?: string;

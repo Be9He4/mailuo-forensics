@@ -25,7 +25,31 @@ assert.equal(oracle.get()!.precise, 9223372036854775807n);
 for (const suffix of ['', '-wal', '-shm'])
   await copyFile(join(build, 'known.sqlite' + suffix), join(source, 'known.sqlite' + suffix));
 db.close();
-const files = ['known.sqlite', 'known.sqlite-wal', 'known.sqlite-shm'];
+// Use the U4/U5 non-database sample bytes unchanged; the plain sample is a
+// separate copy of the existing WAL fixture, with its matching sidecars.
+for (const suffix of ['', '-wal', '-shm'])
+  await copyFile(join(source, 'known.sqlite' + suffix), join(source, 'sample.sqlite' + suffix));
+assert.equal(
+  (await readFile(join(source, 'sample.sqlite'))).subarray(0, 16).toString(),
+  'SQLite format 3\0',
+);
+await writeFile(join(source, 'not-sqlite.sqlite'), 'fixture; schema not read');
+await writeFile(join(source, 'truncated.sqlite'), 'SQLite format');
+await copyFile(
+  resolve('third-party/LovelyCarve/src-tauri/vendor/sqlite-core/tests/data/sqlcipher/enc_v4.db'),
+  join(source, 'enc_v4.db'),
+);
+const files = [
+  'known.sqlite',
+  'known.sqlite-wal',
+  'known.sqlite-shm',
+  'sample.sqlite',
+  'sample.sqlite-wal',
+  'sample.sqlite-shm',
+  'not-sqlite.sqlite',
+  'truncated.sqlite',
+  'enc_v4.db',
+];
 const hashes = async () =>
   Promise.all(
     files.map(async (f) =>
@@ -133,6 +157,33 @@ try {
     orderBy: 'NONEXISTENT_COLUMN',
   });
   assert(!bad.ok);
+  const sqliteAt = async (name: string) => {
+    const selected = await findFile(app, evidence.id, name);
+    assert(selected);
+    return { operation: 'files.sqliteSchema', evidenceId: evidence.id, path: selected.path };
+  };
+  const diagnostics = [];
+  for (const name of ['not-sqlite.sqlite', 'truncated.sqlite', 'enc_v4.db']) {
+    const result = await app.invoke(await sqliteAt(name));
+    assert(!result.ok, name);
+    assert.equal(result.error.sqliteFailure, 'format-unrecognized', JSON.stringify(result.error));
+    assert(result.error.code && result.error.message);
+    diagnostics.push({ name, ...result.error });
+  }
+  const enc = { ...(await sqliteAt('enc_v4.db')), formatHint: 'sqlcipher' };
+  for (const key of [undefined, { passphrase: 'SYNTHETIC_WRONG_KEY' }]) {
+    const result = await app.invoke({ ...enc, key });
+    assert(!result.ok);
+    assert.equal(result.error.sqliteFailure, 'key-required');
+    assert.match(result.error.message, /^SQLITE_LOCKED:/);
+    diagnostics.push(result.error);
+  }
+  const unlocked = await call('files.sqliteSchema', {
+    ...enc,
+    key: { passphrase: 'correct horse battery staple' },
+  });
+  assert.equal(unlocked.data.encrypted, true);
+  assert.equal(unlocked.data.tables.find((t: any) => t.name === 't').rowCount, '3');
   assert.deepEqual(await hashes(), before);
   await writeFile(
     join(root, 'application-rows.json'),
@@ -156,7 +207,8 @@ try {
         sourceHashes: Object.fromEntries(files.map((name, index) => [name, before[index]])),
         descendingSort: true,
         invalidSortRejected: true,
-        encryptedAccepted: false,
+        encryptedAccepted: true,
+        diagnostics,
         deletedRecoveryAccepted: false,
         newHostCollectionExecuted: false,
       },

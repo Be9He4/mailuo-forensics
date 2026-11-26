@@ -31,8 +31,14 @@ export const bridge: AppBridge = window.mailuo ?? {
     return null;
   },
 };
+export class BridgeError extends Error {
+  constructor(readonly response: Extract<AppResponse, { ok: false }>['error']) {
+    super(`${response.code} · ${response.message}`);
+  }
+}
+
 export async function invoke<T>(request: AppRequest): Promise<T> {
   const response = await bridge.invoke(request);
-  if (!response.ok) throw new Error(`${response.error.code} · ${response.error.message}`);
+  if (!response.ok) throw new BridgeError(response.error);
   return response.data as T;
 }

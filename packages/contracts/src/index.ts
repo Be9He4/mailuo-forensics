@@ -1,7 +1,7 @@
 import { raidCryptoRequests } from './raid-crypto';
 export * from './raid-crypto';
 import { z } from 'zod';
-import { sqliteKeySchema } from './sqlite-preview';
+import { sqliteFailureSchema, sqliteFormatHintSchema, sqliteKeySchema } from './sqlite-preview';
 import { csvDelimiterSchema } from './csv-preview';
 export * from './csv-preview';
 import { structuredPreviewRequests } from './structured-preview';
@@ -260,12 +260,14 @@ export const requestSchema = z.discriminatedUnion('operation', [
     evidenceId: idSchema,
     path: z.string().min(1).max(4096),
     key: sqliteKeySchema.optional(),
+    formatHint: sqliteFormatHintSchema.optional(),
   }),
   z.object({
     operation: z.literal('files.sqliteRecovery'),
     evidenceId: idSchema,
     path: z.string().min(1).max(4096),
     key: sqliteKeySchema.optional(),
+    formatHint: sqliteFormatHintSchema.optional(),
   }),
   z.object({
     operation: z.literal('files.sqliteRows'),
@@ -281,6 +283,7 @@ export const requestSchema = z.discriminatedUnion('operation', [
     orderBy: z.string().max(4096).optional(),
     descending: z.boolean().default(false),
     key: sqliteKeySchema.optional(),
+    formatHint: sqliteFormatHintSchema.optional(),
   }),
   z.object({
     operation: z.literal('files.hash'),
@@ -864,9 +867,14 @@ export type Workspace = {
   environment: { platform: string; node: string; dataRoot: string };
   baseline: Record<string, unknown>;
 };
+export const appErrorSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+  sqliteFailure: sqliteFailureSchema.optional(),
+});
 export type AppResponse =
   | { ok: true; data: unknown }
-  | { ok: false; error: { code: string; message: string } };
+  | { ok: false; error: z.infer<typeof appErrorSchema> };
 export interface AppBridge {
   invoke(request: AppRequest): Promise<AppResponse>;
   chooseDirectory(): Promise<string | null>;

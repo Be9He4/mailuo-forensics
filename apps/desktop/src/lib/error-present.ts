@@ -18,3 +18,19 @@ export function presentError(cause: unknown) {
     raw,
   };
 }
+
+import type { SqliteFailure } from '../../../../packages/contracts/src/sqlite-preview';
+
+const sqliteReasons = {
+  'key-required': ['未能解锁 SQLCipher 数据库', '请提供密钥，或核对密钥与兼容参数后重试。'],
+  'format-unrecognized': [
+    '无法确认 SQLite 格式',
+    '请核对文件格式或来源，确认选中的是完整的 SQLite 数据库。',
+  ],
+  'read-failed': ['未能读取 SQLite', '请核对文件格式或来源；展开技术详情查看读取失败的原因。'],
+} as const satisfies Record<SqliteFailure, readonly [string, string]>;
+
+export function presentSqliteError(cause: unknown, failure?: SqliteFailure) {
+  const [title, detail] = sqliteReasons[failure ?? 'read-failed'];
+  return { ...presentError(cause), title, detail };
+}

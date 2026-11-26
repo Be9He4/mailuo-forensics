@@ -2,7 +2,9 @@
 import { ref, watch, onBeforeUnmount, computed } from 'vue';
 import type { SqliteReadResult } from '../../../../packages/contracts/src/index';
 import SourceRefDetails from './SourceRefDetails.vue';
-import { invoke } from '../lib/bridge';
+import { BridgeError, invoke } from '../lib/bridge';
+import { presentSqliteError } from '../lib/error-present';
+import UiPresentedError from '../ui/UiPresentedError.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 
 const sqliteRecoveryColumns: DataTableColumn[] = [
@@ -52,11 +54,12 @@ const recoveredColumns = computed(() =>
       })),
 );
 const busy = ref(false),
-  error = ref(''),
+  error = ref<ReturnType<typeof presentSqliteError>>(),
   table = ref(''),
   offset = ref('0'),
   sort = ref(''),
   descending = ref(false);
+const declaredCipher = ref(false);
 const passphrase = ref(''),
   rawKey = ref(''),
   compatibility = ref(''),
@@ -69,12 +72,13 @@ function reset() {
   result.value = undefined;
   recovery.value = undefined;
   recoveryPage.value = 0;
-  error.value = '';
+  error.value = undefined;
   busy.value = false;
   table.value = '';
   offset.value = '0';
   sort.value = '';
   descending.value = false;
+  declaredCipher.value = false;
   passphrase.value = '';
   rawKey.value = '';
   compatibility.value = '';
@@ -83,19 +87,23 @@ function reset() {
 }
 watch(() => [props.evidenceId, props.path, props.revision], reset, { flush: 'sync' });
 onBeforeUnmount(reset);
-function key() {
+function cipherOptions() {
+  if (!declaredCipher.value) return {};
   return {
-    passphrase: passphrase.value || undefined,
-    rawHexKey: rawKey.value || undefined,
-    compatibility: compatibility.value ? Number(compatibility.value) : undefined,
-    pageSize: pageSize.value ? Number(pageSize.value) : undefined,
-    kdfIter: kdfIter.value ? Number(kdfIter.value) : undefined,
+    formatHint: 'sqlcipher' as const,
+    key: {
+      passphrase: passphrase.value || undefined,
+      rawHexKey: rawKey.value || undefined,
+      compatibility: compatibility.value ? Number(compatibility.value) : undefined,
+      pageSize: pageSize.value ? Number(pageSize.value) : undefined,
+      kdfIter: kdfIter.value ? Number(kdfIter.value) : undefined,
+    },
   };
 }
 async function schema() {
   const g = ++generation;
   busy.value = true;
-  error.value = '';
+  error.value = undefined;
   digest.value = undefined;
   result.value = undefined;
   recovery.value = undefined;
@@ -108,11 +116,15 @@ async function schema() {
       operation: 'files.sqliteSchema',
       evidenceId: props.evidenceId,
       path: props.path,
-      key: key(),
+      ...cipherOptions(),
     });
     if (g === generation && r.kind === 'schema') digest.value = r;
   } catch (e) {
-    if (g === generation) error.value = String(e);
+    if (g === generation)
+      error.value = presentSqliteError(
+        e,
+        e instanceof BridgeError ? e.response.sqliteFailure : undefined,
+      );
   } finally {
     if (g === generation) busy.value = false;
   }
@@ -121,7 +133,7 @@ async function rows(next = '0') {
   if (!table.value) return;
   const g = ++generation;
   busy.value = true;
-  error.value = '';
+  error.value = undefined;
   result.value = undefined;
   recovery.value = undefined;
   recoveryPage.value = 0;
@@ -135,14 +147,18 @@ async function rows(next = '0') {
       pageSize: 50,
       orderBy: sort.value || undefined,
       descending: descending.value,
-      key: key(),
+      ...cipherOptions(),
     });
     if (g === generation && r.kind === 'rows') {
       result.value = r;
       offset.value = r.data.offset;
     }
   } catch (e) {
-    if (g === generation) error.value = String(e);
+    if (g === generation)
+      error.value = presentSqliteError(
+        e,
+        e instanceof BridgeError ? e.response.sqliteFailure : undefined,
+      );
   } finally {
     if (g === generation) busy.value = false;
   }
@@ -154,7 +170,7 @@ function selectTable() {
 async function recover() {
   const g = ++generation;
   busy.value = true;
-  error.value = '';
+  error.value = undefined;
   digest.value = undefined;
   result.value = undefined;
   recovery.value = undefined;
@@ -164,11 +180,15 @@ async function recover() {
       operation: 'files.sqliteRecovery',
       evidenceId: props.evidenceId,
       path: props.path,
-      key: key(),
+      ...cipherOptions(),
     });
     if (g === generation && r.kind === 'recovery') recovery.value = r;
   } catch (e) {
-    if (g === generation) error.value = String(e);
+    if (g === generation)
+      error.value = presentSqliteError(
+        e,
+        e instanceof BridgeError ? e.response.sqliteFailure : undefined,
+      );
   } finally {
     if (g === generation) busy.value = false;
   }
@@ -187,7 +207,11 @@ function turn(delta: bigint) {
       原生只读 SQLite 分析。显示实际读取的 WAL 来源；BLOB
       仅显示字节数，文本按原引擎限制截断。恢复候选包含历史版本和残留，不等同已证实的删除事实。
     </p>
-    <details>
+    <label>
+      <input v-model="declaredCipher" type="checkbox" :disabled="busy" />
+      已确认来源为 SQLCipher
+    </label>
+    <details v-if="declaredCipher">
       <summary>SQLCipher 密钥与兼容参数（仅当前视图内存）</summary>
       <p>
         原始密钥支持64个十六进制字符或附salt的96字符，允许0x前缀及空白。附salt密钥可读取结构和表记录；固定原生恢复接口不支持该形式，会明确报错。
@@ -225,7 +249,7 @@ function turn(delta: bigint) {
     <button class="button small" :disabled="busy" @click="schema">读取 SQLite 结构</button>
     <button class="button small" :disabled="busy" @click="recover">读取恢复候选</button>
     <p v-if="busy">正在读取 SQLite…</p>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <UiPresentedError v-if="error" :error="error" technical-details />
     <div v-if="recovery" class="sqlite-recovery">
       <p>
         恢复候选 {{ recovery.data.records.length }} · 未返回 {{ recovery.data.omitted }} · 页大小

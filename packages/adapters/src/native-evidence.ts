@@ -1,3 +1,4 @@
+import { NativeSqliteError } from './native-sqlite-error';
 import {
   assertRaidCryptoFile,
   cryptoTimeout,
@@ -2424,7 +2425,10 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
           ? 'files sqlite deleted-records list'
           : 'files sqlite rows list',
       args,
-    );
+    ).catch((error: unknown) => {
+      if (error instanceof AppError) throw new NativeSqliteError(error, options, node.size);
+      throw error;
+    });
     invariant(
       this.sessions.get(evidence.id)?.generation === state.generation,
       'ENGINE_SESSION_CLOSED',
