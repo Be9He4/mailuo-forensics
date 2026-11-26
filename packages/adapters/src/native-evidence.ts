@@ -1,3 +1,18 @@
+import {
+  nativeCaseProfile,
+  nativeCaseRegistry,
+  nativeLedger,
+  sessionImages,
+  type NativeScopedCaseRequest,
+  type NativeSystemRequest,
+} from '@contracts';
+import {
+  caseRegistry,
+  mapCaseSystemError,
+  runNativeSystem,
+  sourceState,
+  workspacePath,
+} from './native-case-system';
 import { NativeSqliteError } from './native-sqlite-error';
 import {
   assertRaidCryptoFile,
@@ -207,6 +222,198 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     string,
     { nativeCaseId: string; createdAt: string; updatedAt: string }
   >();
+  private caseSystemSession?: LovelyCarveSession;
+  private caseSystemControl(): LovelyCarveSession {
+    invariant(!this.closed, 'ENGINE_SESSION_CLOSED', '原生适配器已关闭');
+    return (this.caseSystemSession ??= this.sessionFactory(this.executable, this.dataRoot));
+  }
+  async nativeSystem(request: NativeSystemRequest) {
+    const session = this.caseSystemControl();
+    try {
+      if (request.operation === 'cases.nativeList')
+        return await caseRegistry(this.dataRoot, session);
+      return await runNativeSystem(this.dataRoot, session, request, this.desktopReveal);
+    } catch (error) {
+      if (
+        error instanceof AppError &&
+        error.code.startsWith('ENGINE_') &&
+        this.caseSystemSession === session
+      ) {
+        this.caseSystemSession = undefined;
+        await session.close();
+      }
+      mapCaseSystemError(error);
+    }
+  }
+  async nativeCaseSystem(
+    evidence: EvidenceRecord,
+    request: NativeScopedCaseRequest,
+    registeredSources: readonly string[],
+  ) {
+    const entry = this.sessions.get(evidence.id);
+    const { operation } = request;
+    try {
+      if (!entry && operation === 'evidence.nativeImages') {
+        await this.retiring.get(evidence.id);
+        const images = checked(
+          sessionImages,
+          await this.caseSystemControl().request('images list'),
+        );
+        invariant(
+          !this.sessions.has(evidence.id),
+          'NATIVE_VIEW_CHANGED',
+          '原生检材会话已打开，请重试',
+        );
+        return images;
+      }
+      if (operation === 'cases.nativeRemove') {
+        const directory = nativeCasePath(this.dataRoot, evidence);
+        await workspacePath(
+          this.dataRoot,
+          ['native-cases', evidence.caseId, evidence.id, 'case.db'].join('/'),
+        );
+        const rows = await this.nativeSystem({ operation: 'cases.nativeList' });
+        const registry = checked(nativeCaseRegistry, rows);
+        const found = registry.find((row) => row.dir === directory);
+        invariant(found, 'CASE_NOT_OPEN', '该检材没有工作区自管的原生案件登记');
+        invariant(!found.locked, 'CASE_LOCKED', '请先解锁原生案件');
+        if (found.missing) {
+          try {
+            await lstat(directory);
+            throw new AppError('CASE_IDENTITY', '台账不可读，不能确认案件身份及锁定状态');
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          }
+        }
+        if (!entry) {
+          await this.caseSystemControl().request('cases delete', { dir: directory }, undefined, {
+            force: true,
+          });
+        } else {
+          const { state, assertCurrent } = await this.currentView(evidence);
+          invariant(!state.activeDerived, 'DERIVED_VIEW_READ_ONLY', '请切回原始检材后操作原生案件');
+          if (state.caseReady) {
+            await this.assertNativeCase(evidence, assertCurrent, true);
+            await this.assertCaseSystemIdle(state, assertCurrent);
+          }
+          try {
+            await state.session.request('cases delete', { dir: directory }, undefined, {
+              force: true,
+              assertCurrent,
+            });
+          } finally {
+            // The native delete closes the active case even if a later cleanup fails.
+            await this.releaseGeneration(evidence.id, state.generation);
+          }
+        }
+        this.caseMetadata.delete(evidence.id);
+        const after = checked(
+          nativeCaseRegistry,
+          await this.nativeSystem({ operation: 'cases.nativeList' }),
+        );
+        invariant(
+          !after.some((row) => row.dir === directory),
+          'CASE_REMOVE_VERIFY',
+          '原生案件登记仍存在',
+        );
+        return { dir: directory, removed: true } as const;
+      }
+      if (operation !== 'evidence.nativeImages' && !entry)
+        throw new AppError('CASE_NOT_OPEN', '请先打开此检材的原生案件');
+      const { state, assertCurrent } = await this.currentView(evidence);
+      const send = async (command: string, args = {}, force?: true) => {
+        assertCurrent();
+        const reply = await state.session.request(command, args, undefined, {
+          force,
+          assertCurrent,
+        });
+        assertCurrent();
+        return reply;
+      };
+      if (operation === 'evidence.nativeImages')
+        return checked(sessionImages, await send('images list'));
+      await workspacePath(
+        this.dataRoot,
+        ['native-cases', evidence.caseId, evidence.id, 'case.db'].join('/'),
+      );
+      await this.assertNativeCase(
+        evidence,
+        assertCurrent,
+        operation !== 'cases.nativeEvidenceList',
+      );
+      if (operation === 'cases.nativeEvidenceList') {
+        const refs = checked(nativeLedger, await send('cases evidence list'));
+        const result = await Promise.all(
+          refs.map(async (ref) => ({
+            ...ref,
+            sourceState: await sourceState(ref.path, registeredSources),
+          })),
+        );
+        assertCurrent();
+        return result;
+      }
+      await this.assertCaseSystemIdle(state, assertCurrent);
+      if (operation === 'cases.nativeRename') {
+        const profile = checked(
+          nativeCaseProfile,
+          await send('cases edit', { name: request.name }),
+        );
+        const observed = checked(nativeCaseProfile, await send('cases get'));
+        invariant(
+          profile.id === observed.id &&
+            profile.name === observed.name &&
+            profile.name === request.name,
+          'CASE_RENAME_VERIFY',
+          '原生案件改名回读不一致',
+        );
+        return observed;
+      }
+      const before = checked(nativeLedger, await send('cases evidence list'));
+      invariant(
+        before.some((row) => row.imageId === request.imageId),
+        'CASE_EVIDENCE_NOT_FOUND',
+        '该检材未登记在当前原生案件',
+      );
+      const images = checked(sessionImages, await send('images list'));
+      invariant(
+        images.some((row) => row.id === request.imageId),
+        'CASE_EVIDENCE_OFFLINE',
+        '固定 CLI 只能移除当前已加载的原生检材；不可把台账路径作为重新打开的参数',
+      );
+      try {
+        const profile = checked(
+          nativeCaseProfile,
+          await send('cases evidence delete', { imageId: request.imageId }, true),
+        );
+        const after = checked(nativeLedger, await send('cases evidence list'));
+        invariant(
+          !after.some((row) => row.imageId === request.imageId),
+          'CASE_REMOVE_VERIFY',
+          '原生检材登记仍存在',
+        );
+        return profile;
+      } finally {
+        if (request.imageId === state.rootImageId)
+          await this.releaseGeneration(evidence.id, state.generation);
+      }
+    } catch (error) {
+      if (entry && error instanceof AppError && error.code.startsWith('ENGINE_'))
+        await this.releaseGeneration(evidence.id, entry.generation);
+      mapCaseSystemError(error);
+    }
+  }
+  private async assertCaseSystemIdle(state: SessionState, assertCurrent: () => void) {
+    const jobs = checked(
+      z.array(z.object({ status: z.string() })),
+      await state.session.request('tasks list'),
+    );
+    assertCurrent();
+    invariant(
+      !jobs.some(({ status }) => ['running', 'queued', 'cancelling', 'paused'].includes(status)),
+      'CASE_BUSY',
+      '原生任务尚未结束，请先完成或取消任务',
+    );
+  }
   async caseRuntime(evidence: EvidenceRecord): Promise<import('@contracts').NativeCaseRuntime> {
     const directory = nativeCasePath(this.dataRoot, evidence),
       base = {
@@ -367,6 +574,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     private readonly executable: string,
     factory?: (executable: string, cwd: string) => LovelyCarveSession,
     repoRoot?: string,
+    private readonly desktopReveal = false,
   ) {
     this.sessionFactory =
       factory ??
@@ -3214,6 +3422,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   async close(): Promise<void> {
     this.closed = true;
     await this.searchAdapter.close();
+    await this.caseSystemSession?.close();
     await Promise.all([...this.sessions.keys()].map((id) => this.release(id)));
     await Promise.allSettled([...this.retiring.values()]);
   }

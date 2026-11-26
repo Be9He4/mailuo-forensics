@@ -14,6 +14,7 @@ import { RichPreviewService } from '@modules/rich-preview/src/service';
 import { constants } from 'node:fs';
 import {
   caseFactsWrites,
+  nativeCaseSystemWrites,
   mactimeSummary,
   imageMultiDigest,
   requestSchema,
@@ -98,6 +99,7 @@ const exclusiveCaseOperations = new Set([
   'timezones.set',
   ...pluginCaseWrites,
   ...caseFactsWrites,
+  ...nativeCaseSystemWrites,
   'searches.export',
   'searches.delete',
   'recovery.delete',
@@ -137,6 +139,7 @@ export async function createApplication(options: {
   nativePort?: NativeEvidencePort;
   batchOutputPort?: BatchOutputPort;
   sequentialReadLimit?: number;
+  desktopReveal?: boolean;
 }) {
   const readLimit =
     options.sequentialReadLimit ?? Number(process.env.MAILUO_SEQUENTIAL_READ_LIMIT ?? 1);
@@ -156,7 +159,14 @@ export async function createApplication(options: {
       process.platform === 'win32' ? 'lovelycarve-cli.exe' : 'lovelycarve-cli',
     );
   const native =
-    options.nativePort ?? new NativeEvidenceAdapter(dataRoot, cliPath, undefined, options.repoRoot);
+    options.nativePort ??
+    new NativeEvidenceAdapter(
+      dataRoot,
+      cliPath,
+      undefined,
+      options.repoRoot,
+      options.desktopReveal,
+    );
   const evidence = new EvidenceService(
     repository,
     new LocalDirectoryAdapter(dataRoot),
@@ -644,6 +654,38 @@ export async function createApplication(options: {
         case 'cases.nativeLock':
           data = await lifecycle.nativeLock(request.caseId, request.evidenceId, request.locked);
           break;
+        case 'cases.nativeList':
+        case 'system.pathsGet':
+        case 'system.pathsReveal':
+          if (!native.nativeSystem)
+            throw new AppError('UNSUPPORTED_OPERATION', '原生系统接口不可用');
+          data = await native.nativeSystem(request);
+          break;
+        case 'evidence.nativeImages':
+        case 'cases.nativeEvidenceList':
+        case 'cases.nativeEvidenceRemove':
+        case 'cases.nativeRemove':
+        case 'cases.nativeRename': {
+          const record = evidence.require(request.evidenceId);
+          if (!native.nativeCaseSystem || record.kind !== 'native')
+            throw new AppError('UNSUPPORTED_OPERATION', '本检材无法访问原生案件台账');
+          if (nativeCaseSystemWrites.some((operation) => operation === request.operation))
+            tasks.assertEvidenceIdle(record.id);
+          const sources =
+            request.operation === 'cases.nativeEvidenceList'
+              ? repository
+                  .listEvidence()
+                  .filter((entry) => entry.caseId === record.caseId && entry.kind === 'native')
+                  .map((entry) => entry.sourcePath)
+              : [];
+          data = await native.nativeCaseSystem(record, request, sources);
+          if (
+            request.operation === 'cases.nativeRemove' ||
+            request.operation === 'cases.nativeEvidenceRemove'
+          )
+            await lifecycle.nativeRegistryChanged(record.caseId);
+          break;
+        }
         case 'delivery.prepare':
           data = delivery.prepare(request.caseId);
           break;

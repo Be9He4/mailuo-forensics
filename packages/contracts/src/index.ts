@@ -1,3 +1,5 @@
+import { caseSystemRequests } from './native-case-system';
+export * from './native-case-system';
 import { raidCryptoRequests } from './raid-crypto';
 export * from './raid-crypto';
 import { z } from 'zod';
@@ -70,6 +72,7 @@ export const protocolVersion = '1.0.0';
 export const idSchema = z.string().uuid();
 export const relativePathSchema = z.string().max(4096).default('');
 export const requestSchema = z.discriminatedUnion('operation', [
+  ...caseSystemRequests,
   z.object({ operation: z.literal('bookmarks.list'), caseId: idSchema }),
   z.object({
     operation: z.literal('bookmarks.export'),

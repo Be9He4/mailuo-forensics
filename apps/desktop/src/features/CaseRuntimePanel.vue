@@ -7,6 +7,7 @@ import UiPresentedError from '../ui/UiPresentedError.vue';
 import UiDisclosure from '../ui/UiDisclosure.vue';
 import UiKeyValue from '../ui/UiKeyValue.vue';
 import UiStatus from '../ui/UiStatus.vue';
+import NativeCaseRegistry from './NativeCaseRegistry.vue';
 
 const props = defineProps<{ caseId: string }>();
 const store = useWorkspace();
@@ -191,6 +192,12 @@ onBeforeUnmount(() => {
           <UiKeyValue v-if="n.record" :rows="[]" :raw="n.record" raw-label="原生案件元数据" />
         </UiDisclosure>
       </div>
+      <NativeCaseRegistry
+        v-if="runtime.state === 'open'"
+        :key="runtime.caseId"
+        :runtime="runtime"
+        @changed="refresh"
+      />
     </template>
 
     <UiDisclosure title="会话详情与锁说明">

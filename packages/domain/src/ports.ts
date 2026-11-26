@@ -280,6 +280,12 @@ export interface NativeEvidencePort
       | { kind: 'catalog' }
       | { kind: 'rows'; snapshotId: string; code: string; cursor?: string | null },
   ): Promise<import('@contracts').BcpCatalogResult | import('@contracts').BcpPageResult>;
+  nativeCaseSystem?(
+    evidence: EvidenceRecord,
+    request: import('@contracts').NativeScopedCaseRequest,
+    registeredSources: readonly string[],
+  ): Promise<unknown>;
+  nativeSystem?(request: import('@contracts').NativeSystemRequest): Promise<unknown>;
   caseRuntime?(evidence: EvidenceRecord): Promise<import('@contracts').NativeCaseRuntime>;
   openCase?(evidence: EvidenceRecord): Promise<import('@contracts').NativeCaseRuntime>;
   lockCase?(

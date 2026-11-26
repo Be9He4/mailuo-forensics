@@ -5,6 +5,7 @@ import type { EngineModules } from '@contracts';
 import { capabilityById, capabilityLabels } from '../lib/capability-status';
 import { moduleSummaries } from '../lib/native-summary';
 import OpenSourceNotices from './OpenSourceNotices.vue';
+import ControlledPaths from './ControlledPaths.vue';
 import UiDisclosure from '../ui/UiDisclosure.vue';
 import { invoke } from '../lib/bridge';
 import { useScopedAction } from './evidence/useScopedAction';
@@ -105,6 +106,7 @@ const domainCounts = computed(() => {
     </div>
 
     <OpenSourceNotices :sources="sources" />
+    <ControlledPaths />
 
     <section class="panel" style="margin-bottom: 16px">
       <div class="section-heading">

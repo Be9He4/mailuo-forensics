@@ -43,6 +43,7 @@ async function main(): Promise<void> {
   application = await createApplication({
     dataRoot: process.env.MAILUO_DATA_ROOT ?? join(app.getPath('userData'), 'workspace'),
     repoRoot: root,
+    desktopReveal: !app.commandLine.hasSwitch('headless'),
   });
   const assetRoot = await realpath(join(root, 'dist/renderer'));
   const runtimeSession = session.fromPartition(`mailuo-runtime-${process.pid}`, { cache: false });

@@ -107,6 +107,10 @@ export class CaseLifecycleService {
       );
     return { ...copy, native };
   }
+  async nativeRegistryChanged(id: string) {
+    this.state(id).generation++;
+    await this.releasePreview(id);
+  }
   async nativeOpen(id: string, evidenceId: string) {
     const e = this.owned(id, evidenceId);
     this.tasks.assertEvidenceIdle(e.id);

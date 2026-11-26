@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import inventory from '../docs/generated/capabilities.json';
-import { capabilityEntries, capabilityLabels } from '../apps/desktop/src/lib/capability-status';
+import {
+  capabilityById,
+  capabilityEntries,
+  capabilityLabels,
+} from '../apps/desktop/src/lib/capability-status';
 
 describe('desktop capability matrix', () => {
   it('uses only unique, known registration IDs and legal platform scopes', () => {
@@ -12,6 +16,19 @@ describe('desktop capability matrix', () => {
       expect(entry, id).toContain('→');
       expect(Object.hasOwn(capabilityLabels, verification), id).toBe(true);
     }
+  });
+
+  it('states E6-A Linux scope and the fixed engine limits', () => {
+    for (const id of ['007', '136', '142', '143', '146', '149'])
+      expect(capabilityById.get(`LC-${id}`)?.verification).toBe('linux');
+    expect(capabilityById.get('LC-137')).toMatchObject({
+      verification: 'limited',
+      entry: expect.stringContaining('Linux'),
+    });
+    expect(capabilityById.get('LC-150')).toMatchObject({
+      verification: 'limited',
+      entry: expect.stringContaining('已加载'),
+    });
   });
 
   it('matches the complete STATUS.md integration ledger, including platform scope', () => {

@@ -2,6 +2,15 @@ const reasons = {
   CASE_NOT_OPEN: ['案件尚未打开', '如果工作区案件已打开，请为当前检材打开原生派生案件。'],
   CASE_LOCKED: ['案件已锁定', '请在案件概览中解锁对应的案件后重试。'],
   CASE_BUSY: ['案件正在处理其他任务', '请等待当前任务结束后重试。'],
+  PATH_OUTSIDE_WORKSPACE: ['路径超出工作区', '请输入工作区相对路径；不跟随符号链接。'],
+  PATH_NOT_FOUND: ['路径不存在', '请核对工作区目录后重试。'],
+  PATH_PERMISSION: ['路径访问被拒绝', '请核对工作区目录和文件权限。'],
+  REVEAL_UNSUPPORTED: ['当前环境不支持定位', '可复制工作区路径，在系统文件管理器中打开。'],
+  CASE_REGISTRY_UNSUPPORTED: [
+    '当前平台不能读取工作区的原生登记簿',
+    '请在已验证的 Linux 环境打开。',
+  ],
+  CASE_EVIDENCE_OFFLINE: ['原生检材未加载', '固定引擎不允许使用离线台账路径代替会话检材。'],
   SOURCE_CHANGED: ['检材来源已变化', '请核对登记的检材路径及来源，确认后再重新打开。'],
 } as const;
 

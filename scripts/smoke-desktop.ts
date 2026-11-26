@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 
 const root = await mkdtemp(join(tmpdir(), 'mailuo-desktop-'));
 const source = join(root, 'synthetic-evidence');
+const receipts = process.env.MAILUO_DESKTOP_RECEIPT_DIR ?? 'artifacts';
+await mkdir(receipts, { recursive: true });
 await mkdir(source);
 const known = 'MAILUO_DESKTOP_ORACLE\n桌面真实文件与 IPC\n';
 await writeFile(join(source, 'desktop.txt'), known);
@@ -21,7 +23,7 @@ try {
   >;
   delete env.ELECTRON_RUN_AS_NODE;
   app = await electron.launch({
-    args: [resolve('.')],
+    args: [resolve('.'), `--user-data-dir=${join(root, 'desktop-profile')}`],
     env,
   });
   const page = await app.firstWindow();
@@ -52,8 +54,7 @@ try {
   await page.getByRole('button', { name: 'SHA-256', exact: true }).click();
   await page.getByRole('button', { name: /任务中心/ }).click();
   await page.getByText(createHash('sha256').update(known).digest('hex'), { exact: true }).waitFor();
-  await mkdir('artifacts', { recursive: true });
-  await page.screenshot({ path: 'artifacts/windows-desktop.png' });
+  await page.screenshot({ path: join(receipts, 'windows-desktop.png') });
   if (process.env.MAILUO_LC_CLI) {
     await page.getByRole('button', { name: '关闭任务中心' }).click();
     // Use a second case so the same source is registered through only one adapter per case.
@@ -133,10 +134,10 @@ try {
       createHash('sha256').update(known).digest('hex'),
       destination,
     ]);
-    await page.screenshot({ path: 'artifacts/windows-file-operations.png' });
-    await exportRecord.screenshot({ path: 'artifacts/windows-file-history.png' });
+    await page.screenshot({ path: join(receipts, 'windows-file-operations.png') });
+    await exportRecord.screenshot({ path: join(receipts, 'windows-file-history.png') });
     await openDockTab(page, '文件记录');
-    await page.screenshot({ path: 'artifacts/windows-native-desktop.png' });
+    await page.screenshot({ path: join(receipts, 'windows-native-desktop.png') });
     const engineDetails = page.locator('#directory-engine-details');
     const engineOpener = page.getByRole('button', { name: '原生引擎详情' });
     async function readImageId() {
@@ -195,7 +196,7 @@ try {
     legacyPage.on('pageerror', (error) => errors.push(error.message));
     await legacyPage.getByRole('button', { name: '检材分析', exact: true }).click();
     await legacyPage.getByText('首次建立指纹，历史一致性未验证', { exact: true }).waitFor();
-    await legacyPage.screenshot({ path: 'artifacts/windows-legacy-fingerprint.png' });
+    await legacyPage.screenshot({ path: join(receipts, 'windows-legacy-fingerprint.png') });
   }
   assert.deepEqual(errors, []);
   console.log(
@@ -224,7 +225,7 @@ try {
 } catch (error) {
   if (app) {
     const page = await app.firstWindow();
-    await page.screenshot({ path: 'artifacts/windows-desktop-failure.png' });
+    await page.screenshot({ path: join(receipts, 'windows-desktop-failure.png') });
     console.error(
       await page.evaluate(async () => {
         const result = await window.mailuo!.invoke({ operation: 'workspace.get' });

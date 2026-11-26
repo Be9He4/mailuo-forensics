@@ -6,9 +6,17 @@ import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createApplication } from '@application';
 import { LovelyCarveSession } from '../packages/adapters/src/lovelycarve';
+import { pluginSessionEnv } from '@adapters/native-plugins-analysis';
 import { findFile, waitFileTask } from './verify-file-operations';
 const version = JSON.parse(await readFile('package.json', 'utf8')).version,
   receiptDir = process.env.MAILUO_CASE_RECEIPT_DIR ?? 'artifacts',
+  cliPath = resolve(
+    process.env.MAILUO_LC_CLI ??
+      join(
+        'third-party/LovelyCarve/src-tauri/target/debug',
+        process.platform === 'win32' ? 'lovelycarve-cli.exe' : 'lovelycarve-cli',
+      ),
+  ),
   root = await mkdtemp(resolve('.work', 'case-lifecycle-')),
   dataRoot = join(root, 'workspace'),
   source = join(root, 'source');
@@ -17,7 +25,8 @@ await writeFile(join(source, 'known.txt'), 'CASE_LIFECYCLE_ORACLE\n');
 await writeFile(join(source, 'large.bin'), Buffer.alloc(128 * 1024 * 1024, 0x5a));
 const original = await readFile(join(source, 'known.txt')),
   digest = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
-const app = await createApplication({ dataRoot, repoRoot: resolve('.') });
+await mkdir(receiptDir, { recursive: true });
+const app = await createApplication({ dataRoot, cliPath, repoRoot: resolve('.') });
 async function call(operation: string, args: any = {}) {
   const r = await app.invoke({ operation, ...args });
   assert(r.ok, JSON.stringify(r));
@@ -63,10 +72,11 @@ try {
   assert.equal(profile.locked, 1);
   assert.equal(profile.created_at, opened.createdAt);
   ledger.close();
-  const contender = new LovelyCarveSession(
-    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
-    { cwd: root },
-  );
+  const contender = new LovelyCarveSession(cliPath, {
+    cwd: root,
+    repoRoot: resolve('.'),
+    env: pluginSessionEnv(dataRoot),
+  });
   try {
     await assert.rejects(contender.request('cases open', { dir: opened.directory }));
   } finally {
@@ -146,10 +156,11 @@ try {
   assert(!denied.ok);
   assert.equal(denied.error.code, 'CASE_CLOSED');
   assert.equal((await call('cases.close', { caseId: c.id })).id, closing.id);
-  const lockProbe = new LovelyCarveSession(
-    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
-    { cwd: root },
-  );
+  const lockProbe = new LovelyCarveSession(cliPath, {
+    cwd: root,
+    repoRoot: resolve('.'),
+    env: pluginSessionEnv(dataRoot),
+  });
   try {
     await lockProbe.request('cases open', { dir: opened.directory });
     await assert.rejects(
