@@ -9,6 +9,8 @@ import type {
   PluginSystems,
 } from '@contracts';
 import { invoke } from '../../lib/bridge';
+import UiPresentedError from '../../ui/UiPresentedError.vue';
+import NativeCaseGuide from './NativeCaseGuide.vue';
 import UiTabs from '../../ui/UiTabs.vue';
 import UiCallout from '../../ui/UiCallout.vue';
 import UiDisclosure from '../../ui/UiDisclosure.vue';
@@ -48,7 +50,9 @@ async function run(action: 'runtime' | 'open' | 'evidence.detectOs' | 'evidence.
   try {
     if (action === 'runtime') {
       const r = await invoke<CaseRuntime>({ operation: 'cases.runtime', caseId: props.caseId });
-      if (current()) runtime.value = r.native.find((item) => item.evidenceId === base.evidenceId);
+      if (!current()) return;
+      runtime.value = r.native.find((item) => item.evidenceId === base.evidenceId);
+      if (!runtime.value) throw new Error('未找到此检材的原生案件状态。');
     } else if (action === 'open') {
       const r = await invoke<NativeCaseRuntime>({
         operation: 'cases.nativeOpen',
@@ -73,7 +77,7 @@ async function run(action: 'runtime' | 'open' | 'evidence.detectOs' | 'evidence.
       if (current()) systems.value = r;
     }
   } catch (reason) {
-    if (current()) error.value = String(reason);
+    if (current()) error.value = reason instanceof Error ? reason.message : String(reason);
   } finally {
     if (current()) busy.value = false;
   }
@@ -95,15 +99,15 @@ onMounted(() => run('runtime'));
       aria-label="原生分析工具"
       @update:model-value="changeTab"
     />
-    <UiCallout v-if="error || runtime?.error" tone="error" role="alert">{{
-      error || runtime?.error
-    }}</UiCallout>
-    <UiCallout v-if="!opened && !busy">
-      打开此检材的派生案件后，才能运行分析器或查看保存的结果。
-      <template #actions>
-        <button class="button small primary" @click="run('open')">打开原生案件</button>
+    <UiPresentedError
+      v-if="error || runtime?.state === 'error'"
+      :error="error || runtime?.error || '无法读取原生案件。'"
+    >
+      <template v-if="!opened" #actions>
+        <button class="button small" :disabled="busy" @click="run('open')">打开原生案件</button>
       </template>
-    </UiCallout>
+    </UiPresentedError>
+    <NativeCaseGuide v-else-if="runtime && !opened" :disabled="busy" @open="run('open')" />
     <UiCallout v-if="locked" tone="warn"
       >原生案件已锁定。可查看任务与结果；请在案件运行态解锁后再修改。</UiCallout
     >

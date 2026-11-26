@@ -20,7 +20,7 @@
 | 阶段 | 阶段名称 | 对应 Impeccable 命令 | 核心目标 | 对既有 `smoke-*.ts` 选择器影响 | 阶段验收门槛 |
 | --- | --- | --- | --- | --- | --- |
 | **U1** | 无障碍对比度、组件规范收口与开发入口修复 | `/impeccable audit` · `/impeccable harden` | 消除全部 WCAG AA 对比度硬伤与标题跳级，统一 `<dialog>` 弹窗与表单样式，修复 `pnpm dev:web` `@contracts` 报错与长任务计时 | 保留既有按钮与标签名；原生确认事件改测 `UiDialog` 按钮 | `pnpm check` 通过；`pnpm dev:web` 0 报错挂载；Electron CDP 扫描 `low-contrast` / `skipped-heading` / `tiny-text` / `side-tab` 归零 |
-| **U2** | 双轨概念澄清、可读性补齐与能力矩阵校准 | `/impeccable clarify` | 消除未开原生库时的红字 `CASE_NOT_OPEN` 惊吓，补齐节点文件名与 `volId` 映射，校准 `关于` 页 153 项真实状态、中文化展示与开源署名入口 | 极低（仅状态徽章与空态引导文案优化，保留操作按钮名） | `pnpm check` + E3/E4/E5 及基础桌面冒烟通过；`CapabilityMatrix` 接入状态与 `STATUS.md` 逐项一致 |
+| **U2** | 双轨概念澄清、可读性补齐与能力矩阵校准 | `/impeccable clarify` | 消除未开原生库时的红字 `CASE_NOT_OPEN` 惊吓，补齐已知节点文件名与卷索引定位线索，校准 `关于` 页 153 项真实状态、中文化展示与开源署名入口 | 极低（仅状态徽章与空态引导文案优化，保留操作按钮名） | `pnpm check` + E3/E4/E5 及基础桌面冒烟通过；`CapabilityMatrix` 接入状态与 `STATUS.md` 逐项一致 |
 | **U3** | 垂直镀铬减负、视口空间释放与窄屏/键盘分栏适配 | `/impeccable layout` · `/impeccable adapt` | `1440×900` 下打开底栏时中间文件表保底可见 ≥12 行、`NTFS 时间线` 首屏可见 ≥5 行；`任务中心` 改为浮层；修复 `≤1000px` 搜索与分栏及键盘调节 | 低（局部收起触发器调整，按清单同步受影响冒烟脚本） | `pnpm check` + 布局/时区/时间线/批量冒烟通过；`1440×900` 与 `1024×768` 实测行数达标且 0 溢出 |
 | **U4** | 检视器与底部停靠栏信息架构提纯及全键盘流打磨 | `/impeccable distill` · `/impeccable polish` | 将检视器 15 按钮收口为 4 个一级视图（支持轻量检视自动读取），将底栏 12 标签归并为 5 个领域工作区并按文件系统智能启停，支持文件表 `↑`/`↓` 游走 | 中（集中更新 `smoke-lc*` 等脚本的标签导航辅助函数） | 全套受影响桌面冒烟与 `pnpm check` 通过；复跑 `/impeccable critique` 目标总分 **≥ 33 / 40（Good）** |
 
@@ -54,8 +54,17 @@
 | 编号 | 优先级 | 问题与现状定位 | 涉及入口与源码文件 | 具体修改方案 | 错误／边界与关联验证 |
 | --- | --- | --- | --- | --- | --- |
 | **U2-01** | P1 | 用户已在顶栏打开案件，但切入 `案件事实与标签`、`卷索引`、`分析与插件` 时直接迎面弹出红色 `CASE_NOT_OPEN · ...` 报错文本 | 原生案件依赖面板；`CaseRuntimePanel.vue`、`CaseFactsSection.vue`、`EvidenceInspectSection.vue`、`PluginAnalysisPanel.vue`、新增 `src/lib/error-present.ts` | 区分“尚未为当前检材挂载原生持久分析库”的**初始未就绪态**与真正的**操作失败态**：首次进入未挂载面板时展示克制的 `UiEmpty` / `UiCallout` 中文引导卡与就地 `打开原生案件` 按钮；将 `CASE_NOT_OPEN`、`CASE_LOCKED`、`CASE_BUSY`、`SOURCE_CHANGED` 格式化为“中文原因说明 + 等宽错误码徽章”（不吞掉底层错误码） | 未开案与锁定拒写契约行为完全保留，错误仍不伪装为空表；`smoke-lc08-lc14-e3-desktop.ts`、`smoke-lc-inspect-e4-desktop.ts` 通过 |
-| **U2-02** | P1 | `案件事实与标签` 只显示 `ext4:part:0:13` 裸节点无文件名；`卷索引` 反查要求跨面板记忆 `volId`；工作区书签/哈希与原生标签/`facts.db` 存储边界易混淆 | 案件事实、检材与索引、检视器；`CaseFactsSection.vue`、`EvidenceInspectSection.vue`、`InspectorPane.vue`、`BookmarkPanel.vue` | 在 `CaseFactsSection` 表格中结合当前会话已知节点/路径缓存补充“文件名／路径”列（未枚举到的离线节点诚实标注 `未解析路径` 并保留原节点 ID）；在 `卷索引` 面板直接列出已加载卷的 `volId`、分区名与文件系统并提供“填入反查”快捷按钮；在书签/文件记录与原生案件事实面板增加清晰的存储归属微标签（如 `工作区记录 · 纳入交付摘要` vs `原生派生库 · case.db / facts.db`） | 不为获取名称对 5,000 个节点逐个发起 `files get` 阻塞请求（严格遵守 E3 性能边界）；单测与 E3/E4 冒烟通过 |
-| **U2-03** | P1 | `CapabilityMatrix.vue` 将 `基线已锁定` 标为黄色虚线未验证态，仅硬编码 9 个 E5 编号为 `已接入` 而将其余 144 项标为 `已盘点`，裸露英文模块说明且无界面内开源署名查看入口 | 左栏 `关于` 页与 iOS 审计；`CapabilityMatrix.vue`、`EvidenceInspectSection.vue`、新增静态接入映射表 `src/lib/capability-status.ts` | ① 将 `基线已锁定` 改为 `tone="ok"` 实线状态；② 建立与 `docs/STATUS.md` 对齐的真实能力状态映射表，如实区分 `已接入（Linux 差分已验 · Windows 待复验）`、`已接入（双平台已验）` 与 `已盘点（待接入）`（严禁虚标未接入项）；③ 为 `engines.modules` 与 iOS 审计条目提供准确中文摘要，并将上游英文原串保留在 `UiDisclosure` 折叠区；④ 在 `关于` 页增加 `第三方开源许可与署名` 折叠面板展示 `AGPL-3.0-only`、两个上游仓库及 `Noto Sans CJK SC`（SIL OFL 1.1）完整声明 | 新增单测校验 `capability-status.ts` 中的编号全部存在于基线注册表且无越界虚标；`smoke-lc-inspect-e4-desktop.ts` 通过 |
+| **U2-02** | P1 | `案件事实与标签` 只显示 `ext4:part:0:13` 裸节点无文件名；`卷索引` 反查要求跨面板记忆 `volId`；工作区书签/哈希与原生标签/`facts.db` 存储边界易混淆 | 案件事实、检材与索引、检视器；`CaseFactsSection.vue`、`EvidenceInspectSection.vue`、`InspectorPane.vue`、`BookmarkPanel.vue` | 在 `CaseFactsSection` 表格中结合当前会话已知节点/路径缓存补充“文件名／路径”列（未枚举到的离线节点诚实标注 `未解析路径` 并保留原节点 ID）；在 `卷索引` 面板按真实 `volumeKey` 展示相符分区及原生发布字段；固定 CLI 发布记录及检材元数据均不含 `volId`，反查卷 ID 默认留空，只显示所选文件的原生节点与可用 inode；在书签/文件记录与原生案件事实面板增加清晰的存储归属微标签（如 `工作区记录 · 可单独导出书签` vs `原生派生库 · case.db / facts.db`） | 不为获取名称对 5,000 个节点逐个发起 `files get` 阻塞请求（严格遵守 E3 性能边界）；单测与 E3/E4 冒烟通过 |
+| **U2-03** | P1 | `CapabilityMatrix.vue` 将 `基线已锁定` 标为黄色虚线未验证态，仅硬编码 9 个 E5 编号为 `已接入` 而将其余 144 项标为 `已盘点`，裸露英文模块说明且无界面内开源署名查看入口 | 左栏 `关于` 页与 iOS 审计；`CapabilityMatrix.vue`、`EvidenceInspectSection.vue`、新增静态接入映射表 `src/lib/capability-status.ts` | ① 将 `基线已锁定` 改为 `tone="ok"` 实线状态；② 建立与 `docs/STATUS.md` 对齐的真实能力状态映射表，如实区分 `已接入（Linux 差分已验 · Windows 待复验）`、`已接入（双平台已验）`、`已接入（平台范围见验证回执）` 与 `已盘点（待接入）`（严禁虚标未接入项）；③ 为 `engines.modules` 与 iOS 审计条目提供准确中文摘要，并将上游英文原串保留在 `UiDisclosure` 折叠区；④ 在 `关于` 页增加 `第三方开源许可与署名` 折叠面板展示 `AGPL-3.0-only`、两个上游仓库及 `Noto Sans CJK SC`（SIL OFL 1.1）完整声明 | 新增单测校验 `capability-status.ts` 中的编号全部存在于基线注册表且无越界虚标；`smoke-lc-inspect-e4-desktop.ts` 通过 |
+
+#### U2 验证回执（2026-11-24）
+
+- **U2-01：** 工作区案件与逐检材的原生派生案件分开展示。初始未打开有普通状态引导、`CASE_NOT_OPEN` 徽章和就地打开按钮；明确操作失败仍以告警展示中文原因、原始错误码和消息。E3 复验锁定拒写、原标签不变与解锁后可写。标签整表覆盖与卷索引删除使用 `UiDialog`；E3／E4 核对取消保留数据、焦点归还和确认生效。E2 平铺未更改，原告警断言保留。
+- **U2-02：** 哈希、类型、标签表只使用当前目录页及所选文件已有名称，不为补名调用 IPC。生产桌面复验有名称和离开目录后的「未解析路径」，原节点 ID 始终可见。E4 核对固定 CLI 的发布快照与 `images get` 不含 `volId`，反查测试另从固定 CLI 的 `indexes volumes list` 读取真实 ID，界面不猜测；显示卷键、匹配分区、原始发布字段及所选节点信息。书签独立导出，未标为纳入交付摘要。
+- **U2-03：** 153 个注册条目中，131 条有桌面接入：31 条有双平台限定证据，84 条为 Linux 差分已验／Windows 待复验，16 条平台范围见台账；其余 22 条已盘点、待接入。单测逐号比对 [接入台账](STATUS.md#u2-能力矩阵接入台账153-个注册编号)。引擎模块与 iOS 发现的中文摘要可展开上游原文；关于页展示锁定提交及开源许可、署名。
+- **构建与冒烟：** `pnpm check` 通过（58 个测试文件，388 项通过、4 项跳过），`impeccable detect --json apps/desktop` 为 0 告警。WSLg、生产 Electron 45 与固定 CLI 下，基础桌面、E3、E4、E5、E2 及 LC16／LC17 六项定向冒烟均通过，0 `pageErrors`。日志见 [.work/ui-u2/](../.work/ui-u2/)。
+- **实际渲染：** `scripts/smoke-ui-u2.ts` 在 WSLg 通过 CDP 9222 检查关于页、概览、案件事实及卷索引的 18 个暗／亮主题状态（1440×900）。低对比度、标题跳级、小字、侧边色条、彩底灰字与脚本错误均为 0；原有的层次与嵌套卡片建议不计入无障碍结果。[渲染结果与截图](../.work/ui-u2-desktop-FBoCfN/)。
+- **平台边界：** 仅使用合成样本与隔离工作区。当前 Windows x64 生产 Electron、原生 Release CLI 与系统缩放待发布复验；未运行现场采集、处置或宿主全盘扫描。
 
 ---
 
@@ -86,6 +95,6 @@
 | --- | --- | --- | --- |
 | 基线评审（`/impeccable critique`） | 已完成 | 2026-11-24 | `24 / 40`（`.impeccable/critique/2026-11-24T02-31-30Z__apps-desktop.md`） |
 | **阶段 U1**：无障碍对比度、组件规范与开发入口修复 | 已完成 | 2026-11-24 | 构建、开发入口、WSLg 双主题与固定 CLI 定向冒烟通过；Windows x64 待发布复验 |
-| **阶段 U2**：双轨概念澄清、可读性补齐与能力矩阵校准 | 待开始 | — | 依赖 U1 基础弹窗与状态令牌 |
+| **阶段 U2**：双轨概念澄清、可读性补齐与能力矩阵校准 | 已完成 | 2026-11-24 | 构建、静态检测、6 项固定 CLI 定向冒烟与 WSLg 双主题通过；Windows x64 待发布复验 |
 | **阶段 U3**：垂直镀铬减负、视口空间释放与窄屏/键盘分栏 | 待开始 | — | 同步更新时区/顶栏相关冒烟脚本 |
 | **阶段 U4**：检视器与停靠栏架构提纯、键盘流及收官复评 | 待开始 | — | 同步更新停靠栏标签冒烟并复跑 `critique` |

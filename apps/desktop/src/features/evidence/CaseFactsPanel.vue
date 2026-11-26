@@ -8,6 +8,7 @@ defineProps<{
   evidenceId: string;
   caseId: string;
   factsRevision: number;
+  directoryEntries: FileRecord[];
   selectedFile?: FileRecord | null;
   busy: boolean;
   viewRevision: number;
@@ -39,6 +40,7 @@ const select = (id: string) => {
       :section="section"
       :evidence-id="evidenceId"
       :case-id="caseId"
+      :directory-entries="directoryEntries"
       :selected-file="selectedFile"
       :busy="busy"
       @case-opened="emit('caseOpened')"

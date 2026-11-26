@@ -3,6 +3,7 @@ import { ref, watch, onBeforeUnmount } from 'vue';
 import type { CaseRuntime, AppRequest } from '../../../../packages/contracts/src/index';
 import { invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
+import UiPresentedError from '../ui/UiPresentedError.vue';
 import UiDisclosure from '../ui/UiDisclosure.vue';
 import UiKeyValue from '../ui/UiKeyValue.vue';
 import UiStatus from '../ui/UiStatus.vue';
@@ -80,16 +81,12 @@ onBeforeUnmount(() => {
   >
     <div class="section-heading">
       <h2>
-        案件会话
+        工作区案件会话
         <UiStatus
           v-if="runtime"
           class="case-state"
           :tone="
-            runtime.state === 'open'
-              ? 'ok'
-              : runtime.state === 'close-failed'
-                ? 'error'
-                : 'warn'
+            runtime.state === 'open' ? 'ok' : runtime.state === 'close-failed' ? 'error' : 'warn'
           "
         >
           {{ labels[runtime.state] }}
@@ -115,7 +112,7 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
+    <UiPresentedError v-if="error" :error="error" />
 
     <template v-if="runtime">
       <ul v-if="runtime.resources.length" class="runtime-resources">
@@ -124,7 +121,7 @@ onBeforeUnmount(() => {
           <span :style="{ color: r.released ? 'var(--ok)' : 'var(--error)' }">
             {{ r.released ? '已释放' : '未释放' }}
           </span>
-          {{ r.error }}
+          <UiPresentedError v-if="r.error" :error="r.error" />
         </li>
       </ul>
 
@@ -172,14 +169,18 @@ onBeforeUnmount(() => {
             {{ n.locked === null ? '未知' : n.locked ? '已锁定' : '未锁定' }}
           </span>
         </div>
-        <p class="mono native-case-dir">{{ n.directory }}</p>
-        <p v-if="n.error" class="inline-error" role="alert">{{ n.error }}</p>
-        <UiKeyValue
-          v-if="n.record"
-          :rows="[]"
-          :raw="n.record"
-          raw-label="原生案件元数据"
-        />
+        <UiPresentedError v-if="n.error" :error="n.error" />
+        <UiDisclosure title="检材分析库详情">
+          <dl class="runtime-technical">
+            <dt>检材编号</dt>
+            <dd class="mono">{{ n.evidenceId }}</dd>
+            <dt>原生案件编号</dt>
+            <dd class="mono">{{ n.nativeCaseId ?? '未读取' }}</dd>
+            <dt>库目录</dt>
+            <dd class="mono">{{ n.directory }}</dd>
+          </dl>
+          <UiKeyValue v-if="n.record" :rows="[]" :raw="n.record" raw-label="原生案件元数据" />
+        </UiDisclosure>
       </div>
     </template>
 

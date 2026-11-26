@@ -122,6 +122,7 @@ onMounted(() => action(load));
     </UiCallout>
     <p v-if="readOnly" class="muted">案件当前只读，打开案件后可编辑或定位。</p>
     <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
+    <p><span class="badge">工作区记录 · 可单独导出书签</span></p>
     <p v-if="items?.length === 0" class="muted">还没有书签。可从文件预览或搜索命中添加。</p>
 
     <ul v-if="items?.length">
@@ -138,7 +139,9 @@ onMounted(() => action(load));
           <div class="bookmark-details">
             <div class="bookmark-title-line">
               <strong>{{ item.file.name }}</strong>
-              <UiStatus v-if="item.detached" tone="warn">检材已移除登记 · 恢复原登记后可定位</UiStatus>
+              <UiStatus v-if="item.detached" tone="warn"
+                >检材已移除登记 · 恢复原登记后可定位</UiStatus
+              >
             </div>
             <small class="muted mono">{{ item.evidenceName }} · {{ item.file.displayPath }}</small>
             <p v-if="item.note && editing !== item.id" class="bookmark-note">{{ item.note }}</p>
@@ -249,7 +252,7 @@ li {
 .bookmark-details small {
   display: block;
   margin-top: 2px;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
 }
 .bookmark-note {
   white-space: pre-wrap;
@@ -259,7 +262,6 @@ li {
   background: var(--bg);
   padding: 4px 8px;
   border-radius: var(--radius-sm);
-  border-left: 2px solid var(--accent);
 }
 .bookmark-actions {
   display: flex;

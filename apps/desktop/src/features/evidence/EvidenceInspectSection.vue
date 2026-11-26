@@ -6,11 +6,18 @@ import {
   type DockerIndexStatus,
   type DriveLetterReport,
   type EvidenceInfo,
+  type FileRecord,
   type EvidenceRecord,
   type EvidenceTree,
   type IosAuditReport,
   type NativeVolumeSnapshots,
 } from '@contracts';
+import { findVolumePartition, nodeInode } from '../../lib/evidence-display';
+import { iosAuditSummaries } from '../../lib/native-summary';
+import UiPresentedError from '../../ui/UiPresentedError.vue';
+import UiDialog from '../../ui/UiDialog.vue';
+import UiDisclosure from '../../ui/UiDisclosure.vue';
+import NativeCaseGuide from './NativeCaseGuide.vue';
 import { invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
 import UiDataTable from '../../ui/UiDataTable.vue';
@@ -24,6 +31,7 @@ const props = defineProps<{
   directoryPath: string;
   directoryLabel: string;
   busy: boolean;
+  selectedFile?: FileRecord | null;
   selectedVolume?: string;
 }>();
 const emit = defineEmits<{ caseOpened: [] }>();
@@ -48,15 +56,22 @@ const depth = ref(2);
 const limit = ref(500);
 const name = ref('');
 const snapshots = shallowRef<NativeVolumeSnapshots>();
-const indexCaseOpen = ref(false);
+const indexCaseState = ref<'checking' | 'unmounted' | 'opened'>('checking');
+const indexCaseOpen = computed(() => indexCaseState.value === 'opened');
 const indexLocked = ref(false);
-const volId = ref('0'),
+const volId = ref(''),
   metaAddr = ref(''),
   metaAddrHigh = ref('0'),
   fullPath = ref('');
 const match = ref<string | null>();
-const deleteTarget = ref('');
-const dialog = ref<HTMLDialogElement>();
+const deleteTarget = ref<string>();
+const indexRows = computed(() =>
+  (snapshots.value ?? []).map((snapshot) => ({
+    snapshot,
+    partition: info.value && findVolumePartition(info.value, snapshot.volumeKey),
+  })),
+);
+const selectedInode = computed(() => nodeInode(props.selectedFile));
 const notice = ref('');
 const docker = shallowRef<DockerIndexStatus>();
 const audit = shallowRef<IosAuditReport>();
@@ -123,16 +138,19 @@ function readTree() {
 }
 async function readIndexes() {
   snapshots.value = undefined;
+  indexCaseState.value = 'checking';
+  indexLocked.value = false;
   const r = await invoke<CaseRuntime>({ operation: 'cases.runtime', caseId: props.source.caseId });
   if (!isActive()) return;
   const current = r.native.find((item) => item.evidenceId === evidenceId);
   if (!current) throw new Error('未找到此检材的原生案件状态。');
   if (current.state === 'error') throw new Error(current.error ?? '无法读取原生案件。');
-  indexCaseOpen.value = current.state === 'loaded';
+  indexCaseState.value = current.state === 'loaded' ? 'opened' : 'unmounted';
   indexLocked.value = current.locked === true;
   if (!indexCaseOpen.value) return;
   const native = await invoke<EvidenceInfo>({ operation: 'evidence.info', evidenceId });
   if (!isActive()) return;
+  info.value = native;
   snapshots.value = nativeVolumeSnapshots
     .parse(current.record?.snapshots)
     .filter(
@@ -165,13 +183,13 @@ function lookup() {
 }
 function reviewDelete(volumeKey: string) {
   deleteTarget.value = volumeKey;
-  dialog.value?.showModal();
 }
 function drop() {
-  dialog.value?.close();
+  const volumeKey = deleteTarget.value;
+  if (!volumeKey) return;
+  deleteTarget.value = undefined;
   return act(async () => {
     notice.value = '';
-    const volumeKey = deleteTarget.value;
     await invoke({ operation: 'indexes.delete', evidenceId, volumeKey, confirmed: true });
     if (!isActive()) return;
     notice.value = `已删除卷索引 ${volumeKey}`;
@@ -209,7 +227,11 @@ onMounted(initialRead);
 
 <template>
   <div class="inspect-section">
-    <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
+    <UiPresentedError v-if="error" :error="error">
+      <template v-if="section === 'indexes' && !indexCaseOpen" #actions>
+        <button class="button small" :disabled="disabled" @click="openCase">打开原生案件</button>
+      </template>
+    </UiPresentedError>
     <p v-if="pending" role="status">正在读取原生检材…</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <template v-if="section === 'overview'">
@@ -335,15 +357,12 @@ onMounted(initialRead);
         <button class="button small" :disabled="disabled" @click="act(readIndexes)">
           刷新卷索引
         </button>
-        <button
-          v-if="!indexCaseOpen && !pending"
-          class="button small primary"
-          :disabled="disabled"
-          @click="openCase"
-        >
-          打开原生案件
-        </button>
       </div>
+      <NativeCaseGuide
+        v-if="indexCaseState === 'unmounted' && !error"
+        :disabled="disabled"
+        @open="openCase"
+      />
       <p v-if="indexLocked" class="inline-warn">原生案件已锁定；可反查，不可删除索引。</p>
       <p v-if="snapshots && !snapshots.length" class="muted">
         暂无已发布卷索引。等待自动索引，或通过检材文件名搜索准备索引。
@@ -351,16 +370,25 @@ onMounted(initialRead);
       <UiDataTable
         v-if="snapshots?.length"
         :columns="[
-          { key: 'volume', label: '卷键' },
+          { key: 'volume', label: '卷键 / 分区' },
           { key: 'count', label: '索引项' },
           { key: 'created', label: '构建时间' },
           { key: 'actions', label: '操作' },
         ]"
       >
-        <tr v-for="index in snapshots" :key="index.volumeKey">
-          <td class="mono">{{ index.volumeKey }}</td>
+        <tr v-for="{ snapshot: index, partition } in indexRows" :key="index.volumeKey">
+          <td>
+            <code class="mono">{{ index.volumeKey }}</code>
+            <div v-if="partition">{{ partition.label || '未命名分区' }} · {{ partition.kind }}</div>
+            <div v-else class="muted">未关联分区</div>
+          </td>
           <td class="mono">{{ index.entryCount }}{{ index.truncated ? ' · 截断' : '' }}</td>
-          <td class="mono">{{ index.builtAt }}</td>
+          <td>
+            <div class="mono">{{ index.builtAt }}</div>
+            <UiDisclosure title="原生索引记录">
+              <pre>{{ JSON.stringify(index, null, 2) }}</pre>
+            </UiDisclosure>
+          </td>
           <td>
             <button
               class="button small"
@@ -372,6 +400,18 @@ onMounted(initialRead);
           </td>
         </tr>
       </UiDataTable>
+      <template v-if="indexCaseOpen">
+        <p class="muted">
+          填写原生索引记录中的卷编号和地址；发布记录不含卷编号，请勿用分区号代填。按路径寻址时，再填索引完整路径。
+        </p>
+        <p v-if="selectedFile?.native" class="muted">
+          所选：{{ selectedFile.name }} · <code class="mono">{{ selectedFile.path }}</code>
+          <template v-if="selectedInode">
+            · 原生 inode <code class="mono">{{ selectedInode }}</code
+            >（不一定等同于 MetaAddr）
+          </template>
+        </p>
+      </template>
       <form v-if="indexCaseOpen" class="toolbar" @submit.prevent="lookup">
         <label
           >索引卷 ID<input
@@ -406,22 +446,22 @@ onMounted(initialRead);
         /></label>
         <button class="button small primary" :disabled="disabled">反查节点</button>
       </form>
-      <p v-if="indexCaseOpen" class="muted">索引卷 ID 是原生 volId，可能与分区号不同。</p>
       <p v-if="match !== undefined" class="mono" role="status">
         {{ match === null ? '索引中没有匹配节点。' : '节点 ID：' + match }}
       </p>
-      <dialog ref="dialog" class="index-dialog" aria-labelledby="drop-index-title">
-        <h3 id="drop-index-title">删除卷索引？</h3>
-        <p>
-          将移除卷 <code>{{ deleteTarget }}</code> 的派生索引。不会修改源检材。
-        </p>
-        <div class="toolbar">
-          <button class="button small" autofocus @click="dialog?.close()">取消</button>
-          <button class="button small danger" :disabled="disabled" @click="drop">
-            确认删除索引
-          </button>
-        </div>
-      </dialog>
+      <UiDialog
+        v-if="deleteTarget"
+        title="删除卷索引？"
+        confirm-label="确认删除索引"
+        danger
+        :busy="disabled || indexLocked"
+        @dismiss="deleteTarget = undefined"
+        @confirm="drop"
+      >
+        <template #description>
+          将移除卷 <code class="mono">{{ deleteTarget }}</code> 的派生索引。不会修改源检材。
+        </template>
+      </UiDialog>
     </template>
     <template v-else>
       <section v-if="isFolder" aria-label="iOS 备份审计">
@@ -446,10 +486,11 @@ onMounted(initialRead);
               ><br />{{ finding.severity ?? '未评级' }}
             </td>
             <td>
-              <details>
-                <summary>{{ finding.note }}</summary>
+              {{ iosAuditSummaries[finding.code] ?? '此条发现请查看上游原文。' }}
+              <UiDisclosure title="上游原文与证据">
+                <p>{{ finding.note }}</p>
                 <pre>{{ JSON.stringify(finding.evidence, null, 2) }}</pre>
-              </details>
+              </UiDisclosure>
             </td>
             <td>{{ finding.source.analyzer }} · {{ finding.source.scope }}</td>
           </tr>
@@ -513,20 +554,5 @@ input[type='number'] {
 pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.index-dialog {
-  width: min(440px, 90vw);
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--pane-2);
-  color: var(--text);
-}
-.index-dialog::backdrop {
-  background: rgb(0 0 0 / 55%);
-}
-.index-dialog .toolbar {
-  margin-top: 14px;
-  justify-content: end;
 }
 </style>

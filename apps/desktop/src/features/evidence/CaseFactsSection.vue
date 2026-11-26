@@ -8,6 +8,11 @@ import {
   type NativeOption,
   type StoredDigest,
 } from '@contracts';
+import { presentError } from '../../lib/error-present';
+import { knownNodeNames } from '../../lib/evidence-display';
+import UiPresentedError from '../../ui/UiPresentedError.vue';
+import UiDialog from '../../ui/UiDialog.vue';
+import NativeCaseGuide from './NativeCaseGuide.vue';
 import { invoke } from '../../lib/bridge';
 import UiDataTable from '../../ui/UiDataTable.vue';
 import { useScopedAction } from './useScopedAction';
@@ -16,6 +21,7 @@ const props = defineProps<{
   section: 'digests' | 'types' | 'tags' | 'options';
   evidenceId: string;
   caseId: string;
+  directoryEntries: FileRecord[];
   selectedFile?: FileRecord | null;
   busy: boolean;
 }>();
@@ -36,7 +42,10 @@ const options = shallowRef<NativeOption[]>([]);
 const notice = ref('');
 const draft = ref<string>();
 const replacement = shallowRef<Record<string, string>>();
-const dialog = ref<HTMLDialogElement>();
+const dialogOpener = shallowRef<HTMLElement>();
+const initialQuery = ref(true);
+const needsCase = computed(() => presentError(error.value).code === 'CASE_NOT_OPEN');
+const nodeNames = computed(() => knownNodeNames(props.directoryEntries, props.selectedFile));
 
 const count = computed(() =>
   props.section === 'options'
@@ -91,11 +100,13 @@ async function load() {
 }
 
 function query(id?: string) {
+  initialQuery.value = false;
   if (id !== undefined) nodeFilter.value = id;
   notice.value = '';
   return act(load);
 }
 function openCase() {
+  initialQuery.value = false;
   return act(async () => {
     await invoke({
       operation: 'cases.nativeOpen',
@@ -139,7 +150,8 @@ function selectTag(id: string) {
   tagNode.value = id;
   tagLabel.value = Object.hasOwn(tags.value, id) ? tags.value[id]! : '';
 }
-function reviewReplacement() {
+function reviewReplacement(event: SubmitEvent) {
+  dialogOpener.value = event.submitter ?? undefined;
   return act(async () => {
     let raw: unknown;
     try {
@@ -150,12 +162,11 @@ function reviewReplacement() {
     const parsed = nativeFileTags.safeParse(raw);
     if (!parsed.success) throw new Error('标签表须为 JSON 对象：键为节点 ID，值为标签文本。');
     replacement.value = parsed.data;
-    dialog.value?.showModal();
   });
 }
 function applyReplacement() {
-  dialog.value?.close();
   const entries = replacement.value;
+  replacement.value = undefined;
   if (!entries) return;
   return act(async () => {
     notice.value = '';
@@ -172,11 +183,25 @@ function applyReplacement() {
     await load();
   });
 }
-onMounted(() => void query());
+onMounted(() => void act(load));
 </script>
 
 <template>
   <div class="facts-section">
+    <div><span class="badge" title="case.db / facts.db">原生分析库</span></div>
+    <NativeCaseGuide
+      v-if="initialQuery && needsCase"
+      :disabled="disabled"
+      :raw="error"
+      @open="openCase"
+    />
+    <UiPresentedError v-else-if="error" :error="error">
+      <template v-if="needsCase" #actions>
+        <button class="button small primary" :disabled="disabled" @click="openCase">
+          打开原生案件
+        </button>
+      </template>
+    </UiPresentedError>
     <form class="facts-bar" @submit.prevent="query()">
       <template v-if="section === 'digests' || section === 'types'">
         <input
@@ -211,12 +236,6 @@ onMounted(() => void query());
       <button v-else class="button small" :disabled="disabled">刷新标签表</button>
     </form>
 
-    <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
-    <div v-if="error.startsWith('CASE_NOT_OPEN')">
-      <button class="button small primary" :disabled="disabled" @click="openCase">
-        打开原生案件
-      </button>
-    </div>
     <p v-if="pending" role="status">正在处理原生案件请求…</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <template v-if="loaded">
@@ -225,11 +244,13 @@ onMounted(() => void query());
         v-if="section === 'digests' && count"
         :columns="[
           { key: 'node', label: '节点 ID' },
+          { key: 'name', label: '文件名／路径' },
           { key: 'hash', label: '已保存算法与摘要' },
         ]"
       >
         <tr v-for="(row, id) in digests" :key="id">
           <td class="mono">{{ id }}</td>
+          <td>{{ nodeNames.get(id) ?? '未解析路径' }}</td>
           <td>
             <div
               v-for="algo in digestAlgorithms.filter((key) => row[key])"
@@ -245,12 +266,14 @@ onMounted(() => void query());
         v-if="section === 'types' && count"
         :columns="[
           { key: 'node', label: '节点 ID' },
+          { key: 'name', label: '文件名／路径' },
           { key: 'type', label: '类型 / MIME' },
           { key: 'confidence', label: '置信度 / 来源' },
         ]"
       >
         <tr v-for="(row, id) in types" :key="id">
           <td class="mono">{{ id }}</td>
+          <td>{{ nodeNames.get(id) ?? '未解析路径' }}</td>
           <td>{{ row.label }} · {{ row.mimeType }}</td>
           <td>{{ row.score }} · {{ row.inferred ? 'Magika 模型' : '规则' }}</td>
         </tr>
@@ -296,6 +319,7 @@ onMounted(() => void query());
           v-if="count"
           :columns="[
             { key: 'node', label: '节点 ID' },
+            { key: 'name', label: '文件名／路径' },
             { key: 'tag', label: '标签' },
           ]"
         >
@@ -305,6 +329,7 @@ onMounted(() => void query());
                 {{ id }}
               </button>
             </td>
+            <td>{{ nodeNames.get(id) ?? '未解析路径' }}</td>
             <td>{{ tag }}</td>
           </tr>
         </UiDataTable>
@@ -385,19 +410,21 @@ onMounted(() => void query());
         </UiDataTable>
       </template>
     </template>
-    <dialog ref="dialog" class="facts-confirm" aria-labelledby="facts-confirm-title">
-      <h3 id="facts-confirm-title">替换此检材的全部原生标签？</h3>
-      <p>
+    <UiDialog
+      v-if="replacement"
+      title="替换此检材的全部原生标签？"
+      confirm-label="确认覆盖标签"
+      danger
+      :busy="disabled"
+      :return-focus="dialogOpener"
+      @dismiss="replacement = undefined"
+      @confirm="applyReplacement"
+    >
+      <template #description>
         当前 {{ count }} 条标签将由草稿中的
-        {{ Object.keys(replacement ?? {}).length }} 条替代。未列入草稿的标签将被删除。
-      </p>
-      <div class="facts-bar">
-        <button class="button small" autofocus @click="dialog?.close()">取消</button>
-        <button class="button small danger" :disabled="disabled" @click="applyReplacement">
-          确认覆盖标签
-        </button>
-      </div>
-    </dialog>
+        {{ Object.keys(replacement).length }} 条替代。未列入草稿的标签将被删除。
+      </template>
+    </UiDialog>
   </div>
 </template>
 
@@ -426,23 +453,5 @@ onMounted(() => void query());
 .replacement-draft textarea {
   min-height: 6rem;
   resize: vertical;
-}
-.facts-confirm {
-  width: min(440px, 90vw);
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--pane-2);
-  color: var(--text);
-}
-.facts-confirm::backdrop {
-  background: rgb(0 0 0 / 50%);
-}
-.facts-confirm h3 {
-  margin-top: 0;
-}
-.facts-confirm .facts-bar {
-  margin-top: 14px;
-  justify-content: flex-end;
 }
 </style>

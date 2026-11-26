@@ -2,6 +2,10 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { Code2, GitCommitHorizontal, RefreshCw, Search, ShieldCheck } from '@lucide/vue';
 import type { EngineModules } from '@contracts';
+import { capabilityById, capabilityLabels } from '../lib/capability-status';
+import { moduleSummaries } from '../lib/native-summary';
+import OpenSourceNotices from './OpenSourceNotices.vue';
+import UiDisclosure from '../ui/UiDisclosure.vue';
 import { invoke } from '../lib/bridge';
 import { useScopedAction } from './evidence/useScopedAction';
 import { useWorkspace } from '../stores/workspace';
@@ -9,22 +13,11 @@ import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import UiStatus from '../ui/UiStatus.vue';
 
-const derivedEntries = new Set([
-  'LC-009',
-  'LC-010',
-  'LC-101',
-  'LC-102',
-  'LC-105',
-  'LC-106',
-  'LC-107',
-  'LC-108',
-  'LC-109',
-]);
 const matrixColumns: DataTableColumn[] = [
   { key: 'id', label: '编号 / 模块', width: '132px' },
   { key: 'summary', label: '能力与后端入口' },
   { key: 'cli', label: 'CLI 映射' },
-  { key: 'status', label: '状态', width: '96px' },
+  { key: 'status', label: '接入与验证', width: '174px' },
 ];
 
 const store = useWorkspace();
@@ -48,6 +41,14 @@ onMounted(refreshModules);
 const counts = computed(
   () => store.workspace?.baseline.counts as Record<string, number> | undefined,
 );
+const sources = computed(
+  () =>
+    (store.workspace?.baseline.sources ?? []) as {
+      name: string;
+      commit: string;
+      license: string;
+    }[],
+);
 const domains = computed(() => [
   ...new Set(store.workspace?.capabilities.map((item) => item.domain) ?? []),
 ]);
@@ -56,10 +57,15 @@ const filtered = computed(
     store.workspace?.capabilities.filter(
       (item) =>
         (!domain.value || item.domain === domain.value) &&
-        `${item.id} ${item.symbol} ${item.summary} ${item.commands.join(' ')}`
+        `${item.id} ${item.symbol} ${item.summary} ${item.commands.join(' ')} ${capabilityById.get(item.id)?.entry ?? ''}`
           .toLowerCase()
           .includes(query.value.toLowerCase()),
     ) ?? [],
+);
+const visibleRows = computed(() =>
+  filtered.value
+    .slice(page.value * 30, (page.value + 1) * 30)
+    .map((item) => ({ item, capability: capabilityById.get(item.id) })),
 );
 watch([query, domain], () => (page.value = 0));
 
@@ -83,27 +89,22 @@ const domainCounts = computed(() => {
           </span>
         </div>
       </div>
-      <UiStatus tone="unverified"> <GitCommitHorizontal :size="13" />基线已锁定 </UiStatus>
+      <UiStatus tone="ok"> <GitCommitHorizontal :size="13" />基线已锁定 </UiStatus>
     </div>
 
     <div class="baseline-grid">
-      <div class="panel baseline-card">
-        <Code2 :size="18" />
+      <div v-for="(source, index) in sources" :key="source.name" class="panel baseline-card">
+        <Code2 v-if="index === 0" :size="18" />
+        <ShieldCheck v-else :size="18" />
         <div>
-          <strong>LovelyCarve</strong>
-          <code>cf727b2bb09002e2513762cf3989cd3bccf0d8f8</code>
+          <strong>{{ source.name }}</strong>
+          <code>{{ source.commit }}</code>
         </div>
-        <span class="badge">AGPL-3.0</span>
-      </div>
-      <div class="panel baseline-card">
-        <ShieldCheck :size="18" />
-        <div>
-          <strong>LovelyWinInspect</strong>
-          <code>525087c48a96967705936ed2de3c736385e69931</code>
-        </div>
-        <span class="badge">AGPL-3.0</span>
+        <span class="badge">{{ source.license }}</span>
       </div>
     </div>
+
+    <OpenSourceNotices :sources="sources" />
 
     <section class="panel" style="margin-bottom: 16px">
       <div class="section-heading">
@@ -170,7 +171,7 @@ const domainCounts = computed(() => {
           { key: 'module', label: '模块' },
           { key: 'status', label: '上游状态' },
           { key: 'build', label: '前端 / 后端' },
-          { key: 'detail', label: '原生说明' },
+          { key: 'detail', label: '功能摘要' },
         ]"
       >
         <tr v-for="item in modules" :key="item.key">
@@ -179,13 +180,18 @@ const domainCounts = computed(() => {
           </td>
           <td>{{ item.status === 'ready' ? '就绪' : '计划中' }}</td>
           <td>{{ item.frontend ? '是' : '否' }} / {{ item.backend ? '是' : '否' }}</td>
-          <td>{{ item.detail }}</td>
+          <td>
+            {{ moduleSummaries[item.key] ?? '此模块请查看上游原文。' }}
+            <UiDisclosure title="上游原文"
+              ><p class="mono">{{ item.detail }}</p></UiDisclosure
+            >
+          </td>
         </tr>
       </UiDataTable>
     </section>
 
     <UiCallout tone="info" style="margin-bottom: 16px">
-      下表来自固定源码注册表。派生镜像条目标明桌面入口；平台与样本覆盖详见验收记录。
+      下表区分源码盘点、桌面接入与平台验证。已验状态只覆盖开发状态文档（STATUS.md）所列样本和流程。
       <template #actions>
         <span v-for="[name, count] in domainCounts.slice(0, 4)" :key="name" class="badge mono">
           {{ name }} {{ count }}
@@ -212,7 +218,7 @@ const domainCounts = computed(() => {
         table-class="matrix-table"
       >
         <template #body>
-          <tr v-for="item in filtered.slice(page * 30, (page + 1) * 30)" :key="item.id">
+          <tr v-for="{ item, capability } in visibleRows" :key="item.id">
             <td>
               <strong class="mono">{{ item.id }}</strong>
               <small>{{ item.domain }}</small>
@@ -220,18 +226,19 @@ const domainCounts = computed(() => {
             <td>
               <strong>{{ item.summary }}</strong>
               <small class="mono">{{ item.symbol }}</small>
+              <small v-if="capability">{{ capability.entry }}</small>
             </td>
             <td>
               <code v-for="command in item.commands" :key="command">{{ command }}</code>
             </td>
             <td>
-              <span
-                v-if="derivedEntries.has(item.id)"
-                class="badge"
-                title="检材分析 → 派生镜像；Windows x64 待复验"
-                >已接入</span
-              >
-              <span v-else class="badge unverified">已盘点</span>
+              <template v-if="capability">
+                <UiStatus :tone="capability.verification === 'both' ? 'ok' : 'neutral'"
+                  >已接入</UiStatus
+                >
+                <small>{{ capabilityLabels[capability.verification] }}</small>
+              </template>
+              <UiStatus v-else tone="unverified">已盘点（待接入）</UiStatus>
             </td>
           </tr>
         </template>

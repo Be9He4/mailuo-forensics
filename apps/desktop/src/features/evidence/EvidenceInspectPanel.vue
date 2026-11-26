@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import type { EvidenceRecord } from '@contracts';
+import type { EvidenceRecord, FileRecord } from '@contracts';
+import { tabPanel } from '../../ui/tab-panel';
 import UiTabs from '../../ui/UiTabs.vue';
 import EvidenceInspectSection from './EvidenceInspectSection.vue';
 
@@ -10,6 +11,7 @@ defineProps<{
   directoryLabel: string;
   busy: boolean;
   viewRevision: number;
+  selectedFile?: FileRecord | null;
   selectedVolume?: string;
 }>();
 const emit = defineEmits<{ caseOpened: [] }>();
@@ -46,6 +48,7 @@ function select(next: string) {
       :source="source"
       :directory-path="directoryPath"
       :directory-label="directoryLabel"
+      :selected-file="selectedFile"
       :selected-volume="selectedVolume"
       :busy="busy"
       @case-opened="emit('caseOpened')"
