@@ -214,3 +214,20 @@
 .raid-crypto-panel {
   padding: 2px 0;
 }
+
+/* The category rail shares the Dock's scroll boundary with its content. */
+.dock-category-panel {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 8px 2px;
+}
+
+.dock-category-panel > .ui-tabs {
+  position: sticky;
+  top: 0;
+  padding-inline-end: 8px;
+  border-inline-end: 1px solid var(--line);
+  background: var(--bg);
+}

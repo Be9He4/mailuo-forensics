@@ -1,3 +1,4 @@
+import { openDockTab, openPreviewProvenance } from './workbench-navigation';
 /** Replays the exact extracted runtime through the production desktop. */
 import assert from 'node:assert/strict';
 import { ntfsSmokeRuntime } from './local-ntfs-smoke';
@@ -88,15 +89,14 @@ try {
   await page.getByRole('cell', { name: '分区0', exact: true }).click();
   const directoryLabel = 'NTFS 目录索引（$FILE_NAME）';
   const mftLabel = 'NTFS MFT 记录（$FILE_NAME）';
-  const compactSource = fileRow.locator('.file-time-source-compact');
-  const compactText = (await compactSource.innerText()).trim();
+  const browserTime = fileRow.locator('.file-modified-time');
+  const compactText = (await browserTime.locator('.time-note').innerText()).trim();
   assert(['$FILE_NAME(索引)', '$FILE_NAME(MFT)'].includes(compactText), compactText);
-  const browserSource = ((await compactSource.getAttribute('title')) ?? '').trim();
-  assert([directoryLabel, mftLabel].includes(browserSource), browserSource);
-  await expect(fileRow.locator('.file-modified-time')).toHaveAttribute(
-    'title',
-    browserSource === directoryLabel ? oracle.directoryIndex : oracle.mftFileName,
-  );
+  const browserSource = compactText === '$FILE_NAME(索引)' ? directoryLabel : mftLabel;
+  const browserRaw = browserSource === directoryLabel ? oracle.directoryIndex : oracle.mftFileName;
+  const browserTitle = (await browserTime.getAttribute('title')) ?? '';
+  assert(browserTitle.split('\n').includes('源修改时间（原始值）：' + browserRaw), browserTitle);
+  assert(browserTitle.split('\n').includes('时间来源：' + browserSource), browserTitle);
   const search = page.getByRole('region', { name: '原生检材搜索' });
   await search.getByLabel('搜索类型').selectOption('content');
   await search.getByLabel('搜索关键词').fill('1234512345');
@@ -118,10 +118,12 @@ try {
     await expect(search.getByRole('button', { name: '定位命中' }).first()).toBeEnabled();
   }
   await hit.getByRole('button', { name: '定位命中' }).click();
-  const locatedTime = page.locator('.preview-panel .file-modified-time');
-  await expect(locatedTime).toContainText(oracle.mftFileName);
-  await expect(locatedTime.locator('.file-time-source')).toHaveText('NTFS MFT 记录（$FILE_NAME）');
+  await openPreviewProvenance(page);
+  const locatedTime = page.getByLabel('文件时间溯源');
+  await expect(locatedTime).toContainText('源修改时间（原始值）：' + oracle.mftFileName);
+  await expect(locatedTime).toContainText('时间来源：' + mftLabel);
   const destination = join(run, 'export.bin');
+  await page.getByRole('button', { name: '导出…', exact: true }).click();
   await page.getByLabel('导出目标').fill(destination);
   await page.getByRole('button', { name: '导出文件', exact: true }).click();
   const operations = () =>
@@ -151,17 +153,16 @@ try {
     db.length >= 261 && (await stat(db)).isFile(),
     `Expected deep native search database: ${db.length}`,
   );
-  await page.getByText('文件操作记录（当前检材）', { exact: true }).click();
-  const detail = page.locator('.native-details .source-note').filter({ hasText: destination });
+  await openDockTab(page, '文件记录');
+  const detail = page.locator('.dock-history-strip .source-note').filter({ hasText: destination });
   await expect(detail.locator('.file-modified-time')).toContainText(oracle.mftFileName);
-  await expect(detail.locator('.file-time-source')).toHaveText('NTFS MFT 记录（$FILE_NAME）');
+  await expect(detail.locator('.file-modified-time .time-note')).toHaveText(mftLabel);
   await detail.scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(run, 'desktop.png') });
   await sidebar.filter({ hasText: 'ordinary-directory' }).click();
   const ordinary = page.getByRole('row').filter({ hasText: 'ordinary.txt' });
   await expect(ordinary).toBeVisible();
-  await expect(ordinary.locator('.file-time-source')).toHaveCount(0);
-  await expect(ordinary.locator('.file-time-source-compact')).toHaveCount(0);
+  await expect(ordinary.locator('.file-modified-time .time-note')).toHaveCount(0);
   const closing = await call<TaskRecord>({ operation: 'cases.close', caseId });
   await expect
     .poll(

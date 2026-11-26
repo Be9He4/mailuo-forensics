@@ -129,6 +129,20 @@ const {
   openRecoveryFor,
   onBcpToggled,
 } = useEvidenceWorkspace();
+const drawerActive = computed(() => narrow.value && !!drawer.value);
+// Explicit navigation to a Dock tool leaves the drawer; ordinary closure keeps the last tool.
+async function openDockFromSidebar(openTool: (id: string) => Promise<void>, id: string) {
+  await openTool(id);
+  if (drawer.value === 'sidebar') await closePane();
+}
+
+watch(
+  () => store.quickSearch?.nonce,
+  () => {
+    if (store.quickSearch?.query && drawerActive.value) void closePane();
+  },
+);
+
 const shortcut = /Mac/i.test(navigator.platform) ? 'Cmd+J' : 'Ctrl+J';
 const ariaShortcut = shortcut === 'Cmd+J' ? 'Meta+J' : 'Control+J';
 const expandButton = ref<HTMLButtonElement>();
@@ -157,6 +171,7 @@ function onDockShortcut(event: KeyboardEvent) {
     !(shortcut === 'Cmd+J' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) ||
     source.value?.kind !== 'native' ||
     !store.activeCase ||
+    drawerActive.value ||
     isWorkbenchTextInput(event.target) ||
     document.querySelector('dialog:modal, :popover-open[role="menu"]')
   )
@@ -235,8 +250,9 @@ async function activateRow(item: FileRecord) {
         pane-id="evidence-dock-pane"
         label="调整检材工具面板高度"
         :fit="true"
-        :collapsed="!(source?.kind === 'native' && dockOpen)"
-        :initial-size="320"
+        :collapsed="!(source?.kind === 'native' && dockOpen && !drawerActive)"
+        :retain-fixed="source?.kind === 'native' && dockOpen && drawerActive"
+        :initial-size="344"
         :min-size="140"
         :max-size="480"
       >
@@ -276,8 +292,8 @@ async function activateRow(item: FileRecord) {
                   @close-native="closeNative"
                   @reopen-native="reopenNative"
                   @hash-evidence="hashEvidence"
-                  @open-timeline="openTimelineFor"
-                  @open-recovery="openRecoveryFor"
+                  @open-timeline="openDockFromSidebar(openTimelineFor, $event)"
+                  @open-recovery="openDockFromSidebar(openRecoveryFor, $event)"
                   @copy-path="copyText($event, '源路径')"
                   @set-detach-target="detachTarget = $event"
                   @confirm-detach="detachEvidence"
@@ -464,7 +480,7 @@ async function activateRow(item: FileRecord) {
       </UiSplitPane>
 
       <div
-        v-if="source?.kind === 'native' && !dockOpen"
+        v-if="source?.kind === 'native' && !dockOpen && !drawerActive"
         class="dock-collapsed-bar"
       >
         <button

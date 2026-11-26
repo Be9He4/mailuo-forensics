@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { tabPanel } from './tab-panel';
 
 export interface UiTabItem {
@@ -16,9 +17,12 @@ const props = defineProps<{
   modelValue: string;
   ariaLabel?: string;
   group: string;
-  variant?: 'primary' | 'subpill';
+  variant?: 'primary' | 'subpill' | 'rail';
 }>();
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
+
+const compactRail = props.variant === 'rail' ? useMediaQuery('(max-width: 760px)') : null;
+const vertical = computed(() => compactRail?.value === false);
 
 const listEl = ref<HTMLElement | null>(null);
 const focused = ref<string>();
@@ -35,7 +39,9 @@ function enabledTabButtons(): HTMLButtonElement[] {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  const [previous, following] = ['ArrowLeft', 'ArrowRight'];
+  const [previous, following] = vertical.value
+    ? ['ArrowUp', 'ArrowDown']
+    : ['ArrowLeft', 'ArrowRight'];
   if (![previous, following, 'Home', 'End'].includes(event.key)) return;
   const buttons = enabledTabButtons();
   if (!buttons.length) return;
@@ -73,6 +79,7 @@ watch(
     role="tablist"
     :class="`ui-tabs--${variant ?? 'primary'}`"
     :aria-label="ariaLabel"
+    :aria-orientation="variant === 'rail' ? (vertical ? 'vertical' : 'horizontal') : undefined"
     @keydown="onKeydown"
     @focusout="leave"
   >
@@ -154,18 +161,29 @@ watch(
   flex-wrap: wrap;
   overflow: visible;
 }
+.ui-tabs--rail {
+  scrollbar-width: none;
+}
+.ui-tabs--rail[aria-orientation='vertical'] {
+  flex-direction: column;
+  align-items: stretch;
+  overflow: visible;
+}
 .ui-tabs--subpill .ui-tab {
   padding-inline: 8px;
 }
-.ui-tabs--subpill .ui-tab {
+.ui-tabs--subpill .ui-tab,
+.ui-tabs--rail .ui-tab {
   height: 24px;
   border-radius: var(--radius-sm);
 }
-.ui-tabs--subpill .ui-tab[aria-selected='true'] {
+.ui-tabs--subpill .ui-tab[aria-selected='true'],
+.ui-tabs--rail .ui-tab[aria-selected='true'] {
   background: var(--selected);
   font-weight: 600;
 }
-.ui-tabs--subpill .ui-tab::after {
+.ui-tabs--subpill .ui-tab::after,
+.ui-tabs--rail .ui-tab::after {
   content: none;
 }
 .ui-tab:focus-visible {

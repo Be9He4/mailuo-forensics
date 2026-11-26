@@ -20,6 +20,8 @@ const props = withDefaults(
     fit?: boolean;
     /** Hide the fixed pane and drag handle without unmounting the flex slot. */
     collapsed?: boolean;
+    /** Retain fixed-slot state during a temporary collapse. */
+    retainFixed?: boolean;
     label?: string;
     paneId?: string;
     narrow?: boolean;
@@ -122,7 +124,7 @@ onBeforeUnmount(() => {
       <slot name="flex" />
     </div>
     <div
-      v-if="!secondSide && !collapsed"
+      v-if="!secondSide && (!collapsed || retainFixed)"
       v-show="presentation.showFixed"
       :id="paneId"
       ref="fixedPane"
@@ -145,7 +147,7 @@ onBeforeUnmount(() => {
       @keydown="resizeByKey"
     ></div>
     <div
-      v-if="secondSide && !collapsed"
+      v-if="secondSide && (!collapsed || retainFixed)"
       v-show="presentation.showFixed"
       :id="paneId"
       ref="fixedPane"

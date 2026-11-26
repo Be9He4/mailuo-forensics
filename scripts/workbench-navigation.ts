@@ -52,3 +52,11 @@ export function dockCategoryTab(
     .getByRole('tablist', { name: category })
     .getByRole('tab', { name: label, exact: true });
 }
+
+export async function openPreviewProvenance(page: Page) {
+  const provenance = page.locator('.preview-meta-bar');
+  await provenance.waitFor({ state: 'visible' });
+  if ((await provenance.getAttribute('open')) === null)
+    await provenance.locator(':scope > summary').click();
+  return provenance;
+}

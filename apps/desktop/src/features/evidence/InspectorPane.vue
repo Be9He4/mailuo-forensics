@@ -3,7 +3,7 @@ import { showInitialPreviewRange } from './e2-browse-view';
 import FileContentTools from './FileContentTools.vue';
 import NamedStreamsPanel from './NamedStreamsPanel.vue';
 import { computed, ref, watch } from 'vue';
-import { FileSearch, Hash } from '@lucide/vue';
+import { ChevronRight, FileSearch, Hash } from '@lucide/vue';
 import type { EvidenceRecord, FileRecord, Preview } from '@contracts';
 import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
 import BookmarkButton from '../BookmarkButton.vue';
@@ -114,6 +114,17 @@ const sourceLabel = computed(() => {
 });
 
 const fileTime = computed(() => (props.selected?.native ? nativeFileTime(props.selected) : null));
+
+const systemZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const previewZone = computed(() => {
+  if (fileTime.value?.unconverted) return '未转换';
+  if (!props.selected?.native) return systemZone;
+  const zone = props.selected.timestampDisplay?.timeZone?.zone;
+  return zone?.startsWith('TZif:') ? '原始 TZif' : (zone ?? '时区未知');
+});
+const previewRange = computed(
+  () => `偏移 ${props.preview?.offset ?? '0'} · 读取 ${props.preview?.bytesRead ?? 0} 字节`,
+);
 
 const propertyRows = computed(() => {
   if (!props.selected) return [];
@@ -353,35 +364,60 @@ const propertyRows = computed(() => {
               : '正在读取预览…'
           }}</pre>
 
-          <div v-if="mode !== 'props'" class="preview-meta-footer">
-            <div v-if="fileTime" class="time-provenance muted" aria-label="文件时间溯源">
-              <div>显示修改时间：<FileModifiedTime :file="selected" /></div>
-              <div>
-                源修改时间（原始值）：<span class="mono">{{ selected.modifiedAt || '未知' }}</span>
+          <details
+            v-if="mode !== 'props'"
+            :key="selectionKey + ':' + mode"
+            class="preview-meta-bar"
+          >
+            <summary>
+              <ChevronRight :size="14" class="preview-meta-chevron" aria-hidden="true" />
+              <span class="preview-meta-label">溯源与元数据</span>
+              <span class="preview-meta-time"><FileModifiedTime :file="selected" /></span>
+              <span
+                v-if="previewZone"
+                class="preview-meta-zone"
+                :title="fileTime?.basis ?? systemZone"
+              >
+                {{ previewZone }}
+              </span>
+              <span
+                v-if="showInitialPreviewRange(mode)"
+                :title="previewRange"
+                class="preview-meta-range mono"
+              >
+                偏移 {{ preview?.offset ?? '0' }} / {{ preview?.bytesRead ?? 0 }} 字节
+              </span>
+            </summary>
+            <div class="preview-meta-detail">
+              <div class="time-provenance muted" aria-label="文件时间溯源">
+                <div>显示修改时间：<FileModifiedTime :file="selected" /></div>
+                <div>
+                  源修改时间（原始值）：<span class="mono">{{
+                    selected.modifiedAt || '未知'
+                  }}</span>
+                </div>
+                <div>显示时区与来源：{{ fileTime?.basis ?? `${systemZone} · 工作站时区` }}</div>
+                <div>时间来源：{{ modifiedSourceLabel(selected) }}</div>
+                <div v-if="fileTime?.reason">未转换：{{ fileTime.reason }}</div>
               </div>
-              <div>显示时区与来源：{{ fileTime.basis }}</div>
-              <div>时间来源：{{ modifiedSourceLabel(selected) }}</div>
-              <div v-if="fileTime.reason">未转换：{{ fileTime.reason }}</div>
+              <div class="preview-source mono">
+                来源：{{ source?.sourcePath }} · {{ sourceLabel }} {{ selected.path
+                }}<template v-if="showInitialPreviewRange(mode)">
+                  · {{ previewRange }}{{ preview?.truncated ? ' · 有界预览' : '' }}
+                </template>
+              </div>
+              <details v-if="selected.native" class="native-details">
+                <summary>原生来源与原始元数据</summary>
+                <pre>{{
+                  JSON.stringify(
+                    { source: selected.native, metadata: selected.raw, read: preview?.raw },
+                    null,
+                    2,
+                  )
+                }}</pre>
+              </details>
             </div>
-            <div class="preview-source mono">
-              来源：{{ source?.sourcePath }} · {{ sourceLabel }} {{ selected.path
-              }}<template v-if="showInitialPreviewRange(mode)">
-                · 偏移 {{ preview?.offset ?? '0' }} · 读取 {{ preview?.bytesRead ?? 0 }} 字节{{
-                  preview?.truncated ? ' · 有界预览' : ''
-                }}
-              </template>
-            </div>
-            <details v-if="selected.native" class="native-details">
-              <summary>原生来源与原始元数据</summary>
-              <pre>{{
-                JSON.stringify(
-                  { source: selected.native, metadata: selected.raw, read: preview?.raw },
-                  null,
-                  2,
-                )
-              }}</pre>
-            </details>
-          </div>
+          </details>
         </div>
       </div>
     </section>

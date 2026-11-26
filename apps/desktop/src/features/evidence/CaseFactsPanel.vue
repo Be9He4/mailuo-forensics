@@ -29,9 +29,10 @@ const select = (id: string) => {
 </script>
 
 <template>
-  <section class="case-facts-panel" aria-label="案件事实与标签">
+  <section class="dock-category-panel" aria-label="案件事实与标签">
     <UiTabs
       group="facts"
+      variant="rail"
       :tabs="[...tabs]"
       :model-value="section"
       aria-label="案件事实分类"
@@ -52,9 +53,3 @@ const select = (id: string) => {
     </div>
   </section>
 </template>
-
-<style scoped>
-.case-facts-panel {
-  padding: 10px 14px;
-}
-</style>

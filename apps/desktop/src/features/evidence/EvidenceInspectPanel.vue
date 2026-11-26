@@ -29,9 +29,10 @@ function select(next: string) {
 </script>
 
 <template>
-  <section class="inspect-panel" aria-label="检材与索引">
+  <section class="dock-category-panel" aria-label="检材与索引">
     <UiTabs
       group="inspect"
+      variant="rail"
       :tabs="[...tabs]"
       :model-value="current"
       aria-label="检材检视分类"
@@ -58,9 +59,3 @@ function select(next: string) {
     </div>
   </section>
 </template>
-
-<style scoped>
-.inspect-panel {
-  padding: 10px 14px;
-}
-</style>

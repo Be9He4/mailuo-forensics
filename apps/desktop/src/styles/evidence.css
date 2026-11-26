@@ -724,6 +724,11 @@ pre {
   font-size: var(--fs-xs);
 }
 
+.preview-meta-detail .native-details pre {
+  max-height: none;
+  overflow: visible;
+}
+
 /* Bottom Dock inside EvidenceBrowser: sized to content, capped by the stored dock height */
 .evidence-dock {
   display: flex;

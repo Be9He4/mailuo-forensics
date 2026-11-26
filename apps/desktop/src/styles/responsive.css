@@ -55,3 +55,15 @@
   flex: 1;
   height: auto;
 }
+
+@media (max-width: 760px) {
+  .dock-category-panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .dock-category-panel > .ui-tabs {
+    padding-inline-end: 0;
+    border-inline-end: 0;
+  }
+}
