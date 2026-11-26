@@ -1,5 +1,12 @@
 # 开发状态
 
+**2026-11-27 · WI W1（Linux 前置部分）：Console Worker 协议与 P1～P3 审查收口**
+
+- **路径与停止：** 移除 PowerShell 重解析点检查。目录和产物保留逐级 `lstat`、`realpath` 边界与回读身份核验，并可注入 `checkReparsePoints`；日志分页不调用该钩子，非 Windows 拒绝跟随链接。取消时仅豁免已观察到子进程退出的 `taskkill` 128 竞态；无法确认停止报 `WI_WORKER_STOP`、任务失败且零导入。无 PID 的启动错误不等待可能缺失的 `close`。
+- **协议与导入：** [Wire Spec 1.0.0](acceptance/WI-W1-WORKER-PROTOCOL.md) 的 `--describe` 探测要求声明可采集且至少一个阶段；stdout 单次严格 UTF-8 解码，原始标准流仍分别保存。只有 `complete` / `partial` 的可信报告可导入；`failed` 报 `WI_WORKER_FAILED`，保留非零退出码，不读取报告、旁车或附件引用。
+- **Linux 实测：** 100 项 W1 契约／合成 IPC 回归通过（新增 14 项），既有旧采集兼容回归通过。[pnpm check](../.work/wi-w1-linux-review-naxPYB/check.log) 通过（67 个测试文件，544 项通过、4 项 Windows 专属测试跳过）；[固定上游与锁定补丁](../.work/wi-w1-linux-review-naxPYB/upstream-patches.log)只读核验通过。默认仍为 `WindowsCollector`（`LovelyWinInspect.exe --json`），固定基线与 schema v10 不变。
+- **Windows W1 待收口：** 拆分 Cargo features，编译不链接 GPUI 的独立 Windows x64 console Release 并锁定 SHA-256；为 `checkReparsePoints` 接入非 PowerShell 的 Win32 `GetFileAttributesW`，并在隔离 Windows x64 复验非符号链接重解析点、真实 `--describe`、标准流、自有进程树关闭及生产打包行为。本轮未运行真实本机采集、处置或全盘扫描。
+
 **2026-11-26 · 阶段 E6-B：范围读取、原生媒体租约与可选识别**
 
 | 编号 | 桌面入口与实现 | 平台档 |

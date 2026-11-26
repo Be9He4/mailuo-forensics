@@ -142,8 +142,9 @@ export interface DirectoryPort {
     progress: (bytes: string, total: string) => void,
   ): Promise<string>;
 }
+export type ReportContent = { raw: string; name: string; sha256: string; sourcePath?: string };
 export interface ReportPort {
-  read(path: string): Promise<{ raw: string; name: string; sha256: string; sourcePath?: string }>;
+  read(path: string): Promise<ReportContent>;
 }
 export interface NativeSearchPort {
   search(
@@ -380,7 +381,12 @@ export interface CollectorPort {
     job: CollectionJob,
     signal: AbortSignal,
     publish: (job: CollectionJob) => void,
-  ): Promise<{ reportPath: string; bundlePath?: string }>;
+  ): Promise<{
+    reportPath: string;
+    bundlePath?: string;
+    /** Exact bytes decoded from the already-authorized file, without a second path lookup. */
+    verifiedReport?: ReportContent;
+  }>;
   logs(
     job: CollectionJob,
     stream: 'stdout' | 'stderr',

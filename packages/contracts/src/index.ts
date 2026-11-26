@@ -1005,6 +1005,15 @@ export type CollectionJob = {
   issues: string[];
   stage?: string;
   completedStages: string[];
+  worker?: {
+    protocolVersion: typeof import('./wininspect-worker').wiWorkerProtocolVersion;
+    progress?: Exclude<import('./wininspect-worker').WiWorkerEvent, { kind: 'terminal' }>;
+    terminal?: import('./wininspect-worker').WiWorkerTerminal;
+    diagnostics?: import('./wininspect-worker').WiWorkerDiagnostics;
+    failureCode?: string;
+  };
 };
 
 export * from './source-ref';
+
+export * from './wininspect-worker';

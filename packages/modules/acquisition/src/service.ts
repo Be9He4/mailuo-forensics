@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AcquisitionReader } from './reader';
 import type { AcquisitionRecord } from '@contracts';
-import type { AcquisitionRepository, CaseLookup, ReportPort } from '@domain/ports';
+import type { AcquisitionRepository, CaseLookup, ReportPort, ReportContent } from '@domain/ports';
 import { AppError } from '@domain/errors';
 import { parseLosslessJson } from '@domain/json';
 
@@ -41,7 +41,17 @@ export class AcquisitionService {
   }
   async import(caseId: string, path: string, reuseReportId?: string): Promise<AcquisitionRecord> {
     if (!this.repository.getCase(caseId)) throw new AppError('CASE_NOT_FOUND', '案件不存在');
-    const file = await this.files.read(path);
+    return this.importContent(caseId, await this.files.read(path), reuseReportId);
+  }
+  importVerified(caseId: string, file: ReportContent, reuseReportId?: string): AcquisitionRecord {
+    if (!this.repository.getCase(caseId)) throw new AppError('CASE_NOT_FOUND', '案件不存在');
+    return this.importContent(caseId, file, reuseReportId);
+  }
+  private importContent(
+    caseId: string,
+    file: ReportContent,
+    reuseReportId?: string,
+  ): AcquisitionRecord {
     let parsed: unknown;
     try {
       parsed = parseLosslessJson(file.raw.replace(/^\uFEFF/, ''));

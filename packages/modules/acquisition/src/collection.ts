@@ -1,6 +1,6 @@
 import type { CollectionJob } from '@contracts';
 import type { CollectionRepository, CollectorPort } from '@domain/ports';
-import { invariant, errorMessage } from '@domain/errors';
+import { AppError, invariant, errorMessage } from '@domain/errors';
 import { AcquisitionService } from './service';
 import { BundleImportService } from './bundle';
 export class CollectionService {
@@ -47,8 +47,39 @@ export class CollectionService {
         job.state = 'cancelled';
         return job;
       }
+      invariant(!job.worker || result.verifiedReport, 'WI_WORKER_REPORT', 'Worker 未交付权威报告');
       job.state = 'importing';
       save();
+      if (result.verifiedReport) {
+        if (signal.aborted) {
+          job.state = 'cancelled';
+          return job;
+        }
+        // The synchronous authoritative report import is the commit point. Drain the
+        // associated bundle after that point rather than report a cancelled collection.
+        const report = this.reports.importVerified(job.caseId, result.verifiedReport);
+        job.reportId = report.id;
+        if (job.attachments && result.bundlePath) {
+          try {
+            const bundle = this.bundles.create(job.caseId, result.bundlePath);
+            job.bundleId = bundle.id;
+            save();
+            const outcome = await this.bundles.run(
+              bundle,
+              new AbortController().signal,
+              () => {},
+              report,
+            );
+            if (outcome.state !== 'complete') job.issues.push('附件包未完整通过核验');
+          } catch (e) {
+            job.issues.push('附件包：' + errorMessage(e));
+          }
+        }
+        if (job.attachments && !job.bundleId) job.issues.push('附件导出目录缺失或不唯一');
+        if (job.exitCode !== 0) job.issues.push('采集器退出码：' + job.exitCode);
+        job.state = job.issues.length ? 'partial' : 'succeeded';
+        return job;
+      }
       if (job.attachments && result.bundlePath) {
         const bundle = this.bundles.create(job.caseId, result.bundlePath);
         job.bundleId = bundle.id;
@@ -79,7 +110,14 @@ export class CollectionService {
             ? 'partial'
             : 'succeeded';
     } catch (e) {
-      job.state = signal.aborted ? 'cancelled' : 'failed';
+      job.state =
+        e instanceof AppError && e.code === 'WI_WORKER_STOP'
+          ? 'failed'
+          : signal.aborted || (job.worker && e instanceof AppError && e.code === 'TASK_CANCELLED')
+            ? 'cancelled'
+            : 'failed';
+      if (job.worker && job.state === 'failed' && e instanceof AppError)
+        job.worker.failureCode ??= e.code;
       job.issues.push(errorMessage(e));
     } finally {
       job.finishedAt = this.now();

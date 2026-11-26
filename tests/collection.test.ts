@@ -18,6 +18,7 @@ function fixture(mode = 'ok', cancelDuringExecution?: () => void) {
     execute: async (job, signal, publish) => {
       calls++;
       if (mode === 'throw') throw new Error('controlled startup error');
+      if (mode === 'unverified-worker') job.worker = { protocolVersion: '1.0.0' };
       job.exitCode = mode === 'nonzero' ? 1 : 0;
       publish(job);
       cancelDuringExecution?.();
@@ -133,4 +134,17 @@ it('limits collect options and log requests through public contracts', () => {
   expect(requestSchema.safeParse({ ...base, evtx: true }).success).toBe(false);
   expect(requestSchema.safeParse({ ...base, days: 0 }).success).toBe(false);
   expect(requestSchema.safeParse({ ...base, days: 4294967296 }).success).toBe(false);
+});
+
+it('never falls back to a legacy report path for a worker without an authoritative snapshot', async () => {
+  const f = fixture('unverified-worker');
+  const job = f.service.create('case', 1, false, false);
+  const states: string[] = [];
+  await f.service.run(job, new AbortController().signal, (update) => states.push(update.state));
+  expect(states).not.toContain('importing');
+  expect(f.rows.get(job.id)).toMatchObject({
+    state: 'failed',
+    worker: { failureCode: 'WI_WORKER_REPORT' },
+  });
+  expect(f.imports()).toBe(0);
 });

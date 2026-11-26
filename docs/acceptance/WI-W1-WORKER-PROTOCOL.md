@@ -1,0 +1,101 @@
+# LovelyWinInspect Console Worker · Wire Spec 1.0.0
+
+只有以 `complete` 或 `partial` 结束的采集，才可导入**通过回读核验的报告文件**。stdout 只传进度和终态引用，stderr 只留诊断。Linux 前置实现已可用合成子进程验证这一接口；默认生产仍使用固定的 `LovelyWinInspect.exe --json`。
+
+运行时 schema 和阶段键以 [wininspect-worker.ts](../../packages/contracts/src/wininspect-worker.ts) 为准。以下命令、字段和退出规则用于实现独立 Windows console binary。
+
+## 命令行
+
+```text
+LovelyWinInspectWorker.exe --describe
+LovelyWinInspectWorker.exe collect --run-id <uuid> --run-dir <absDir> --days <u32> [--attachments] [--evtx]
+```
+
+- `--describe`：向 stdout 写一个 UTF-8 JSON 对象（可带一个 LF 或 CRLF），退出 **0**。不读采集源、不加载 GUI 设置、不访问网络检查更新或探测 DXGI、不执行处置。主应用校验 Windows 平台和独立固定产物 SHA-256 后才运行；默认超时 15 秒、每条标准流限 64 KiB。`available` 要求 `capabilities.collect: true` 且至少声明一个阶段；否则返回 `unavailable` / `WI_WORKER_PROTOCOL`。握手通过后，各采集源仍需单独验收。
+- `collect`：主应用传入不重复的 UUID 和受控的绝对目录，用参数数组启动（`shell: false`）。`days` 为 **1–4294967295**，`--evtx` 只可与 `--attachments` 同用。使用调用者权限，不自动提权；全部输出（含临时文件和附件）只写入 `runDir`，不写已登记证据源。进程退出前必须归拢自己的子进程，不脱离进程树后台写文件或持有标准流。
+
+## 能力描述
+
+| 字段 | 值 |
+| --- | --- |
+| `protocol` / `protocolVersion` | `wininspect-worker-jsonl` / `1.0.0` |
+| `worker` | `{name, version, upstreamCommit, subsystem:"console"}`；提交为 40 位小写 Git hex |
+| `platform` | Windows worker 返回 `win32`，必须与启动平台匹配 |
+| `capabilities` | 必填布尔值：`collect`、`attachments`、`evtx`、`structuredProgress`、`diagnosticsSidecar`；`evtx` 依赖 `attachments`。另必填 `responseActions: false` |
+| `stages` | 无重复的 `{key, label}` 数组，按支持范围声明下列阶段；标签使用固定原文 |
+
+W1 schema 拒绝未知字段（包括任何额外能力声明）；不注册 WI14 处置路由。上游 `Stage::ALL` 与 wire 对照：
+
+| 键 | 标签 | 键 | 标签 |
+| --- | --- | --- | --- |
+| `host` | 主机信息 | `account` | 账户信息 |
+| `registry` | 注册表痕迹 | `event_log` | 系统日志 |
+| `process` | 进程信息 | `file` | 文件痕迹 |
+| `network` | 网络连接 | `baseline` | 基线核查 |
+| `persistence` | 持久化项 | `analysis` | 研判还原 |
+
+## 采集标准流
+
+stdout 每行一个 UTF-8 JSON 对象，无 BOM、空行或非协议正文；每帧以 LF 或 CRLF 结束。每行最多 1 MiB（不计 LF）。首帧必须是唯一的 `started`，随后零到多条 `stage`，最后恰好一条 `terminal`；没有换行的尾部或终态后的任何输出均非法。stderr 可独立写入日志；主应用原字节保存两条流至 `stdout.log` / `stderr.log`。
+
+日志分页不调用扩展钩子；非 Windows 用 `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` 只读打开并核对文件身份，适配器每页接受 1–1048576 字节。
+
+每帧必填 `protocolVersion:"1.0.0"`、与命令行一致的 `runId`、从 1 连续递增的安全整数 `seq`、带时区的 ISO-8601 `timestamp`、非负 `elapsedMs` 和 `kind`。宽整数使用 u64 十进制字符串；兼容的整数 JSON 字面量会无损归一为字符串，数值字面量不使用小数或指数。短文本（如 summary、源标签和错误码）须非空且不超过 1024 个 UTF-16 代码单元。
+
+| `kind` | 该帧的额外字段 |
+| --- | --- |
+| `started` | `days`、`attachments`、`evtx` 必填且必须与启动请求相同；可选 `elevated: boolean \| null` |
+| `stage` | `stage` 为上表键；`status` 为 `running / done / partial / failed / skipped`；必填短 `summary`，可选 `counts`（键到 u64 的映射）和 u64 `sourceIssues` |
+| `terminal` | `outcome: complete / partial / failed / cancelled`；`complete` 或 `partial` 必带 `report`，其他终态可省略；可选 `diagnostics`、`bundle:{relativePath}`（仅请求附件时）及 `summary`、`errorCode`、`errorMessage`；`failed` 或 `cancelled` 中的引用只随终态保留，不读取、不导入 |
+
+`report` 和 `diagnostics` 均为 `{relativePath, sizeBytes, sha256}`，`sizeBytes` 必须为 u64 十进制**字符串**，`sha256` 为文件实际字节的 64 位小写 hex。示例进度帧：
+
+```json
+{"protocolVersion":"1.0.0","runId":"11223344-1234-4567-8123-112233445566","seq":2,"timestamp":"2026-11-26T09:01:04.123456789+08:00","elapsedMs":"287","kind":"stage","stage":"event_log","status":"partial","summary":"部分日志通道不可读","sourceIssues":"1"}
+```
+
+`done`、计数及已完成阶段的数量均是**过程观测**，不代表覆盖率。
+
+## 诊断旁车
+
+`diagnostics` 引用 UTF-8 JSON 对象，顶层为 `{ protocolVersion, runId, generatedAt, sources }`。版本和运行 ID 与当前运行一致，`generatedAt` 为带时区的 ISO-8601。每个源包含 `stage`、`sourceId`、`label`、`status`；可选 u64 `recordCount`、布尔值 `truncated`、`code`、`detail`。例如：
+
+```json
+{
+  "protocolVersion": "1.0.0",
+  "runId": "11223344-1234-4567-8123-112233445566",
+  "generatedAt": "2026-11-26T09:01:04.123456789+08:00",
+  "sources": [
+    {"stage":"event_log","sourceId":"System","label":"系统日志","status":"empty","recordCount":"0"},
+    {"stage":"event_log","sourceId":"Security","label":"安全日志","status":"access-denied","code":"E_ACCESS"}
+  ]
+}
+```
+
+`ok` 表示读取正常，`empty` 表示**可读但无记录**。不可读、不存在、读不全或不能解释的源分别使用 `access-denied / channel-missing / truncated / parse-failed / unsupported / error`；记录实际原因，不用零条记录替代状态。任何非 `ok` / `empty` 状态或 `truncated: true` 都令有权威报告的运行成为 `partial`。
+
+## 原子发布与导入判定
+
+1. 报告内容继续使用固定 Rust [`ScanReport`](../../third-party/LovelyWinInspect/src/model.rs) 的顶层格式：`tool`、`started`、`finished`、`lookback_days`、`host`、各源记录数组、`stages`、`errors` 等既有 snake_case 字段，不包进协议事件。保留既有源时间和宽整数精度。先在目标同目录写临时文件，完整写入并关闭，再原子重命名至最终相对路径；诊断旁车同样处理。需要附件时先完成包和清单。终态只引用已发布的产物，引用后不再修改。
+2. 结果引用用 `/` 分隔。禁止空路径、绝对路径、空组件、`.`、`..`、设备名、备用数据流、尾随点或空格、链接和任意重解析点；不引用保留日志名。Linux 前置实现逐级用 `lstat` 拒绝链接和非预期类型，用 `realpath` 核对规范路径及 runDir 边界。目录准备与产物读取预留 `checkReparsePoints(root, parts)` 钩子；拒绝或无法核对均报 `WI_WORKER_PATH`。Windows 对接须用非 PowerShell 的 Win32 `GetFileAttributesW` 检查根与各级路径的 [`FILE_ATTRIBUTE_REPARSE_POINT`](https://learn.microsoft.com/en-us/windows/win32/fileio/file-attribute-constants)；接入前，Node 路径校验尚不覆盖所有非符号链接重解析点。附件引用必须是普通目录。
+3. 只读回读报告及任何已声明的诊断：必须是大于 0、不超过 **32 MiB** 的普通文件，核对实际大小、SHA-256、读取前后的文件身份、size 与 mtimeNs，并用严格 UTF-8 和无损 JSON 解码。报告须为 JSON 对象，并通过既有 ScanReport 导入校验；旁车须通过自己的 schema 和 runId 校验。导入使用已核验的报告内容，不从结果路径再读一次。附件包继续按清单导入，包内 `report.json` 必须与权威报告摘要一致才能绑定。
+4. 进程退出、标准流和日志收敛后，应用按下表作决定。正常完成输出 `complete`；运行出错但仍有可信、可导入的报告时，必须输出 `partial` 并在终态说明原因。无法提供可信报告则输出 `failed`。应用保留数值退出码、原始日志与通过核验的结构化诊断。
+
+| 终态条件 | 应用结果 |
+| --- | --- |
+| 无法确认自有进程树已停止 | `failed` / `WI_WORKER_STOP`，即使已请求取消也不导入。停止失败时关闭本端标准流，保留已写入的日志。Windows `taskkill` 返回 128 且主应用已观察到子进程退出时，不覆盖原协议错误或合法取消 |
+| 本机取消，或合法的 `cancelled` 终态 | `cancelled`，不导入任何残留。应用发起取消时等待自有进程树及日志收敛 |
+| 合法的 `failed` 终态（任意数值退出码） | `failed` / `WI_WORKER_FAILED`；保留终态说明和非零退出码，不读取或导入任何引用，即使文件有效 |
+| 无合法终态、协议违例、进程被信号终止、报告或已声明旁车/包引用不合法 | `failed`，不导入 |
+| 非零退出，终态为 `complete` 或 `partial`，可信报告和其他已声明引用均通过核验 | `partial`，保留报告和退出码 |
+| 退出 0，权威报告和其他已声明引用均通过核验，终态为 `partial` 或 `complete` 带告警 | `partial`，保留报告与原因 |
+| 退出 0，`complete`，报告及所需附件核验通过、无告警 | `succeeded` |
+
+已请求附件但未发布可用附件包，或附件清单/包内报告不匹配时，已验证的权威报告仍保留为 `partial`。取消在报告入库前生效：一旦进入提交，任务不再接受取消，等待关联附件核验完成。
+
+## Windows x64 对接清单
+
+1. 在固定源码上拆出可选 GUI Cargo feature 和 console binary；复用采集、模型、研判和导出逻辑，不链接 GPUI，不串入更新、DXGI、GUI 设置或处置。保留原 GUI / `--json` Release 构建。
+2. 构建 Windows x64 console Release，核对 PE 子系统和依赖，锁定独立二进制 SHA-256。主应用组合时把可信绝对路径和摘要交给 `WinInspectWorker` / `probeWinInspectWorker`；现有 `collectorArtifact` 和默认入口保持原样，直到切换验收。
+3. 先为 `checkReparsePoints` 接入非 PowerShell 的 Win32 `GetFileAttributesW` 实现，再在隔离 Windows x64 上跑真实 `--describe`，验证重定向 stdout/stderr、协议及原子发布，覆盖空源与权限缺失、退出码、非 ASCII 路径、重解析点阻断、使用 `taskkill /T /F` 结束自有子进程树及取消零导入。
+4. 用同一可控场景对比原 GUI、原 `--json` 与 console 输出、差异和回滚入口；通过后再切换默认产物，并复验生产桌面和打包后的采集路径。

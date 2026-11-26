@@ -156,6 +156,7 @@ export class TaskService {
         const result = await run(controller.signal, (j) => {
           task.stage = j.stage ?? j.state;
           task.progress = String(j.completedStages.length);
+          if (j.worker && j.state === 'importing') task.cancellable = false;
         });
         task.sourceState = result.state;
         task.state = terminalOutcome(result.state, 'succeeded');

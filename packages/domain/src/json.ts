@@ -1,9 +1,11 @@
 /** Keep unsafe JSON integer literals exact when crossing a JavaScript boundary. */
-export function parseLosslessJson(text: string): unknown {
+export function parseLosslessJson(text: string, integerLiteralsOnly = false): unknown {
   return JSON.parse(
     text,
     (_key: string, value: unknown, context?: { source?: string }): unknown => {
       if (typeof value !== 'number') return value;
+      if (integerLiteralsOnly && (!context?.source || !/^-?[0-9]+$/.test(context.source)))
+        throw new Error('Expected an integer JSON number literal');
       if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
         if (!context?.source) throw new Error('This runtime cannot preserve unsafe JSON numbers');
         return context.source;

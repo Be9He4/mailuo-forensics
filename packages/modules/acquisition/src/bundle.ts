@@ -1,4 +1,4 @@
-import type { BundleRecord, AttachmentRecord, FileProgress } from '@contracts';
+import type { BundleRecord, AttachmentRecord, FileProgress, AcquisitionRecord } from '@contracts';
 import type {
   AcquisitionRepository,
   CaseLookup,
@@ -44,6 +44,7 @@ export class BundleImportService {
     record: BundleRecord,
     signal: AbortSignal,
     publish: FileProgress,
+    authoritativeReport?: AcquisitionRecord,
   ): Promise<BundleRecord> {
     let session: BundleSession | undefined,
       index = 0;
@@ -98,7 +99,17 @@ export class BundleImportService {
       const reportFiles = groups.get('report.json');
       invariant(reportFiles?.length === 1, 'BUNDLE_REPORT', '包根目录缺少唯一的 report.json');
       const reportCopy = await copy(reportFiles[0]);
-      record.reportId = (await this.reports.import(record.caseId, reportCopy.destination)).id;
+      if (authoritativeReport) {
+        invariant(
+          authoritativeReport.caseId === record.caseId &&
+            authoritativeReport.sha256 === reportCopy.sha256,
+          'BUNDLE_REPORT',
+          '包内报告与 Worker 权威报告不一致',
+        );
+        record.reportId = authoritativeReport.id;
+      } else {
+        record.reportId = (await this.reports.import(record.caseId, reportCopy.destination)).id;
+      }
       this.repository.saveBundle(record);
       let entries: ManifestEntry[] = [];
       const manifestFiles = groups.get('manifest_sha256.txt');
