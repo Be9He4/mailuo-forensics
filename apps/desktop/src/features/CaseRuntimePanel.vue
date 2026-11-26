@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount } from 'vue';
-import type { CaseRuntime, AppRequest } from '../../../../packages/contracts/src/index';
+import type { CaseRuntime, AppRequest, NativeCaseRuntime } from '@contracts';
 import { invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import UiPresentedError from '../ui/UiPresentedError.vue';
@@ -13,6 +13,13 @@ const store = useWorkspace();
 const runtime = ref<CaseRuntime>();
 const error = ref('');
 const busy = ref(false);
+
+const nativeLabels = {
+  'not-created': '尚未创建',
+  unloaded: '尚未打开',
+  loaded: '已打开',
+  error: '读取失败',
+} satisfies Record<NativeCaseRuntime['state'], string>;
 
 const labels = {
   open: '已开放',
@@ -125,6 +132,10 @@ onBeforeUnmount(() => {
         </li>
       </ul>
 
+      <h3 v-if="runtime.native.length">各检材的原生分析库</h3>
+      <p v-if="runtime.native.length" class="muted">
+        文件标签、已保存的多算法哈希和类型结果存入对应检材的原生分析库。
+      </p>
       <div
         v-for="n in runtime.native"
         :key="n.evidenceId"
@@ -162,10 +173,8 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="native-case-meta muted">
-          <span>应用案件 <code class="mono">{{ n.caseId }}</code></span>
-          <span>检材 <code class="mono">{{ n.evidenceId }}</code></span>
           <span>
-            原生派生案件 {{ n.nativeCaseId ?? '未读取' }} · {{ n.state }} · 逻辑锁
+            {{ nativeLabels[n.state] }} · 逻辑锁
             {{ n.locked === null ? '未知' : n.locked ? '已锁定' : '未锁定' }}
           </span>
         </div>
@@ -184,7 +193,17 @@ onBeforeUnmount(() => {
       </div>
     </template>
 
-    <UiDisclosure title="会话机制与锁说明">
+    <UiDisclosure title="会话详情与锁说明">
+      <dl class="runtime-technical">
+        <dt>工作区案件编号</dt>
+        <dd class="mono">{{ caseId }}</dd>
+        <dt>工作目录</dt>
+        <dd class="mono">{{ store.workspace?.environment.dataRoot }}</dd>
+        <template v-if="runtime?.native.length"
+          ><dt>原生分析库文件</dt>
+          <dd class="mono">case.db / facts.db</dd></template
+        >
+      </dl>
       <p class="muted">
         切换案件保留后台任务；关闭会取消本案件任务并等待资源释放。原生锁仅属于对应检材的派生案件。逻辑锁会限制原生案件编辑及索引重建；固定引擎仍允许设置写入，不等于整案只读。未加载时，案件身份和时间为本次运行最近读数；锁状态显示为未知。
       </p>
@@ -226,10 +245,10 @@ onBeforeUnmount(() => {
   margin-top: 4px;
   font-size: var(--fs-xs);
 }
-.native-case-dir {
-  margin-top: 4px;
+.runtime-technical dd {
+  margin: 4px 0 8px;
   font-size: var(--fs-sm);
-  color: var(--text-3);
+  color: var(--text-2);
   overflow-wrap: anywhere;
 }
 </style>

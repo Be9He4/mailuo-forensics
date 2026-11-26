@@ -5,6 +5,7 @@ import DeliveryPanel from './DeliveryPanel.vue';
 import BookmarkPanel from './BookmarkPanel.vue';
 import CaseRuntimePanel from './CaseRuntimePanel.vue';
 import UiCallout from '../ui/UiCallout.vue';
+import UiDisclosure from '../ui/UiDisclosure.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import UiStatus from '../ui/UiStatus.vue';
 import { useWorkspace } from '../stores/workspace';
@@ -94,7 +95,6 @@ async function archive() {
             <span :title="store.activeCase.createdAt"
               >创建于 {{ formatDisplayTime(store.activeCase.createdAt) }}</span
             >
-            <span class="mono">{{ store.activeCase.id }}</span>
           </div>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
@@ -139,6 +139,11 @@ async function archive() {
 
       <UiCallout v-if="store.activeCase.archivedAt" tone="warn">
         <strong>已归档 · 只读摘要模式</strong>：检材分析与现场采集已停用，恢复案件后可继续操作。
+        <UiDisclosure title="案件详情">
+          <p>
+            工作区案件编号 <code class="mono">{{ store.activeCase.id }}</code>
+          </p>
+        </UiDisclosure>
       </UiCallout>
 
       <CaseRuntimePanel
@@ -167,6 +172,7 @@ async function archive() {
             <UiDataTable
               v-else
               :columns="evidenceColumns"
+              :bordered="false"
               wrap-class="overview-evidence-table-wrap"
             >
               <template #body>

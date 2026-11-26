@@ -1,3 +1,4 @@
+import { dockCategoryTab, openDockTab, openInspectorTab } from './workbench-navigation';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
@@ -29,8 +30,9 @@ const pageErrors: string[] = [],
   screenshots: string[] = [];
 page.on('pageerror', (error) => pageErrors.push(error.message));
 const button = (name: string) => page.getByRole('button', { name, exact: true });
-const cell = (name: string) => page.getByRole('cell', { name, exact: true });
-const tab = (name: string) => page.locator('.ui-tab').filter({ hasText: new RegExp(`^${name}$`) });
+const cell = (name: string) =>
+  page.locator('.file-table-wrap').getByRole('cell', { name, exact: true });
+const tab = (name: string) => dockCategoryTab(page, '案件事实分类', name);
 const section = (name: string) => page.getByRole('region', { name, exact: true });
 const pane = page.locator('.preview-panel');
 const facts = section('案件事实与标签');
@@ -65,7 +67,7 @@ try {
   await button('检材分析').click();
   await button(basename(f.image)).click();
   await hold(app, 'files.flatList');
-  await tab('递归平铺').click();
+  await openDockTab(page, '递归平铺');
   await waitHeld(app);
   const flat = section('递归平铺浏览');
   await expect(flat.getByLabel('扩展名')).toBeDisabled();
@@ -73,15 +75,23 @@ try {
   await release(app);
   await expect(flat.getByLabel('扩展名')).toBeEnabled();
   await expect(flat.getByLabel('定位根')).toBeEnabled();
-  await tab('案件事实与标签').click();
+  await openDockTab(page, '案件事实与标签');
   await tab('原生案件选项').click();
-  await expect(facts.getByRole('alert')).toContainText('CASE_NOT_OPEN');
+  await expect(facts.locator('.native-case-guide').getByRole('status')).toContainText('尚未打开');
+  await expect(
+    facts.locator('.native-case-guide').getByText('CASE_NOT_OPEN', { exact: true }),
+  ).toBeHidden();
+  await facts.locator('.native-case-guide').getByText('技术详情', { exact: true }).click();
+  await expect(
+    facts.locator('.native-case-guide').getByText('CASE_NOT_OPEN', { exact: true }),
+  ).toBeVisible();
+  await facts.locator('.native-case-guide').getByText('技术详情', { exact: true }).click();
   await facts.getByRole('button', { name: '打开原生案件', exact: true }).click();
   await cell(volume.name).click();
   await cell('pixel.png').click();
   await expect(pane.locator('.preview-title-row strong')).toHaveText('pixel.png');
 
-  await button('多算法哈希').click();
+  await openInspectorTab(page, '多算法哈希');
   const hash = section('多算法哈希');
   for (const label of ['MD5', 'SHA-1', 'SHA-256', 'SM3'])
     await expect(hash.getByRole('checkbox', { name: label, exact: true })).toBeChecked();
@@ -95,16 +105,18 @@ try {
   await expect(hash.getByText('已保存到原生案件')).toBeVisible();
   await screenshot('01-multi-hash.png');
 
-  await button('类型识别').click();
+  await openInspectorTab(page, '类型识别');
   const type = section('内容类型识别');
   await button('运行 Magika').click();
   await expect(type.getByText('image/png', { exact: true })).toBeVisible();
   await expect(type.getByText('Magika 模型推断')).toBeVisible();
+  await pane.locator('.preview-meta-bar > summary').click();
+  await expect(pane.locator('.preview-source')).toBeVisible();
   await expect(pane.locator('.preview-source')).not.toContainText('偏移');
   await type.getByRole('button', { name: '保存到原生案件' }).click();
   await expect(type.getByText('已保存到原生案件')).toBeVisible();
 
-  await button('原生标签').click();
+  await openInspectorTab(page, '原生标签');
   const label = section('原生标签');
   await label.getByLabel('文件标签').fill('待核对');
   await button('保存标签').click();
@@ -116,15 +128,16 @@ try {
   await button('保存标签').click();
   await expect(label.getByText('已保存原生标签')).toBeVisible();
 
-  if ((await tab('案件事实与标签').getAttribute('aria-selected')) !== 'true')
-    await tab('案件事实与标签').click();
+  if (!(await facts.isVisible())) await openDockTab(page, '案件事实与标签');
   if ((await tab('文件哈希').getAttribute('aria-selected')) !== 'true')
     await tab('文件哈希').click();
+  await expect(facts.getByRole('cell', { name: 'pixel.png', exact: true })).toBeVisible();
   await expect(facts.getByText(/SM3 · [0-9a-f]{64}/)).toBeVisible();
   await button('查询所选文件').click();
   await expect(facts.getByLabel('节点 ID 查询')).toHaveValue(nodeId);
   await expect(facts.getByText(/SHA-256 · [0-9a-f]{64}/)).toBeVisible();
   await tab('文件类型').click();
+  await expect(facts.getByRole('cell', { name: 'pixel.png', exact: true })).toBeVisible();
   await expect(facts.getByText(/png · image\/png/)).toBeVisible();
   await button('查询所选文件').click();
   await expect(facts.getByText(/png · image\/png/)).toBeVisible();
@@ -132,6 +145,17 @@ try {
 
   await tab('原生文件标签').click();
   await expect(facts.getByText('图像证据', { exact: true })).toBeVisible();
+  await expect(facts.getByRole('cell', { name: 'pixel.png', exact: true })).toBeVisible();
+  await call({ operation: 'cases.nativeLock', caseId, evidenceId, locked: true });
+  await button('使用所选文件').click();
+  await facts.getByLabel('原生标签文本').fill('锁定期间不得写入');
+  await button('保存单条标签').click();
+  await expect(facts.getByRole('alert')).toContainText('CASE_LOCKED');
+  await expect(facts.getByRole('alert')).toContainText('案件已锁定');
+  assert.deepEqual(await call({ operation: 'evidence.tagsList', evidenceId }), {
+    [nodeId]: '图像证据',
+  });
+  await call({ operation: 'cases.nativeLock', caseId, evidenceId, locked: false });
   await button('准备整表替换').click();
   const editor = facts.getByLabel('替换草稿 · 节点 ID → 标签（JSON）');
   const draft = JSON.stringify({ [noteNode]: '替换后标签' }, null, 2);
@@ -145,6 +169,7 @@ try {
   await expect(confirm).toBeVisible();
   await screenshot('03-replace-confirmation.png');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(button('检查并确认替换')).toBeFocused();
   const readTags = () =>
     call<Record<string, string>>({ operation: 'evidence.tagsList', evidenceId });
   assert.deepEqual(await readTags(), { [nodeId]: '图像证据' });
@@ -174,7 +199,7 @@ try {
   await expect(facts.getByRole('button', { name: 'other.option', exact: true })).toHaveCount(0);
   await screenshot('04-case-options.png');
 
-  await button('多算法哈希').click();
+  await openInspectorTab(page, '多算法哈希');
   await hold(app, 'files.multiHash');
   await button('计算哈希').click();
   await waitHeld(app);
@@ -189,12 +214,20 @@ try {
   await waitHeld(app);
   await button(basename(f.other)).click();
   await release(app);
-  await tab('案件事实与标签').click();
+  await openDockTab(page, '案件事实与标签');
   await tab('原生文件标签').click();
-  await expect(facts.getByRole('alert')).toContainText('CASE_NOT_OPEN');
+  await expect(facts.locator('.native-case-guide').getByRole('status')).toContainText('尚未打开');
+  await expect(
+    facts.locator('.native-case-guide').getByText('CASE_NOT_OPEN', { exact: true }),
+  ).toBeHidden();
+  await facts.locator('.native-case-guide').getByText('技术详情', { exact: true }).click();
+  await expect(
+    facts.locator('.native-case-guide').getByText('CASE_NOT_OPEN', { exact: true }),
+  ).toBeVisible();
+  await facts.locator('.native-case-guide').getByText('技术详情', { exact: true }).click();
   await expect(facts.getByText('替换后标签', { exact: true })).toHaveCount(0);
   await button(basename(f.image)).click();
-  await tab('案件事实与标签').click();
+  await openDockTab(page, '案件事实与标签');
   await expect(facts.getByText(/SM3 · [0-9a-f]{64}/)).toBeVisible();
   const digests = await call<Record<string, StoredDigest>>({
     operation: 'evidence.digestsList',

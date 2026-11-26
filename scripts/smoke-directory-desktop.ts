@@ -1,3 +1,4 @@
+import { chooseEvidenceEntry, openDockTab } from './workbench-navigation';
 /** Windows Electron, actual bridge and resident CLI; owned fixtures only. */
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
@@ -13,7 +14,9 @@ await writeFile(join(source, 'nested', 'inside.txt'), 'REAL_DIRECTORY_UI');
 const env = {
   ...process.env,
   MAILUO_DATA_ROOT: join(root, 'workspace'),
-  MAILUO_LC_CLI: resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  MAILUO_LC_CLI:
+    process.env.MAILUO_LC_CLI ??
+    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 let app = await electron.launch({ args: [resolve('.')], env });
@@ -34,7 +37,7 @@ try {
   await page.getByLabel('案件名称').fill('目录导出桌面验收');
   await page.locator('form').getByRole('button', { name: '创建案件', exact: true }).click();
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
-  await page.getByRole('button', { name: '打开原生检材', exact: true }).click();
+  await chooseEvidenceEntry(page, '打开原生检材');
   await page.getByRole('button', { name: '登记检材', exact: true }).click();
   for (let depth = 0; depth < 4; depth++) {
     await page.locator('tbody tr').first().waitFor();
@@ -49,7 +52,9 @@ try {
       .click();
   }
   await page.getByRole('cell', { name: 'inside.txt', exact: true }).waitFor();
-  await page.getByLabel('批量导出目录').fill(root);
+  await page.getByRole('button', { name: '更多目录操作' }).click();
+  await page.getByLabel('目录导出父目录').fill(root);
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '导出当前目录', exact: true }).click();
   let t: any;
   for (let i = 0; i < 600; i++) {
@@ -71,7 +76,7 @@ try {
     item.operation.result.sha256,
   );
   assert.deepEqual(await readdir(join(t.batch.destination, 'contents', 'empty')), []);
-  await page.getByText('目录与检材操作记录', { exact: true }).click();
+  await openDockTab(page, '检材记录');
   await page.getByText('目录导出 · succeeded · 1/1 文件', { exact: true }).waitFor();
   await page.screenshot({ path: `artifacts/directory-${version}-desktop.png`, fullPage: true });
   await app.close();
@@ -79,7 +84,7 @@ try {
   page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
-  await page.getByText('目录与检材操作记录', { exact: true }).click();
+  await openDockTab(page, '检材记录');
   await page.getByText('目录导出 · succeeded · 1/1 文件', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   await writeFile(

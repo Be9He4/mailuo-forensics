@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fileKindLabel } from '../../lib/evidence-display';
 import { showInitialPreviewRange } from './e2-browse-view';
 import FileContentTools from './FileContentTools.vue';
 import NamedStreamsPanel from './NamedStreamsPanel.vue';
@@ -130,7 +131,7 @@ const propertyRows = computed(() => {
   if (!props.selected) return [];
   return [
     { label: '文件名', value: props.selected.name, mono: true },
-    { label: '类型', value: props.selected.kind },
+    { label: '类型', value: fileKindLabel(props.selected.kind) },
     {
       label: '大小',
       value: `${formatBytesDisplay(props.selected.size)} (${formatExactBytes(props.selected.size)})`,

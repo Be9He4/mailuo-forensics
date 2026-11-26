@@ -1,3 +1,4 @@
+import { chooseEvidenceEntry, openDockTab } from './workbench-navigation';
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
 import { mkdtemp, writeFile, readFile } from 'node:fs/promises';
@@ -14,7 +15,9 @@ const expected = createHash('sha256').update(bytes).digest('hex');
 const env = {
   ...process.env,
   MAILUO_DATA_ROOT: join(root, 'workspace'),
-  MAILUO_LC_CLI: resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  MAILUO_LC_CLI:
+    process.env.MAILUO_LC_CLI ??
+    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 let app = await electron.launch({ args: [resolve('.')], env }),
@@ -35,7 +38,7 @@ try {
   await page.getByLabel('案件名称').fill('源文件哈希桌面验收');
   await page.locator('form').getByRole('button', { name: '创建案件', exact: true }).click();
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
-  await page.getByRole('button', { name: '打开原生检材', exact: true }).click();
+  await chooseEvidenceEntry(page, '打开原生检材');
   await page.getByRole('button', { name: '登记检材', exact: true }).click();
   await page.getByRole('button', { name: '源文件 SHA-256', exact: true }).click();
   let task: any;
@@ -46,7 +49,7 @@ try {
   }
   assert.equal(task.state, 'succeeded', JSON.stringify(task));
   assert.equal(task.result, expected);
-  await page.getByText('目录与检材操作记录', { exact: true }).click();
+  await openDockTab(page, '检材记录');
   await page.getByText('源文件 SHA-256（物理字节） · succeeded', { exact: true }).waitFor();
   await page.screenshot({ path: `artifacts/source-hash-${version}-desktop.png`, fullPage: true });
   await app.close();
@@ -54,7 +57,7 @@ try {
   page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
-  await page.getByText('目录与检材操作记录', { exact: true }).click();
+  await openDockTab(page, '检材记录');
   await page.getByText('源文件 SHA-256（物理字节） · succeeded', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   await writeFile(

@@ -1,3 +1,8 @@
+import {
+  chooseEvidenceEntry,
+  openInspectorTab,
+  openPreviewProvenance,
+} from './workbench-navigation';
 /** Actual Windows Electron/preload/IPC/CLI; only the file chooser is redirected. */
 import assert from 'node:assert/strict';
 import { _electron as electron, type Page } from 'playwright';
@@ -87,7 +92,7 @@ try {
       filePaths: [path],
     })) as typeof dialog.showOpenDialog;
   }, source.path);
-  await page!.getByRole('button', { name: '打开原生检材', exact: true }).click();
+  await chooseEvidenceEntry(page!, '打开原生检材');
   await page!.getByRole('button', { name: '登记检材', exact: true }).click();
   await page!.getByLabel('当前分区').waitFor();
   evidence = (await invoke({ operation: 'workspace.get' })).evidence[0];
@@ -120,12 +125,14 @@ try {
   for (const [i, file] of selected.entries()) {
     await browseFile(file.path);
     const before = (await invoke({ operation: 'workspace.get' })).tasks.map((t: any) => t.id);
+    await openInspectorTab(page!, '属性与时间');
     await page!.getByRole('button', { name: 'SHA-256', exact: true }).click();
     const hash = await terminal((t) => t.fileOperation?.mode === 'hash' && !before.includes(t.id));
     assert.equal(hash.state, 'succeeded', JSON.stringify(hash));
     assert.equal(hash.result, file.sha256);
     assert.equal(hash.fileOperation.result.node.path, `ntfs:part:${partition.id}:${file.inode}`);
     const output = join(root, `ui-${i}.bin`);
+    await page!.getByRole('button', { name: '导出…', exact: true }).click();
     await page!.getByLabel('导出目标').fill(output);
     await page!.getByRole('button', { name: '导出文件', exact: true }).click();
     const exported = await terminal((t) => t.fileOperation?.destination === output);
@@ -139,6 +146,7 @@ try {
     await browseFile(deleted.path);
     await page!.locator('.preview-panel').getByText('已删除', { exact: true }).waitFor();
     const oldTasks = (await invoke({ operation: 'workspace.get' })).tasks.map((t: any) => t.id);
+    await openInspectorTab(page!, '属性与时间');
     await page!.getByRole('button', { name: 'SHA-256', exact: true }).click();
     const hashed = await terminal(
       (t) => t.fileOperation?.mode === 'hash' && !oldTasks.includes(t.id),
@@ -181,7 +189,8 @@ try {
   await search.getByText('搜索历史', { exact: true }).click();
   await search.getByRole('button', { name: '查看命中', exact: true }).first().click();
   await search.getByRole('button', { name: '定位命中', exact: true }).first().click();
-  await page!.getByText('BitLocker 解锁文件', { exact: false }).waitFor();
+  await openPreviewProvenance(page!);
+  await page!.locator('.preview-source').filter({ hasText: 'BitLocker 解锁文件' }).waitFor();
   checks.push('reopen and restart relock; persisted search history and re-unlock locate');
   assert.deepEqual(errors, []);
   assert.equal(await fileSha(source.path), source.sha256);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import type { TimelineBuckets, TimelineFilter, TimelineRange, TimelineTypes } from '@contracts';
-import { timelineSummary } from '../lib/timeline-summary';
+import { timelineSpan, timelineSummary } from '../lib/timeline-summary';
 import { invoke } from '../lib/bridge';
 import { useScopedAction } from './evidence/useScopedAction';
 
@@ -12,6 +12,9 @@ const types = ref<TimelineTypes>();
 const buckets = ref<TimelineBuckets>();
 const expanded = ref(false);
 const summary = computed(() => types.value && timelineSummary(types.value));
+const span = computed(
+  () => range.value && timelineSpan(range.value.startTime, range.value.endTime),
+);
 const bucketError = ref('');
 const loadingBuckets = ref(false);
 const unit = ref<'minute' | 'hour' | 'day' | 'month' | 'year'>('day');
@@ -75,8 +78,8 @@ watch(
     <header>
       <strong>统计</strong>
       <span v-if="summary">{{ summary.eventCount }} 条事件 · {{ summary.typeCount }} 类</span>
-      <span v-if="range" class="mono"
-        >源跨度（Unix 秒）：{{ range.startTime }} → {{ range.endTime }}</span
+      <span v-if="span" class="mono" :title="'Unix 秒：' + span.raw"
+        >源时间跨度：{{ span.display }}</span
       >
       <span v-else-if="range === null" class="muted">无源时间记录</span>
       <span v-if="pending" role="status" class="muted">正在查询类型与范围…</span>
@@ -91,6 +94,7 @@ watch(
     </header>
     <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
     <div v-show="expanded" id="timeline-bucket-details">
+      <p v-if="span" class="mono">源时间原值（Unix 秒）：{{ span.raw }}</p>
       <ul v-if="types?.length" class="timeline-type-list" aria-label="原生事件类型（全部时间线）">
         <li v-for="group in types" :key="group.fromApp">
           <span v-for="type in group.types" :key="type.dataType" class="badge">

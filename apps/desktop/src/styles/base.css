@@ -666,3 +666,32 @@ main {
   clip: rect(0, 0, 0, 0);
   border: 0;
 }
+
+.search-clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--text-2);
+  border-radius: var(--radius-sm);
+}
+.search-clear:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.topbar-search:not(.search-popover) {
+  position: relative;
+}
+.quick-search-error {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto auto;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--pane);
+  box-shadow: var(--shadow-popup);
+  color: var(--error);
+  font-size: var(--fs-sm);
+}

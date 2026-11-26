@@ -117,7 +117,7 @@ const domainCounts = computed(() => {
           <RefreshCw :size="13" />探测引擎
         </button>
       </div>
-      <div class="engine-grid">
+      <div class="engine-list">
         <div v-for="engine in store.workspace?.engines" :key="engine.id" class="engine-item">
           <div>
             <strong>{{ engine.name }}</strong>
@@ -167,6 +167,7 @@ const domainCounts = computed(() => {
       <p v-if="moduleError" class="inline-error" role="alert">{{ moduleError }}</p>
       <UiDataTable
         v-if="modules"
+        :bordered="false"
         :columns="[
           { key: 'module', label: '模块' },
           { key: 'status', label: '上游状态' },
@@ -213,6 +214,7 @@ const domainCounts = computed(() => {
       </div>
       <UiDataTable
         :columns="matrixColumns"
+        :bordered="false"
         max-height="540px"
         wrap-class="matrix-table-wrap"
         table-class="matrix-table"
@@ -261,20 +263,16 @@ const domainCounts = computed(() => {
 </template>
 
 <style scoped>
-.engine-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 8px;
+.engine-list > .engine-item + .engine-item {
+  border-block-start: 1px solid var(--line-soft);
 }
 .engine-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
+  padding: 8px 0;
+  flex-wrap: wrap;
 }
 .engine-item strong {
   display: block;

@@ -1,3 +1,4 @@
+import { chooseEvidenceEntry, openInspectorTab } from './workbench-navigation';
 /** Real UI-to-application smoke test. Browser and dev server share one Cloud network context. */
 import { spawn, execFile } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -108,11 +109,12 @@ try {
   await page.getByLabel('案件名称').fill('Cloud 合成流程验证');
   await page.locator('form').getByRole('button', { name: '创建案件', exact: true }).click();
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
-  await page.getByRole('button', { name: '登记文件夹', exact: true }).click();
+  await chooseEvidenceEntry(page, '登记文件夹');
   await page.getByLabel('本机绝对路径').fill(source);
   await page.getByRole('button', { name: '登记检材', exact: true }).click();
   await page.getByRole('cell', { name: '验证.txt', exact: true }).click();
   await page.getByText('MAILUO_SYNTHETIC_EVIDENCE', { exact: false }).waitFor();
+  await openInspectorTab(page, '属性与时间');
   await page.getByRole('button', { name: 'SHA-256', exact: true }).click();
   await page.getByRole('button', { name: /任务中心/ }).click();
   await page

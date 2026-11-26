@@ -1,3 +1,4 @@
+import { chooseEvidenceEntry, openInspectorTab } from './workbench-navigation';
 /** Production Electron bundles + fixed native CLI. Only the OS picker and reply timing are controlled. */
 import { _electron as electron } from 'playwright';
 import { writeFile } from 'node:fs/promises';
@@ -27,7 +28,7 @@ try {
   await page.getByLabel('案件名称').fill('LC10 结构化预览 · 合成检材');
   await page.locator('form').getByRole('button', { name: '创建案件', exact: true }).click();
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
-  await page.getByRole('button', { name: '打开原生检材', exact: true }).click();
+  await chooseEvidenceEntry(page, '打开原生检材');
   await page.getByRole('button', { name: '登记检材', exact: true }).click();
   const cell = (name: string) =>
     page.locator('.files-page').getByRole('cell', { name, exact: true });
@@ -53,10 +54,10 @@ try {
   }
   await select('sample.elf');
   // Drive the new entry with the keyboard; the format picker has a native label.
-  const structured = inspector.getByRole('button', { name: '结构化', exact: true });
+  const structured = inspector.getByRole('tab', { name: '结构化', exact: true });
   await structured.focus();
   await page.keyboard.press('Enter');
-  assert.equal(await structured.getAttribute('aria-pressed'), 'true');
+  assert.equal(await structured.getAttribute('aria-selected'), 'true');
   await preview('sample.elf', 'ELF64', 'files.binary');
   await panel.getByText('18364758544493064720', { exact: true }).waitFor();
   await preview('sample.exe', 'PE32+', 'files.binary');
@@ -126,7 +127,7 @@ try {
   await hold(app, 'files.gguf');
   await read.click();
   await waitHeld(app);
-  await inspector.getByRole('button', { name: '属性', exact: true }).click();
+  await openInspectorTab(page, '属性与时间');
   await release(app);
   assert.equal(await panel.count(), 0);
   await structured.click();

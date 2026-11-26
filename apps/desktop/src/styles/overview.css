@@ -132,8 +132,6 @@
 }
 
 .overview-evidence-table-wrap {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
   overflow: auto;
   max-height: 260px;
 }

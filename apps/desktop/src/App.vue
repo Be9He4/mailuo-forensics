@@ -33,6 +33,7 @@ import { taskStateText } from './lib/task-state';
 import { useMediaQuery } from './lib/useMediaQuery';
 import { compactSearchQuery } from './lib/split-pane';
 import { formatBytesDisplay, formatExactBytes } from './lib/format';
+import InvestigatorHelp from './features/InvestigatorHelp.vue';
 
 const store = useWorkspace();
 const caseRuntime = computed(() => store.workspace?.caseStates?.[store.activeCaseId]);
@@ -57,6 +58,10 @@ function closeTasks(restoreFocus = true) {
 const caseMenu = ref(false);
 const caseMenuWrap = ref<HTMLElement | null>(null);
 const quickQuery = ref('');
+const quickSearchError = ref('');
+watch([quickQuery, () => store.activeCaseId], () => {
+  quickSearchError.value = '';
+});
 const quickSearchInput = ref<HTMLInputElement | null>(null);
 
 const compactSearch = useMediaQuery(compactSearchQuery);
@@ -109,6 +114,7 @@ const duplicateCaseLabels = computed(() => {
 
 function handleKey(event: KeyboardEvent) {
   if (event.defaultPrevented || document.querySelector('dialog:modal')) return;
+  if (event.key === 'Escape' && document.querySelector(':popover-open')) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     openSearch(document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -225,20 +231,21 @@ function submitQuickSearch() {
   const text = quickQuery.value.trim();
   if (!text) return;
   if (!store.activeCase) {
-    store.error = '请先创建或打开一个案件，再搜索文件名。';
+    quickSearchError.value = '请先创建或打开案件。';
     return;
   }
   if (store.activeCase.archivedAt || (caseRuntime.value && caseRuntime.value.state !== 'open')) {
-    store.error = '当前案件处于归档或关闭状态，请先打开案件。';
+    quickSearchError.value = '请先打开活动案件。';
     return;
   }
   const nativeList = store.evidence.filter((e) => e.kind === 'native');
   if (!nativeList.length) {
-    store.error = '当前案件暂无原生检材；全局搜索仅支持已登记的原生检材。';
+    quickSearchError.value = '请先登记原生检材，再搜索文件名。';
     return;
   }
   if (!nativeList.some((e) => e.id === store.selectedEvidenceId))
     store.selectedEvidenceId = nativeList[0].id;
+  quickSearchError.value = '';
   store.error = '';
   closeSearch();
   store.page = 'evidence';
@@ -413,10 +420,27 @@ function toggleTheme() {
           placeholder="在当前原生检材搜索文件名…"
           maxlength="256"
         />
+        <button
+          v-if="quickQuery"
+          type="button"
+          class="search-clear"
+          aria-label="清空全局搜索"
+          title="清空全局搜索"
+          @click="
+            quickQuery = '';
+            quickSearchInput?.focus();
+          "
+        >
+          <X :size="14" />
+        </button>
         <kbd v-if="!compactSearch">Ctrl K</kbd>
+        <p v-if="quickSearchError" class="quick-search-error" role="alert">
+          {{ quickSearchError }}
+        </p>
       </form>
 
       <div class="top-actions">
+        <InvestigatorHelp />
         <button
           v-if="store.activeCase || store.page !== 'overview'"
           class="button small"

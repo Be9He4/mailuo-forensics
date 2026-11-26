@@ -16,9 +16,11 @@ import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import TimelineStatistics from './TimelineStatistics.vue';
 import UiStatus from '../ui/UiStatus.vue';
+import UiTabs from '../ui/UiTabs.vue';
+import { tabPanel } from '../ui/tab-panel';
 
 const timelineColumns: DataTableColumn[] = [
-  { key: 'time', label: '时间（UTC）', width: '210px', mono: true },
+  { key: 'time', label: '时间（UTC）', width: '254px', mono: true },
   { key: 'action', label: '事件', width: '110px' },
   { key: 'content', label: '内容与原生来源' },
   { key: 'locate', label: '回源', width: '110px' },
@@ -33,7 +35,11 @@ const usnColumns: DataTableColumn[] = [
 const props = defineProps<{ evidenceId: string; active: boolean }>();
 const emit = defineEmits<{ locate: [node: FileRecord, preview?: Preview] }>();
 const store = useWorkspace();
-const tab = ref<'events' | 'usn'>('events');
+const tab = ref('events');
+const timelineTabs = [
+  { id: 'events', label: '时间线事件' },
+  { id: 'usn', label: 'USN 日志' },
+];
 const status = ref<TimelineStatus>();
 const busy = ref(false);
 const error = ref('');
@@ -129,6 +135,17 @@ function applyFilter() {
     ),
   );
 }
+function resetFilter() {
+  return act(async (ticket) => {
+    await loadEvents(0, {}, ticket);
+    if (isCurrent(ticket)) {
+      start.value = '';
+      end.value = '';
+      kind.value = '';
+    }
+  });
+}
+
 async function startTask(operation: 'timeline.build' | 'timeline.export') {
   await act(async (ticket) => {
     const evidenceId = props.evidenceId;
@@ -206,39 +223,39 @@ watch(
 
 <template>
   <section class="timeline-panel" aria-label="NTFS 时间线">
-    <header class="timeline-head">
-      <strong>NTFS 时间线</strong>
-      <div class="segmented" aria-label="时间线视图">
-        <button :class="{ active: tab === 'events' }" @click="tab = 'events'">时间线事件</button>
-        <button :class="{ active: tab === 'usn' }" @click="tab = 'usn'">USN 日志</button>
-      </div>
-      <UiStatus
-        v-if="status"
-        :tone="status.state === 'ready' ? 'ok' : status.state === 'stale' ? 'warn' : 'neutral'"
-      >
-        {{ labels[status.state] }}{{ status.detail ? ' · ' + status.detail : '' }}
-      </UiStatus>
-      <button class="button small" :disabled="busy || running" @click="refresh">刷新状态</button>
-      <button
-        v-if="tab === 'events'"
-        class="button small primary"
-        :disabled="!status || busy || running"
-        @click="startTask('timeline.build')"
-      >
-        {{ status?.state === 'ready' ? '重建时间线' : '建立时间线' }}
-      </button>
-    </header>
+    <div class="timeline-top">
+      <header class="timeline-head">
+        <strong>NTFS 时间线</strong>
+        <UiTabs v-model="tab" :tabs="timelineTabs" group="timeline-view" aria-label="时间线视图" />
+        <UiStatus
+          v-if="status"
+          :tone="status.state === 'ready' ? 'ok' : status.state === 'stale' ? 'warn' : 'neutral'"
+        >
+          {{ labels[status.state] }}{{ status.detail ? ' · ' + status.detail : '' }}
+        </UiStatus>
+        <button class="button small" :disabled="busy || running" @click="refresh">刷新状态</button>
+        <button
+          v-if="tab === 'events'"
+          class="button small primary"
+          :disabled="!status || busy || running"
+          @click="startTask('timeline.build')"
+        >
+          {{ status?.state === 'ready' ? '重建时间线' : '建立时间线' }}
+        </button>
+      </header>
+
+      <TimelineStatistics
+        v-if="tab === 'events' && active && status?.state === 'ready' && !running"
+        :evidence-id="evidenceId"
+        :filter="filter"
+      />
+    </div>
 
     <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
     <UiCallout v-if="done" tone="ok" role="status">{{ done }}</UiCallout>
     <UiCallout v-if="running" tone="info" role="status">任务运行中，可在任务中心查看。</UiCallout>
 
-    <template v-if="tab === 'events'">
-      <TimelineStatistics
-        v-if="active && status?.state === 'ready' && !running"
-        :evidence-id="evidenceId"
-        :filter="filter"
-      />
+    <div v-if="tab === 'events'" class="timeline-view" v-bind="tabPanel('timeline-view', tab)">
       <form
         v-if="status?.state === 'ready' && !running"
         class="timeline-controls"
@@ -274,6 +291,14 @@ watch(
           <option value="usn">USN 变更</option>
         </select>
         <button class="button small" :disabled="busy">应用筛选</button>
+        <button
+          type="button"
+          class="button small"
+          :disabled="busy || (!start && !end && !kind && !Object.keys(filter).length)"
+          @click="resetFilter"
+        >
+          重置筛选
+        </button>
 
         <template v-if="events">
           <input
@@ -298,7 +323,7 @@ watch(
         <UiDataTable :columns="timelineColumns" wrap-class="timeline-scroll">
           <template #body>
             <tr v-for="event in events.items" :key="event.id">
-              <td class="mono">
+              <td class="mono timeline-event-time">
                 {{
                   event.originalTime ??
                   new Date(event.epochSeconds * 1000).toISOString().replace('.000Z', 'Z')
@@ -353,9 +378,9 @@ watch(
           </div>
         </div>
       </template>
-    </template>
+    </div>
 
-    <template v-else>
+    <div v-else class="timeline-view" v-bind="tabPanel('timeline-view', tab)">
       <div class="timeline-controls">
         <label>
           NTFS 卷
@@ -423,22 +448,24 @@ watch(
           </div>
         </div>
       </template>
-    </template>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.timeline-panel {
+.timeline-panel,
+.timeline-view {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
+.timeline-top,
 .timeline-head,
 .timeline-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px 8px;
 }
 .timeline-controls label {
   display: inline-flex;
@@ -454,7 +481,7 @@ watch(
 }
 .timeline-panel small {
   display: block;
-  margin-top: 2px;
+  margin: 0;
 }
 .timeline-scroll {
   overflow: auto;
@@ -463,8 +490,21 @@ watch(
   border-radius: var(--radius-sm);
   background: var(--pane);
 }
+.timeline-event-time {
+  white-space: nowrap;
+}
 .timeline-panel td {
   overflow-wrap: anywhere;
+}
+.timeline-panel .timeline-scroll td {
+  padding: 4px 8px;
+  line-height: 1.2;
+}
+.timeline-panel .timeline-scroll td .button.small {
+  height: 24px;
+}
+.timeline-panel > p {
+  margin: 0;
 }
 .timeline-pager {
   display: flex;

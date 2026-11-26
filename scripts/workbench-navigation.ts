@@ -53,6 +53,11 @@ export function dockCategoryTab(
     .getByRole('tab', { name: label, exact: true });
 }
 
+export async function chooseEvidenceEntry(page: Page, entry: '打开原生检材' | '登记文件夹') {
+  await page.getByRole('button', { name: '添加检材', exact: true }).click();
+  await page.getByRole('button', { name: entry, exact: true }).click();
+}
+
 export async function openPreviewProvenance(page: Page) {
   const provenance = page.locator('.preview-meta-bar');
   await provenance.waitFor({ state: 'visible' });

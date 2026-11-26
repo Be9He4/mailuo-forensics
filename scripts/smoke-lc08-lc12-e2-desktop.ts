@@ -1,3 +1,4 @@
+import { openDockTab, openInspectorTab } from './workbench-navigation';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
@@ -72,7 +73,7 @@ try {
   await button(basename(f.ext4)).click();
   await cell(extVolume.name).click();
   await cell('sample').click();
-  await tab('递归平铺').click();
+  await openDockTab(page, '递归平铺');
   const flat = page.getByRole('region', { name: '递归平铺浏览' });
   await expect(flat.getByText(/第 1 页 · 4 条/)).toBeVisible();
   await expect(flat.locator('option').filter({ hasText: '.png · 1' })).toHaveCount(1);
@@ -112,7 +113,7 @@ try {
   await expect(trail.getByRole('button', { name: 'deep', exact: true })).toBeVisible();
   await button('跳转到节点').click();
   await expect(page.locator('.preview-title-row strong')).toHaveText('pixel.png');
-  await button('类型识别').click();
+  await openInspectorTab(page, '类型识别');
   await button('运行 Magika').click();
   const identity = page.getByRole('region', { name: '内容类型识别' });
   await expect(identity.getByText('image/png', { exact: true })).toBeVisible();
@@ -127,7 +128,7 @@ try {
   await expect(flat.getByRole('button', { name: 'data.json', exact: true })).toBeVisible();
   await flat.getByRole('button', { name: 'data.json', exact: true }).click();
   await expect(page.locator('.preview-title-row strong')).toHaveText('data.json');
-  await button('类型识别').click();
+  await openInspectorTab(page, '类型识别');
   await release(app);
   await expect(identity.getByText('image/png', { exact: true })).toHaveCount(0);
   await button('运行 Magika').click();
@@ -135,12 +136,14 @@ try {
 
   await button('上级目录').click();
   await flat.getByRole('button', { name: 'a.txt', exact: true }).click();
-  await button('字符串').click();
+  await expect(page.locator('.preview-title-row strong')).toHaveText('a.txt');
+  await openInspectorTab(page, '字符串');
   const strings = page.getByRole('region', { name: '可打印字符串' });
   await button('提取字符串').click();
   await expect(strings.getByRole('row').filter({ hasText: asciiMarker })).toContainText('6');
   await flat.getByRole('button', { name: 'inner/wide.bin', exact: true }).click();
-  await button('字符串').click();
+  await expect(page.locator('.preview-title-row strong')).toHaveText('wide.bin');
+  await openInspectorTab(page, '字符串');
   await strings.getByLabel('编码').selectOption('utf-16le');
   await button('提取字符串').click();
   await expect(strings.getByRole('row').filter({ hasText: utf16Marker })).toContainText('8');
@@ -153,15 +156,20 @@ try {
   await release(app);
   await expect(page.getByText(utf16Marker, { exact: true })).toHaveCount(0);
   await cell(ntfsVolume.name).click();
-  await button('打开 NTFS 时间线').click();
+  await openDockTab(page, 'NTFS 时间线');
   const timeline = page.getByRole('region', { name: 'NTFS 时间线' });
   await timeline.getByRole('button', { name: '建立时间线', exact: true }).click();
   const stats = timeline.getByRole('region', { name: '时间线统计' });
-  await expect(stats.getByText(/源跨度（Unix 秒）：[0-9]+ → [0-9]+/)).toBeVisible({
+  const span = stats.getByText(/源时间跨度：.*Z → .*Z/);
+  await expect(span).toBeVisible({
     timeout: 30_000,
   });
+  const rawSpan = (await span.getAttribute('title'))?.replace('Unix 秒：', '');
+  assert.match(rawSpan ?? '', /^-?\d+ → -?\d+$/);
+  await expect(stats.getByText(/\d+ 条事件 · \d+ 类/)).toBeVisible();
+  await stats.getByRole('button', { name: '展开日桶分布' }).click();
+  await expect(stats.getByText('源时间原值（Unix 秒）：' + rawSpan, { exact: true })).toBeVisible();
   await expect(stats.getByLabel('原生事件类型（全部时间线）')).toContainText(/文件 · [1-9]/);
-  await stats.getByText('时间桶 · 当前筛选', { exact: true }).click();
   await expect(stats.getByLabel('桶与事件数')).toContainText(/\d{4}-\d{2}-\d{2}/);
   await timeline.getByLabel('事件类型', { exact: true }).selectOption('usn');
   await button('应用筛选').click();
@@ -171,7 +179,7 @@ try {
   await expect(stats.getByLabel('桶与事件数')).toContainText(/\d{4}-\d{2}-\d{2}/);
   await screenshot('04-timeline.png');
 
-  await tab('递归平铺').click();
+  await openDockTab(page, '递归平铺');
   const destination = join(f.output, 'timeline.body');
   await app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = (async () => ({

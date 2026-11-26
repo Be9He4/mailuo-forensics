@@ -1,3 +1,4 @@
+import { chooseEvidenceEntry, openDockTab, openInspectorTab } from './workbench-navigation';
 /** Packaged-entry smoke test against a real Electron window, IPC and SQLite on this host. */
 import { _electron as electron } from 'playwright';
 import { mkdtemp, mkdir, writeFile, readFile, rename, rm } from 'node:fs/promises';
@@ -43,10 +44,11 @@ try {
   await page.getByLabel('案件名称').fill('Windows Electron 合成验收');
   await page.locator('form').getByRole('button', { name: '创建案件', exact: true }).click();
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
-  await page.getByRole('button', { name: '登记文件夹', exact: true }).click();
+  await chooseEvidenceEntry(page, '登记文件夹');
   await page.getByRole('button', { name: '登记检材', exact: true }).click();
   await page.getByRole('cell', { name: 'desktop.txt', exact: true }).click();
   await page.getByText('MAILUO_DESKTOP_ORACLE', { exact: false }).waitFor();
+  await openInspectorTab(page, '属性与时间');
   await page.getByRole('button', { name: 'SHA-256', exact: true }).click();
   await page.getByRole('button', { name: /任务中心/ }).click();
   await page.getByText(createHash('sha256').update(known).digest('hex'), { exact: true }).waitFor();
@@ -67,7 +69,7 @@ try {
     await page.reload();
     await page.getByRole('button', { name: /原生桌面合成验收/ }).waitFor();
     await page.getByRole('button', { name: '检材分析', exact: true }).click();
-    await page.getByRole('button', { name: '打开原生检材', exact: true }).click();
+    await chooseEvidenceEntry(page, '打开原生检材');
     await page.getByRole('button', { name: '登记检材', exact: true }).click();
     // A logical source may expose a synthetic volume root first.
     for (let depth = 0; depth < 4; depth++) {
@@ -80,7 +82,9 @@ try {
       await directory.click();
     }
     await page.getByRole('cell', { name: 'desktop.txt', exact: true }).click();
+    await openInspectorTab(page, '文本');
     await page.getByText('MAILUO_DESKTOP_ORACLE', { exact: false }).waitFor();
+    await openInspectorTab(page, '属性与时间');
     await page.getByRole('button', { name: 'SHA-256', exact: true }).click();
     await page.getByRole('button', { name: /任务中心/ }).click();
     await page
@@ -98,9 +102,10 @@ try {
     }, createHash('sha256').update(known).digest('hex'));
     await page.getByRole('button', { name: '关闭任务中心' }).click();
     const destination = join(root, 'desktop-export.bin');
+    await page.getByRole('button', { name: '导出…', exact: true }).click();
     await page.getByLabel('导出目标', { exact: true }).fill(destination);
     await page.getByRole('button', { name: '导出文件', exact: true }).click();
-    await page.getByText('文件操作记录（当前检材）', { exact: true }).click();
+    await openDockTab(page, '文件记录');
     await page.getByText('输出核对完成', { exact: false }).waitFor();
     assert.equal(await readFile(destination, 'utf8'), known);
     // Observe the two UI writes without touching the host clipboard.
@@ -129,14 +134,19 @@ try {
       destination,
     ]);
     await page.screenshot({ path: 'artifacts/windows-file-operations.png' });
-    await page
-      .locator('.native-details')
-      .last()
-      .screenshot({ path: 'artifacts/windows-file-history.png' });
-    await page.getByText('文件操作记录（当前检材）', { exact: true }).click();
+    await exportRecord.screenshot({ path: 'artifacts/windows-file-history.png' });
+    await openDockTab(page, '文件记录');
     await page.screenshot({ path: 'artifacts/windows-native-desktop.png' });
-    const beforeId = JSON.parse((await page.locator('.native-details pre').first().textContent())!)
-      .opened.id;
+    const engineDetails = page.locator('#directory-engine-details');
+    const engineOpener = page.getByRole('button', { name: '原生引擎详情' });
+    async function readImageId() {
+      await engineOpener.click();
+      await engineDetails.waitFor({ state: 'visible' });
+      const id = JSON.parse((await engineDetails.locator('pre').textContent())!).opened.id;
+      await page.keyboard.press('Escape');
+      return id;
+    }
+    const beforeId = await readImageId();
     const beforeEvidence = await page.evaluate(async () => {
       const result = await window.mailuo!.invoke({ operation: 'workspace.get' });
       if (!result.ok) throw new Error(result.error.message);
@@ -147,8 +157,7 @@ try {
     await writeFile(join(source, 'new-after-open.txt'), 'NEW_AFTER_OPEN');
     await page.getByRole('button', { name: '重新打开', exact: true }).click();
     await page.getByRole('cell', { name: '文件夹', exact: true }).first().waitFor();
-    const afterId = JSON.parse((await page.locator('.native-details pre').first().textContent())!)
-      .opened.id;
+    const afterId = await readImageId();
     assert.notEqual(afterId, beforeId, 'Manual reopen must create a new native image session');
     await page.getByRole('cell', { name: '文件夹', exact: true }).first().click();
     await page.getByRole('cell', { name: 'new-after-open.txt', exact: true }).waitFor();
@@ -166,9 +175,10 @@ try {
     await rename(join(source, 'desktop.saved'), join(source, 'desktop.txt'));
     await page.getByRole('button', { name: '重新打开', exact: true }).click();
     await page.locator('tbody tr').first().waitFor();
-    assert.equal(await page.locator('.path-breadcrumb .mono').innerText(), '/');
+    assert.equal(await page.locator('.path-breadcrumb [aria-current]').innerText(), '根目录');
     await page.getByRole('cell', { name: '文件夹', exact: true }).first().click();
     await page.getByRole('cell', { name: 'desktop.txt', exact: true }).click();
+    await openInspectorTab(page, '文本');
     await page.getByText('MAILUO_DESKTOP_ORACLE', { exact: false }).waitFor();
     await page.getByRole('button', { name: '释放会话', exact: true }).click();
     await page.getByText('原生会话已释放', { exact: false }).waitFor();

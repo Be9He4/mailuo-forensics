@@ -90,7 +90,7 @@ try {
   assert.equal(operations.total, 0);
   const otherCase = await call('cases.create', { name: 'SYNTHETIC RICH OTHER CASE' });
   await writeFile(
-    `artifacts/rich-${version}-native.json`,
+    join(process.env.MAILUO_PREVIEW_RECEIPT_DIR ?? 'artifacts', `rich-${version}-native.json`),
     JSON.stringify(
       {
         passed: true,

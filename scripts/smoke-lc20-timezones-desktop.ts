@@ -1,3 +1,4 @@
+import { chooseEvidenceEntry, openInspectorTab } from './workbench-navigation';
 /** Production Electron + fixed CLI. Only the OS picker and reply timing are controlled. */
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
@@ -21,8 +22,7 @@ const pageErrors: string[] = [];
 page.on('pageerror', (error) => pageErrors.push(error.message));
 const cell = (name: string) => page.locator('.files-page').getByRole('cell', { name, exact: true });
 const panel = page.getByRole('region', { name: '原生检材显示时区' });
-const summary = panel.locator(':scope > details > summary');
-const disclosure = panel.locator(':scope > details');
+const summary = page.getByRole('button', { name: /^显示时区：/ });
 const inspector = page.locator('.inspector-pane');
 const input = panel.getByLabel('时区或策略', { exact: true });
 const scope = panel.getByLabel('作用域', { exact: true });
@@ -37,6 +37,7 @@ async function openFixtureDirectory() {
 }
 
 async function apply(zone: string, kind = 'session') {
+  if (!(await panel.isVisible())) await summary.click();
   await scope.selectOption(kind);
   await input.fill(zone);
   await save.click();
@@ -63,19 +64,19 @@ try {
   await page.getByLabel('案件名称').fill('LC20 显示时区 · 合成检材');
   await page.locator('form').getByRole('button', { name: '创建案件', exact: true }).click();
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
-  await page.getByRole('button', { name: '打开原生检材', exact: true }).click();
+  await chooseEvidenceEntry(page, '打开原生检材');
   await page.getByRole('button', { name: '登记检材', exact: true }).click();
   await openFixtureDirectory();
-  await summary.getByText('原始 TZif').waitFor();
+  await summary.filter({ hasText: '原始 TZif' }).waitFor();
   await summary.focus();
   await page.keyboard.press('Enter');
-  assert.notEqual(await disclosure.getAttribute('open'), null);
+  await panel.waitFor({ state: 'visible' });
   await panel.getByText('自动检测依据', { exact: true }).click();
   await panel.getByText('· root/etc/localtime', { exact: true }).last().waitFor();
   await panel.screenshot({ path: join(f.root, 'timezone-panel.png') });
   await panel.getByText('自动检测依据', { exact: true }).click();
   await cell('winter.txt').click();
-  await inspector.getByRole('button', { name: '属性', exact: true }).click();
+  await openInspectorTab(page, '属性与时间');
 
   for (const [zone, display] of [
     ['Asia/Shanghai', '2024-01-01T08:00:00.123456789+08:00'],
@@ -83,6 +84,7 @@ try {
     ['UTC', original],
   ]) {
     await apply(zone);
+    await page.keyboard.press('Escape');
     const time = await listTime('winter.txt', display);
     const tip = await time.getAttribute('title');
     assert(tip);
@@ -95,11 +97,15 @@ try {
       await props.innerText(),
       /源修改时间（原始值）\s*2024-01-01T00:00:00.123456789\+00:00/,
     );
-    await inspector
+    await openInspectorTab(page, '文本');
+    const provenance = inspector.locator('.preview-meta-bar');
+    await provenance.locator(':scope > summary').click();
+    await provenance
       .getByLabel('文件时间溯源')
       .getByText(display, { exact: true })
       .first()
       .waitFor();
+    await openInspectorTab(page, '属性与时间');
     if (zone === '+05:45')
       await inspector.screenshot({ path: join(f.root, 'timestamp-provenance.png') });
   }
@@ -109,6 +115,7 @@ try {
     .getByText(/无效时区.*Mars\/Olympus/)
     .waitFor();
   await listTime('winter.txt', original);
+  await page.keyboard.press('Escape');
   await cell('summer.txt').click();
   await inspector
     .locator('.preview-title-row strong')
@@ -124,10 +131,11 @@ try {
     .waitFor();
   await panel.getByRole('button', { name: '打开原生案件', exact: true }).click();
   await cell('linux-tzif').waitFor();
+  await page.keyboard.press('Escape');
   await openFixtureDirectory();
   await apply('Asia/Shanghai', 'image');
   await listTime('winter.txt', '2024-01-01T08:00:00.123456789+08:00');
-  await summary.getByText(/Asia\/Shanghai · 检材设置/).waitFor();
+  await summary.filter({ hasText: /Asia\/Shanghai · 检材设置/ }).waitFor();
 
   await observeReportIpc(app);
   await hold(app, 'timezones.set');
@@ -142,7 +150,7 @@ try {
   assert.equal(await panel.count(), 0);
   await page.getByRole('button', { name: '重新打开', exact: true }).click();
   await openFixtureDirectory();
-  await summary.getByText(/Asia\/Shanghai · 检材设置/).waitFor();
+  await summary.filter({ hasText: /Asia\/Shanghai · 检材设置/ }).waitFor();
   await listTime('winter.txt', '2024-01-01T08:00:00.123456789+08:00');
 
   // A held GET from this generation must not reopen or update a released panel.
@@ -165,7 +173,7 @@ try {
     checks: [
       'keyboard entry and raw TZif candidate',
       'Shanghai / +05:45 / UTC without host TZ',
-      'list, tooltip, inspector properties and footer',
+      'list, tooltip, inspector properties and expanded provenance',
       'invalid zone preserves active view',
       'image preference persists after close/reopen',
       'late get/set replies discarded after session release',

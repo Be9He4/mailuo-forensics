@@ -1,4 +1,7 @@
+import { dockCategoryTab, openDockTab, openInspectorTab } from './workbench-navigation';
 import assert from 'node:assert/strict';
+import { LovelyCarveSession } from '@adapters/lovelycarve';
+import { evidenceInfo, nativeVolumeSnapshots } from '@contracts';
 import { writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { _electron as electron, expect } from 'playwright/test';
@@ -41,7 +44,7 @@ const pageErrors: string[] = [],
 page.on('pageerror', (error) => pageErrors.push(error.message));
 const button = (name: string) => page.getByRole('button', { name, exact: true });
 const cell = (name: string) => page.getByRole('cell', { name, exact: true });
-const tab = (name: string) => page.locator('.ui-tab').filter({ hasText: new RegExp(`^${name}$`) });
+const tab = (name: string) => dockCategoryTab(page, '检材检视分类', name);
 const panel = page.getByRole('region', { name: '检材与索引', exact: true });
 const smart = page.getByRole('region', { name: '智能文本', exact: true });
 const hash = page.getByRole('region', { name: '整盘多算法哈希', exact: true });
@@ -89,30 +92,25 @@ try {
   await button(basename(f.image)).click();
   await cell(volume.name).click();
   await cell('gbk.txt').click();
-  await button('智能文本').click();
-  await button('读取智能文本').click();
+  await openInspectorTab(page, '智能文本');
   await expect(smart.getByText('GBK', { exact: true })).toBeVisible();
   assert.equal(await smart.locator('pre.smart-text').textContent(), chineseText);
   await screenshot('02-smart-text.png');
-  await button('内容探针').click();
-  await button('读取内容属性').click();
+  await openInspectorTab(page, '内容探针');
   const probe = page.getByRole('region', { name: '内容探针' });
   await expect(probe.getByText('text/plain', { exact: true })).toBeVisible();
   await expect(probe.getByText(inode, { exact: true })).toBeVisible();
 
-  await button('智能文本').click();
   await hold(desktop, 'files.textPreview');
-  await button('读取智能文本').click();
+  await openInspectorTab(page, '智能文本');
   await waitHeld(desktop);
   await cell('utf16le.txt').click();
   await expect(page.locator('.preview-title-row strong')).toHaveText('utf16le.txt');
   await release(desktop);
-  await expect(smart.locator('pre.smart-text')).toHaveCount(0);
-  await button('读取智能文本').click();
   await expect(smart.getByText('UTF-16LE', { exact: true })).toBeVisible();
   assert.equal(await smart.locator('pre.smart-text').textContent(), chineseText);
 
-  await tab('检材与索引').click();
+  await openDockTab(page, '检材与索引');
   await expect(panel.getByText('8388608 字节', { exact: true }).first()).toBeVisible();
   await button('读取 Windows 盘符').click();
   await expect(panel.getByText('原生未找到 Windows 盘符映射。')).toBeVisible();
@@ -123,6 +121,7 @@ try {
   await expect(elapsed).toBeVisible();
   const initialElapsed = await elapsed.innerText();
   await expect(elapsed).not.toHaveText(initialElapsed);
+  await expect(button('任务中心')).toContainText('1 项进行中');
   await hash.getByRole('button', { name: '打开任务中心' }).click();
   const drawer = page.getByRole('region', { name: '任务中心', exact: true });
   const hashTask = drawer.locator('.task-row').filter({ hasText: '整盘多算法哈希' });
@@ -148,6 +147,15 @@ try {
   await expect(panel.getByText(/结果已截断/)).toBeVisible();
 
   await tab('卷索引').click();
+  await expect(panel.locator('.native-case-guide').getByRole('status')).toContainText('尚未打开');
+  await expect(
+    panel.locator('.native-case-guide').getByText('CASE_NOT_OPEN', { exact: true }),
+  ).toBeHidden();
+  await panel.locator('.native-case-guide').getByText('技术详情', { exact: true }).click();
+  await expect(
+    panel.locator('.native-case-guide').getByText('CASE_NOT_OPEN', { exact: true }),
+  ).toBeVisible();
+  await panel.locator('.native-case-guide').getByText('技术详情', { exact: true }).click();
   await panel.getByRole('button', { name: '打开原生案件', exact: true }).click();
   await expect(tab('卷索引')).toHaveAttribute('aria-selected', 'true');
   const readSnapshots = async () => {
@@ -164,7 +172,35 @@ try {
     )
     .toBe(true);
   await button('刷新卷索引').click();
-  await panel.getByLabel('MetaAddr', { exact: true }).fill(inode);
+  const volumeInput = panel.getByLabel('原生卷编号（volId）');
+  await expect(volumeInput).toHaveValue('');
+  await expect(panel.getByText('未命名分区 · ext4')).toBeVisible();
+  const selectedFile = page
+    .locator('.file-table-wrap')
+    .getByRole('cell', { name: 'utf16le.txt', exact: true });
+  if (!(await selectedFile.isVisible())) await cell(volume.name).click();
+  await selectedFile.click();
+  await expect(panel.getByText(/所选：utf16le.txt/)).toBeVisible();
+  const rows = nativeVolumeSnapshots.parse(await readSnapshots());
+  assert(rows.every((row) => !Object.hasOwn(row, 'volId')));
+  const direct = new LovelyCarveSession(cli, { cwd: f.direct, requireV3: true });
+  try {
+    const info = evidenceInfo.parse(await direct.request('images open', { path: f.image }));
+    assert(
+      !Object.hasOwn(info, 'volId') &&
+        info.partitions.every((part) => !Object.hasOwn(part, 'volId')),
+    );
+    const volumes = (await direct.request('indexes volumes list', { imageId: info.id })) as {
+      volumeKey: string;
+      volId: number | string;
+    }[];
+    const matchedVolume = volumes.find((row) => row.volumeKey === volume.path);
+    assert(matchedVolume);
+    await volumeInput.fill(String(matchedVolume.volId));
+  } finally {
+    await direct.close();
+  }
+  await panel.getByLabel('元数据地址（MetaAddr）', { exact: true }).fill(inode);
   await button('反查节点').click();
   await expect(panel.getByText('节点 ID：' + nodeId, { exact: true })).toBeVisible();
   await screenshot('04-index-lookup.png');
@@ -173,6 +209,7 @@ try {
   await expect(confirm).toBeVisible();
   await screenshot('05-index-confirm.png');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(button('删除卷索引')).toBeFocused();
   assert((await readSnapshots()).some((i) => i.volumeKey === volume.path));
   await button('删除卷索引').click();
   await button('确认删除索引').click();
@@ -186,16 +223,20 @@ try {
   await button(basename(f.ios)).click();
   await release(desktop);
   await expect(panel.getByText('原生未找到 Windows 盘符映射。')).toHaveCount(0);
-  await tab('检材与索引').click();
+  await openDockTab(page, '检材与索引');
   await tab('Docker 与 iOS').click();
   await button('执行 iOS 审计').click();
   await expect(panel.getByText(/ios-backup-forensic/).first()).toBeVisible();
+  const unencrypted = panel.getByRole('row').filter({ hasText: 'IOS-BACKUP-UNENCRYPTED' });
+  await expect(unencrypted.getByText(/备份清单标为未加密/)).toBeVisible();
+  await unencrypted.getByText('上游原文与证据', { exact: true }).click();
+  await expect(unencrypted.getByText(/^Backup is not encrypted/)).toBeVisible();
   await screenshot('06-ios-audit.png');
 
   await button(basename(f.docker)).click();
   await cell(group.name).click();
   await cell(container.name).click();
-  await tab('检材与索引').click();
+  await openDockTab(page, '检材与索引');
   await tab('Docker 与 iOS').click();
   await button('查看容器状态').click();
   await expect(panel.getByText('就绪', { exact: true })).toBeVisible();

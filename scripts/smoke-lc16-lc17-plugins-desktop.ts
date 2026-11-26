@@ -1,3 +1,4 @@
+import { chooseEvidenceEntry, openDockTab } from './workbench-navigation';
 import assert from 'node:assert/strict';
 import { _electron as electron, expect } from 'playwright/test';
 import { copyFile } from 'node:fs/promises';
@@ -46,13 +47,13 @@ const choose = (name: string) =>
   }, name);
 const add = async (path: string) => {
   await choose(path);
-  await button('打开原生检材').click();
+  await chooseEvidenceEntry(page, '打开原生检材');
   await button('登记检材').click();
   await button(basename(path)).click();
   await page.locator('.files-page').getByRole('cell', { name: '分区0', exact: true }).waitFor();
 };
 async function connect() {
-  await tab('分析与插件').click();
+  await openDockTab(page, '分析与插件');
   await tools.waitFor();
 }
 

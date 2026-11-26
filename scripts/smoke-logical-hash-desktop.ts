@@ -1,3 +1,4 @@
+import { chooseEvidenceEntry, openDockTab } from './workbench-navigation';
 /** Actual Electron buttons, original VHDX logical scope, task switching and restart history. */
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
@@ -8,7 +9,10 @@ import { syntheticFat12 } from './synthetic-fat12';
 import { createHash } from 'node:crypto';
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;
 const oracle = JSON.parse(
-  await readFile(`artifacts/logical-hash-${version}-oracles.json`, 'utf8'),
+  await readFile(
+    process.env.MAILUO_LOGICAL_HASH_ORACLES ?? `artifacts/logical-hash-${version}-oracles.json`,
+    'utf8',
+  ),
 ).rows.find((r: any) => r.algorithm === 'xts256' && r.container === 'dynamic');
 const source = oracle.path;
 const root = await mkdtemp(join(tmpdir(), 'mailuo-logical-ui-')),
@@ -30,7 +34,9 @@ const largeSha = expectedLarge.digest('hex');
 const env = {
   ...process.env,
   MAILUO_DATA_ROOT: join(root, 'workspace'),
-  MAILUO_LC_CLI: resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  MAILUO_LC_CLI:
+    process.env.MAILUO_LC_CLI ??
+    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 let app = await electron.launch({ args: [resolve('.')], env }),
@@ -53,7 +59,9 @@ async function clickHash(name: string) {
   const before = new Set(
     (await invoke({ operation: 'workspace.get' })).tasks.map((t: any) => t.id),
   );
+  if (name === '逻辑磁盘 SHA-256') await page.getByRole('button', { name: '更多目录操作' }).click();
   await page.getByRole('button', { name, exact: true }).click();
+  if (name === '逻辑磁盘 SHA-256') await page.keyboard.press('Escape');
   for (let attempt = 0; attempt < 300; attempt++) {
     const task = (await invoke({ operation: 'workspace.get' })).tasks.find(
       (t: any) => t.evidenceHash && !before.has(t.id),
@@ -67,7 +75,7 @@ async function register(path: string) {
   await app.evaluate(({ dialog }, p) => {
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [p] })) as any;
   }, path);
-  await page.getByRole('button', { name: '打开原生检材', exact: true }).click();
+  await chooseEvidenceEntry(page, '打开原生检材');
   await page.getByRole('button', { name: '登记检材', exact: true }).click();
 }
 try {
@@ -91,15 +99,20 @@ try {
   }
   assert.notEqual(tasks[0].result, tasks[1].result);
   assert.equal(tasks[1].total, oracle.logicalBytes);
-  await page.getByText('逻辑磁盘：整个原始磁盘；加密分区保留密文', { exact: true }).waitFor();
-  await page.getByText('目录与检材操作记录', { exact: true }).click();
+  await page.getByRole('button', { name: '更多目录操作' }).click();
+  assert.equal(
+    await page.getByRole('button', { name: '逻辑磁盘 SHA-256', exact: true }).getAttribute('title'),
+    '整个原始磁盘；加密分区保留密文',
+  );
+  await page.keyboard.press('Escape');
+  await openDockTab(page, '检材记录');
   await page.getByText('源文件 SHA-256（物理字节） · succeeded', { exact: true }).waitFor();
   await page
     .getByText('逻辑磁盘 SHA-256（整个原始磁盘，密文） · succeeded', { exact: true })
     .waitFor();
-  const toolbar = await page.locator('.batch-toolbar').boundingBox();
+  const toolbar = await page.locator('.directory-tools').boundingBox();
   assert(toolbar);
-  for (const button of await page.locator('.batch-toolbar button').all()) {
+  for (const button of await page.locator('.directory-tools > button').all()) {
     const bounds = await button.boundingBox();
     assert(bounds);
     assert(
@@ -119,7 +132,9 @@ try {
   assert.equal(big.state, 'succeeded', JSON.stringify(big));
   assert.equal(big.result, largeSha);
   assert.notEqual(big.evidenceId, tasks[1].evidenceId);
+  await page.getByRole('button', { name: '更多目录操作' }).click();
   await page.getByRole('button', { name: '逻辑磁盘 SHA-256', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
   await app.close();
   app = await electron.launch({ args: [resolve('.')], env });
   page = await app.firstWindow();
@@ -129,7 +144,7 @@ try {
     .locator('.browser-sidebar')
     .getByRole('button', { name: 'dynamic.vhdx', exact: true })
     .click();
-  await page.getByText('目录与检材操作记录', { exact: true }).click();
+  await openDockTab(page, '检材记录');
   await page
     .getByText('逻辑磁盘 SHA-256（整个原始磁盘，密文） · succeeded', { exact: true })
     .waitFor();

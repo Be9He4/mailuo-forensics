@@ -1,3 +1,4 @@
+import { chooseEvidenceEntry } from './workbench-navigation';
 /** Genuine Windows Electron/IPC/CLI; only OS chooser is redirected. */
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
@@ -24,7 +25,9 @@ const artifact = `artifacts/batch-cross-directory-${version}-desktop`;
 const env = {
   ...process.env,
   MAILUO_DATA_ROOT: join(root, 'workspace'),
-  MAILUO_LC_CLI: resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  MAILUO_LC_CLI:
+    process.env.MAILUO_LC_CLI ??
+    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 let app = await electron.launch({ args: [resolve('.')], env });
@@ -55,7 +58,7 @@ try {
   await page.getByLabel('案件名称').fill('批量文件真实桌面验收');
   await page.locator('form').getByRole('button', { name: '创建案件', exact: true }).click();
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
-  await page.getByRole('button', { name: '打开原生检材', exact: true }).click();
+  await chooseEvidenceEntry(page, '打开原生检材');
   await page.getByRole('button', { name: '登记检材', exact: true }).click();
   for (let depth = 0; depth < 4; depth++) {
     await page.locator('tbody tr').first().waitFor();
@@ -109,11 +112,11 @@ try {
   assert(await page.getByLabel('勾选 000.txt', { exact: true }).isChecked());
   await page.getByText('已选 3 个文件', { exact: true }).waitFor();
   await page.getByRole('button', { name: '重新打开', exact: true }).click();
-  await page.getByText('已选 0 个文件', { exact: true }).waitFor();
+  await page.locator('.batch-toolbar').waitFor({ state: 'detached' });
   await app.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as any;
   }, other);
-  await page.getByRole('button', { name: '打开原生检材', exact: true }).click();
+  await chooseEvidenceEntry(page, '打开原生检材');
   await page.getByRole('button', { name: '登记检材', exact: true }).click();
   await page
     .locator('.browser-sidebar')
@@ -142,7 +145,7 @@ try {
     .locator('.browser-sidebar')
     .getByRole('button', { name: 'other-source', exact: true })
     .click();
-  await page.getByText('已选 0 个文件', { exact: true }).waitFor();
+  await page.locator('.batch-toolbar').waitFor({ state: 'detached' });
   const afterSwitch = await waitBatch('批量 SHA-256', running.id);
   assert.equal(afterSwitch.id, running.id);
   assert.equal(afterSwitch.state, 'succeeded');

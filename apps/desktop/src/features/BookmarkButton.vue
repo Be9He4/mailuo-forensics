@@ -6,7 +6,12 @@ import { invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 
 type Target = Extract<AppRequest, { operation: 'bookmarks.save' }>['target'];
-const props = defineProps<{ evidenceId: string; target: Target; disabled?: boolean }>();
+const props = defineProps<{
+  evidenceId: string;
+  target: Target;
+  disabled?: boolean;
+  compact?: boolean;
+}>();
 const store = useWorkspace();
 const editing = ref(false);
 const note = ref('');
@@ -67,12 +72,13 @@ async function save() {
       type="button"
       class="button small"
       :disabled="disabled"
+      aria-label="添加书签"
       @click="
         editing = true;
         status = '';
       "
     >
-      <Bookmark :size="12" />添加书签
+      <Bookmark v-if="!compact" :size="12" />{{ compact ? '书签' : '添加书签' }}
     </button>
     <form v-else @submit.prevent="save">
       <input

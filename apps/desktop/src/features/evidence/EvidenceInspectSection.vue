@@ -414,7 +414,7 @@ onMounted(initialRead);
       </template>
       <form v-if="indexCaseOpen" class="toolbar" @submit.prevent="lookup">
         <label
-          >索引卷 ID<input
+          >原生卷编号（volId）<input
             v-model="volId"
             class="input mono"
             inputmode="numeric"
@@ -422,7 +422,7 @@ onMounted(initialRead);
             :disabled="disabled"
         /></label>
         <label
-          >MetaAddr<input
+          >元数据地址（MetaAddr）<input
             v-model="metaAddr"
             class="input mono"
             inputmode="numeric"
@@ -430,7 +430,7 @@ onMounted(initialRead);
             :disabled="disabled"
         /></label>
         <label
-          >MetaAddrHigh<input
+          >高位地址（MetaAddrHigh）<input
             v-model="metaAddrHigh"
             class="input mono"
             inputmode="numeric"

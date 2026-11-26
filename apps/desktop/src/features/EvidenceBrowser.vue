@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue';
-import { ChevronUp, FolderOpen, PanelLeft, PanelRight, Plus, X } from '@lucide/vue';
+import { ChevronUp, FolderOpen, PanelLeft, PanelRight, X } from '@lucide/vue';
 import { localTimeZoneLabel } from '../lib/format';
 import AddEvidenceModal from './evidence/AddEvidenceModal.vue';
 import EvidenceDock from './evidence/EvidenceDock.vue';
@@ -93,6 +93,8 @@ const {
   selectionEpoch,
   selectedNodeIds,
   displayDirectory,
+  directoryCrumbs,
+  goToDirectory,
   pageFiles,
   allPageSelected,
   somePageSelected,
@@ -213,29 +215,7 @@ async function activateRow(item: FileRecord) {
 
 <template>
   <div class="page page-flush files-page">
-    <header class="evidence-header">
-      <div class="evidence-header-left">
-        <h1>检材分析</h1>
-        <span class="muted">只读浏览逻辑目录或原生检材</span>
-      </div>
-      <div class="evidence-actions">
-        <button
-          class="button small"
-          :disabled="!store.activeCase"
-          @click="addModal?.open(true, $event)"
-        >
-          打开原生检材
-        </button>
-        <button
-          class="button small primary"
-          :disabled="!store.activeCase"
-          @click="addModal?.open(false, $event)"
-        >
-          <Plus :size="14" />登记文件夹
-        </button>
-      </div>
-    </header>
-
+    <h1 class="sr-only">检材分析</h1>
     <div v-if="!store.activeCase" class="panel large-empty">
       <FolderOpen :size="36" :stroke-width="1.3" />
       <h2>请先创建或选择案件</h2>
@@ -285,6 +265,8 @@ async function activateRow(item: FileRecord) {
                   :released="released"
                   :busy-evidence-ids="busyEvidenceIds"
                   :loading="store.loading"
+                  @add-native="addModal?.open(true, $event)"
+                  @add-folder="addModal?.open(false, $event)"
                   @select="
                     selectedEvidence = $event;
                     if (drawer === 'sidebar') closePane();
@@ -320,6 +302,7 @@ async function activateRow(item: FileRecord) {
                       :selected-evidence="selectedEvidence"
                       :path="path"
                       :display-directory="displayDirectory"
+                      :directory-crumbs="directoryCrumbs"
                       :view-revision="viewRevision"
                       :selected-volume="selectedVolume"
                       :filter="filter"
@@ -347,6 +330,7 @@ async function activateRow(item: FileRecord) {
                       @update:filter="filter = $event"
                       @update:batch-export-root="batchExportRoot = $event"
                       @parent="parent"
+                      @go-to-directory="goToDirectory"
                       @open="open"
                       @activate-row="activateRow"
                       @hash-evidence="hashEvidence"
@@ -376,7 +360,7 @@ async function activateRow(item: FileRecord) {
                           :aria-expanded="drawer === 'sidebar'"
                           @click="openPane('sidebar')"
                         >
-                          <PanelLeft :size="14" />
+                          <PanelLeft :size="14" />检材
                         </button>
                         <button
                           ref="inspectorToggle"
@@ -387,7 +371,7 @@ async function activateRow(item: FileRecord) {
                           :aria-expanded="drawer === 'inspector'"
                           @click="openPane('inspector')"
                         >
-                          <PanelRight :size="14" />
+                          <PanelRight :size="14" />检视器
                         </button>
                       </template>
                       <template #timezone>

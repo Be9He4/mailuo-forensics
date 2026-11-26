@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Folder, HardDrive, Smartphone } from '@lucide/vue';
+import { ChevronDown, Folder, FolderPlus, HardDrive, Plus, Smartphone } from '@lucide/vue';
 import type { EvidenceRecord } from '../../../../../packages/contracts/src/index';
 import UiDisclosure from '../../ui/UiDisclosure.vue';
 import UiMenu from '../../ui/UiMenu.vue';
@@ -26,6 +26,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [id: string];
+  addNative: [opener: HTMLElement];
+  addFolder: [opener: HTMLElement];
   closeNative: [id?: string];
   reopenNative: [id?: string];
   hashEvidence: [scope: 'source-file' | 'logical-disk', id: string];
@@ -36,6 +38,15 @@ const emit = defineEmits<{
   confirmDetach: [];
   restoreEvidence: [entry: EvidenceRecord];
 }>();
+
+const addTrigger = ref<HTMLButtonElement>();
+const addOptions = ref<HTMLElement>();
+function chooseEvidence(native: boolean) {
+  addOptions.value?.hidePopover();
+  if (!addTrigger.value) return;
+  if (native) emit('addNative', addTrigger.value);
+  else emit('addFolder', addTrigger.value);
+}
 
 function evidenceIcon(item: EvidenceRecord) {
   if (item.kind === 'directory') return Folder;
@@ -146,6 +157,28 @@ function handleMenuAction(actionId: string) {
     <div class="sidebar-section-head">
       <strong>案件检材</strong>
       <span>{{ evidence.length }}</span>
+      <button
+        ref="addTrigger"
+        type="button"
+        class="button small sidebar-add-actions"
+        popovertarget="add-evidence-options"
+      >
+        <Plus :size="14" />添加检材<ChevronDown :size="12" />
+      </button>
+      <div
+        ref="addOptions"
+        id="add-evidence-options"
+        class="toolbar-popover evidence-add-popover"
+        popover
+        aria-label="添加检材"
+      >
+        <button type="button" class="button small" @click="chooseEvidence(true)">
+          <HardDrive :size="14" />打开原生检材
+        </button>
+        <button type="button" class="button small" @click="chooseEvidence(false)">
+          <FolderPlus :size="14" />登记文件夹
+        </button>
+      </div>
     </div>
 
     <div class="sidebar-list">
@@ -174,7 +207,7 @@ function handleMenuAction(actionId: string) {
         <span class="tree-item-kind">{{ item.kind === 'native' ? '原生' : '目录' }}</span>
       </div>
       <p v-if="!evidence.length" class="muted" style="padding: 8px 6px">
-        尚未登记检材。请点击顶部按钮登记文件夹或原生镜像。
+        尚未登记检材。通过「添加检材」打开原生检材或登记文件夹。
       </p>
     </div>
 
@@ -182,7 +215,7 @@ function handleMenuAction(actionId: string) {
       <div class="source-note-label">源位置</div>
       <p class="mono" :title="source.sourcePath">{{ source.sourcePath }}</p>
       <div class="source-note-badges">
-        <UiStatus tone="ok">READ ONLY</UiStatus>
+        <UiStatus tone="ok">只读保护</UiStatus>
         <span class="badge">{{ source.kind === 'native' ? 'LovelyCarve' : 'Node.js' }}</span>
       </div>
       <p v-if="source.sourceFingerprint?.origin === 'legacy'" class="muted">

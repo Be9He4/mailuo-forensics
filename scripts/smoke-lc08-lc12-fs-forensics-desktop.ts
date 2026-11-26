@@ -1,3 +1,4 @@
+import { chooseEvidenceEntry, dockTab, openDockTab, openInspectorTab } from './workbench-navigation';
 /** Exercise the workbench against the production Electron and the pinned native CLI. */
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
@@ -27,7 +28,7 @@ async function add(path: string) {
       filePaths: [evidencePath],
     })) as typeof dialog.showOpenDialog;
   }, path);
-  await button('打开原生检材').click();
+  await chooseEvidenceEntry(page, '打开原生检材');
   await button('登记检材').click();
   await cell('分区0').click();
 }
@@ -39,7 +40,7 @@ try {
   await button('检材分析').click();
   await add(f.ads);
   await cell('file-with-12345').click();
-  await button('数据流').click();
+  await openInspectorTab(page, '数据流');
   await streams.getByRole('button', { name: /note.*驻留/ }).click();
   await streams
     .getByLabel('数据流预览', { exact: true })
@@ -80,11 +81,8 @@ try {
   await release(app);
   await streams.getByText('此文件没有命名数据流。', { exact: true }).waitFor();
   assert.equal(await streams.getByLabel('数据流预览', { exact: true }).count(), 0);
-  await page.locator('.ui-tab').filter({ hasText: 'ext4 日志' }).click();
-  await journal
-    .getByRole('alert')
-    .getByText(/ext4|magic/i)
-    .waitFor();
+  await openDockTab(page, 'NTFS 时间线');
+  assert.equal(await dockTab(page, 'ext4 日志').getAttribute('aria-disabled'), 'true');
 
   await add(f.ext4);
   await cell('sample').click();
@@ -105,7 +103,7 @@ try {
   await stats.getByText(/20,000.*子集/).waitFor();
   await page.keyboard.press('Escape');
 
-  await page.locator('.ui-tab').filter({ hasText: 'ext4 日志' }).click();
+  await openDockTab(page, 'ext4 日志');
   await journal.getByText('发现的提交事务', { exact: true }).waitFor();
   assert.match(await journal.innerText(), /发现的提交事务\s*3/);
   await journal.getByRole('cell', { name: '400', exact: true }).waitFor();
@@ -121,7 +119,7 @@ try {
     .screenshot({ path: join(f.root, 'ext4-journal.png') });
 
   await add(f.noJournal);
-  await page.locator('.ui-tab').filter({ hasText: 'ext4 日志' }).click();
+  await openDockTab(page, 'ext4 日志');
   await journal
     .getByRole('alert')
     .getByText(/no internal journal/i)

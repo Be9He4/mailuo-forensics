@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, nextTick, shallowRef } from 'vue';
+import { computed, ref, watch, nextTick, shallowRef } from 'vue';
 import { FileJson, Monitor, MonitorDown, Upload } from '@lucide/vue';
 import { useWorkspace } from '../stores/workspace';
 import { bridge } from '../lib/bridge';
@@ -7,10 +7,12 @@ import ReportBrowser from './ReportBrowser.vue';
 import BundleBrowser from './BundleBrowser.vue';
 import Collector from './Collector.vue';
 import UiStatus from '../ui/UiStatus.vue';
+import UiDisclosure from '../ui/UiDisclosure.vue';
 
 import UiDialog from '../ui/UiDialog.vue';
 
 const store = useWorkspace();
+const isWindows = computed(() => store.workspace?.environment.platform === 'win32');
 const dialogOpener = shallowRef<HTMLElement>();
 const importOpen = ref(false);
 const sourcePath = ref('');
@@ -89,19 +91,21 @@ function open(id: string) {
       </div>
     </div>
 
-    <div class="acquisition-banner panel">
+    <div v-if="isWindows" class="acquisition-banner panel">
       <div class="acquisition-icon"><MonitorDown :size="22" :stroke-width="1.5" /></div>
       <div>
         <h2>Windows 现场采集器（LovelyWinInspect）</h2>
         <p>本机只读状态与报告采集已接入，处置接口尚未接入。</p>
         <code class="mono">LovelyWinInspect.exe --json result.json --days 1</code>
       </div>
-      <UiStatus :tone="store.workspace?.environment.platform === 'win32' ? 'ok' : 'warn'">
-        {{ store.workspace?.environment.platform === 'win32' ? '可用' : '需要 Windows' }}
-      </UiStatus>
+      <UiStatus tone="ok">可用</UiStatus>
     </div>
 
-    <Collector v-if="store.activeCaseId" :case-id="store.activeCaseId" @open-report="open" />
+    <Collector
+      v-if="isWindows && store.activeCaseId"
+      :case-id="store.activeCaseId"
+      @open-report="open"
+    />
 
     <div class="section-heading">
       <h2>
@@ -160,6 +164,12 @@ function open(id: string) {
       :report-id="selected"
       :key="store.activeCaseId + selected"
     />
+
+    <UiDisclosure v-if="store.workspace && !isWindows" title="查看本机现场采集">
+      <template #meta><UiStatus tone="warn">需要 Windows</UiStatus></template>
+      <Collector v-if="store.activeCaseId" :case-id="store.activeCaseId" @open-report="open" />
+      <p v-else class="muted">本机采集仅在 Windows 上可用。可在当前平台导入已有报告。</p>
+    </UiDisclosure>
 
     <UiDialog
       v-if="importOpen"

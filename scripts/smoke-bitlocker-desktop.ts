@@ -1,3 +1,8 @@
+import {
+  chooseEvidenceEntry,
+  openInspectorTab,
+  openPreviewProvenance,
+} from './workbench-navigation';
 import { execFileSync } from 'node:child_process';
 /** Actual Electron window/preload/IPC/CLI. All sources are owned synthetic files. */
 import { _electron as electron, type Page } from 'playwright';
@@ -30,7 +35,12 @@ await cp(
 const env = {
   ...process.env,
   MAILUO_DATA_ROOT: join(root, 'work'),
-  MAILUO_LC_CLI: resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  MAILUO_LC_CLI:
+    process.env.MAILUO_LC_CLI ??
+    resolve(
+      'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' +
+        (process.platform === 'win32' ? '.exe' : ''),
+    ),
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 let app: Awaited<ReturnType<typeof electron.launch>> | undefined, page: Page;
@@ -78,7 +88,7 @@ try {
       filePaths: [path],
     })) as typeof dialog.showOpenDialog;
   }, source);
-  await page!.getByRole('button', { name: '打开原生检材', exact: true }).click();
+  await chooseEvidenceEntry(page!, '打开原生检材');
   await page!.getByRole('button', { name: '登记检材', exact: true }).click();
   const selector = page!.getByLabel('当前分区');
   await selector.waitFor();
@@ -96,10 +106,13 @@ try {
     .screenshot({ path: resolve(`artifacts/${artifact}-panel.png`) });
   const row = page!.locator('table.data-table tbody tr').filter({ hasText: 'file-with-12345' });
   await row.click();
-  await page!.getByText('BitLocker 解锁文件', { exact: false }).waitFor();
+  await openPreviewProvenance(page!);
+  await page!.locator('.preview-source').filter({ hasText: 'BitLocker 解锁文件' }).waitFor();
+  await openInspectorTab(page!, '属性与时间');
   await page!.getByRole('button', { name: 'SHA-256', exact: true }).click();
   assert.equal((await terminal((t) => t.fileOperation?.mode === 'hash')).state, 'succeeded');
   const destination = join(root, 'out.bin');
+  await page!.getByRole('button', { name: '导出…', exact: true }).click();
   await page!.getByLabel('导出目标').fill(destination);
   await page!.getByRole('button', { name: '导出文件', exact: true }).click();
   assert.equal(
@@ -112,7 +125,7 @@ try {
   await panel.getByLabel('搜索关键词').fill('12345');
   await panel.getByRole('button', { name: '搜索', exact: true }).click();
   await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
-  await page!.getByRole('button', { name: '文本', exact: true }).click();
+  await openInspectorTab(page!, '文本');
   await page!.getByLabel('命中文本窗口').locator('mark').first().waitFor();
   checks.push(
     'password failure and cleared input; unlock/index; file browse/hash/export; scoped content search/text locate',
@@ -222,6 +235,7 @@ try {
         .locator('table.data-table tbody tr')
         .filter({ hasText: 'file-with-12345' })
         .click();
+      await openInspectorTab(page!, '属性与时间');
       await page!.getByRole('button', { name: 'SHA-256', exact: true }).click();
       assert.equal(
         (await terminal((t) => t.fileOperation?.mode === 'hash' && !beforeTasks.includes(t.id)))
@@ -229,6 +243,7 @@ try {
         'succeeded',
       );
       const output = join(root, `matrix-${index}.bin`);
+      await page!.getByRole('button', { name: '导出…', exact: true }).click();
       await page!.getByLabel('导出目标').fill(output);
       await page!.getByRole('button', { name: '导出文件', exact: true }).click();
       assert.equal(
@@ -245,7 +260,8 @@ try {
         await search.getByLabel('搜索关键词').fill(mode === 'name' ? 'file-with-12345' : '12345');
         await search.getByRole('button', { name: '搜索', exact: true }).click();
         await search.getByRole('button', { name: '定位命中', exact: true }).first().click();
-        await page!.getByText('BitLocker 解锁文件', { exact: false }).waitFor();
+        await openPreviewProvenance(page!);
+        await page!.locator('.preview-source').filter({ hasText: 'BitLocker 解锁文件' }).waitFor();
       }
       await page!
         .getByRole('region', { name: 'BitLocker 分区解锁' })

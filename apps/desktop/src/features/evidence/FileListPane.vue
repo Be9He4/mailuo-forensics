@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import DirectoryStatsButton from './DirectoryStatsButton.vue';
 import { computed, onScopeDispose, ref, watch } from 'vue';
-import { ArrowLeft, ChevronRight, File, FileCode2, Folder, Search } from '@lucide/vue';
+import { ArrowLeft, ChevronRight, File, FileCode2, Folder, Search, Ellipsis, X } from '@lucide/vue';
 import type {
   EvidenceRecord,
   FilePage,
   FileRecord,
   TaskRecord,
 } from '../../../../../packages/contracts/src/index';
+import { fileKindLabel } from '../../lib/evidence-display';
 import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
 import FileModifiedTime from '../FileModifiedTime.vue';
 import IosUnlockPanel from '../IosUnlockPanel.vue';
@@ -24,6 +25,7 @@ const props = defineProps<{
   selectedEvidence: string;
   path: string;
   displayDirectory: string;
+  directoryCrumbs: { path: string; label: string }[];
   viewRevision: number;
   selectedVolume?: string;
   filter: string;
@@ -54,6 +56,7 @@ const emit = defineEmits<{
   'update:filter': [value: string];
   'update:batchExportRoot': [value: string];
   parent: [];
+  goToDirectory: [path: string];
   open: [item: FileRecord, targetMode?: string];
   activateRow: [item: FileRecord];
   hashEvidence: [scope: 'source-file' | 'logical-disk'];
@@ -90,7 +93,30 @@ const menuItems = computed(() => {
 });
 
 const cursor = ref<string>();
+const pageFilter = ref<HTMLInputElement>();
 const tableFocus = ref<HTMLElement>();
+
+function onTableKeydown(event: KeyboardEvent) {
+  if (
+    event.key !== 'Backspace' ||
+    event.defaultPrevented ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    !(event.target instanceof HTMLElement) ||
+    (event.target !== tableFocus.value && event.target.tagName !== 'TR') ||
+    document.querySelector('dialog:modal, :popover-open') ||
+    !props.path ||
+    props.browseBusy ||
+    props.released
+  )
+    return;
+  event.preventDefault();
+  cancelWalk();
+  tableFocus.value?.focus({ preventScroll: true });
+  emit('parent');
+}
 
 watch(
   () => props.browseBusy,
@@ -238,27 +264,59 @@ function handleMenuAction(actionId: string) {
       <slot name="panes" />
       <button
         class="icon-button"
-        :disabled="!path || browseBusy"
+        :disabled="!path || browseBusy || released"
         @click="emit('parent')"
         aria-label="上级目录"
         title="上级目录"
       >
         <ArrowLeft :size="15" />
       </button>
-      <div class="path-breadcrumb">
-        <Folder :size="14" />
-        <span>{{ source?.name ?? '选择检材' }}</span>
-        <ChevronRight :size="13" />
-        <span class="mono" :title="displayDirectory">{{ displayDirectory }}</span>
-      </div>
+      <nav class="path-breadcrumb" aria-label="目录路径">
+        <Folder :size="14" aria-hidden="true" />
+        <span class="path-source-name" :title="source?.name">{{ source?.name ?? '选择检材' }}</span>
+        <template v-for="(crumb, index) in directoryCrumbs" :key="index">
+          <ChevronRight :size="12" aria-hidden="true" />
+          <span
+            v-if="index === directoryCrumbs.length - 1"
+            class="crumb-current"
+            aria-current="location"
+            :title="displayDirectory"
+            >{{ crumb.label }}</span
+          >
+          <button
+            v-else
+            type="button"
+            class="text-button crumb-link"
+            :title="crumb.label"
+            :disabled="browseBusy || released"
+            @click="emit('goToDirectory', crumb.path)"
+          >
+            {{ crumb.label }}
+          </button>
+        </template>
+      </nav>
       <div class="table-search">
         <Search :size="13" />
         <input
+          ref="pageFilter"
           :value="filter"
           placeholder="筛选当前页"
           aria-label="筛选当前页"
           @input="emit('update:filter', ($event.target as HTMLInputElement).value)"
         />
+        <button
+          v-if="filter"
+          type="button"
+          class="search-clear"
+          aria-label="清空当前页筛选"
+          title="清空当前页筛选"
+          @click="
+            emit('update:filter', '');
+            pageFilter?.focus();
+          "
+        >
+          <X :size="14" />
+        </button>
       </div>
     </div>
 
@@ -274,17 +332,6 @@ function handleMenuAction(actionId: string) {
       </button>
       <button
         class="button small"
-        :disabled="
-          nativeFileBusy || browseBusy || loading || source.sourceFingerprint?.kind !== 'file'
-        "
-        @click="emit('hashEvidence', 'logical-disk')"
-      >
-        逻辑磁盘 SHA-256
-      </button>
-      <span class="muted">逻辑磁盘：整个原始磁盘；加密分区保留密文</span>
-      <button
-        class="button small"
-        style="margin-left: auto"
         :disabled="browseBusy || nativeFileBusy || loading || released"
         @click="emit('exportDirectory')"
       >
@@ -297,6 +344,37 @@ function handleMenuAction(actionId: string) {
         :path="path"
         :disabled="browseBusy || loading"
       />
+      <button type="button" class="button small" popovertarget="directory-extra-tools">
+        <Ellipsis :size="14" />更多目录操作
+      </button>
+      <section
+        id="directory-extra-tools"
+        class="toolbar-popover directory-extra-tools"
+        popover
+        aria-label="更多目录操作"
+      >
+        <button
+          class="button small"
+          :disabled="
+            nativeFileBusy || browseBusy || loading || source.sourceFingerprint?.kind !== 'file'
+          "
+          title="整个原始磁盘；加密分区保留密文"
+          aria-description="计算整个原始磁盘的哈希；加密分区保留密文。"
+          @click="emit('hashEvidence', 'logical-disk')"
+        >
+          逻辑磁盘 SHA-256
+        </button>
+        <div v-if="!released" class="directory-export-settings">
+          <label for="directory-export-root">目录导出父目录</label>
+          <input
+            id="directory-export-root"
+            class="input mono"
+            :value="batchExportRoot"
+            placeholder="可留空，导出时选择"
+            @input="emit('update:batchExportRoot', ($event.target as HTMLInputElement).value)"
+          />
+        </div>
+      </section>
       <slot v-if="!released" name="timezone" />
     </div>
 
@@ -335,6 +413,7 @@ function handleMenuAction(actionId: string) {
       role="region"
       aria-label="文件表"
       :tabindex="selectedEvidence && !entries.length && !browseBusy ? 0 : -1"
+      @keydown="onTableKeydown"
     >
       <UiDataTable :bordered="false" wrap-class="file-table-wrap">
         <template #head>
@@ -390,9 +469,7 @@ function handleMenuAction(actionId: string) {
               <span v-if="item.deleted" class="badge error" style="margin-left: 6px">已删除</span>
             </td>
             <td>
-              {{
-                { directory: '文件夹', file: '文件', symlink: '符号链接', other: '其他' }[item.kind]
-              }}
+              {{ fileKindLabel(item.kind) }}
             </td>
             <td class="num" :title="item.kind === 'file' ? formatExactBytes(item.size) : undefined">
               {{ item.kind === 'file' ? formatBytesDisplay(item.size) : '—' }}
@@ -432,10 +509,23 @@ function handleMenuAction(actionId: string) {
       <span class="mono">
         {{ listing ? (listing.total ?? '总数未知') : '—' }} 项 · 第 {{ page + 1 }} 页
       </span>
-      <details v-if="listing?.engine" class="native-details" style="margin-right: auto">
-        <summary>原生引擎与检材打开结果</summary>
+      <button
+        v-if="listing?.engine"
+        type="button"
+        class="text-button table-engine-trigger"
+        popovertarget="directory-engine-details"
+      >
+        原生引擎详情
+      </button>
+      <section
+        v-if="listing?.engine"
+        id="directory-engine-details"
+        class="toolbar-popover table-engine-popover"
+        popover
+        aria-label="原生引擎与检材打开结果"
+      >
         <pre class="mono">{{ JSON.stringify(listing.engine, null, 2) }}</pre>
-      </details>
+      </section>
       <div class="table-footer-actions">
         <button class="button small" :disabled="!page || browseBusy" @click="emit('prevPage')">
           上一页

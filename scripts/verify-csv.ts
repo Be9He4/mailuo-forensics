@@ -16,7 +16,9 @@ console.log(generated.stdout.trim());
 const oracle = JSON.parse(await readFile(join(root, 'csv-oracles.json'), 'utf8'));
 const app = await createApplication({ dataRoot: join(root, 'workspace'), repoRoot: resolve('.') });
 const native = new LovelyCarveSession(
-  resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  process.env.MAILUO_LC_CLI ?? resolve(
+    'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' + (process.platform === 'win32' ? '.exe' : ''),
+  ),
   { cwd: root, timeoutMs: 120000 },
 );
 async function call(operation: string, args: any = {}) {

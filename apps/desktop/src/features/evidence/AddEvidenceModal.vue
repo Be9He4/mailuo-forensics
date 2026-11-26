@@ -15,8 +15,8 @@ const dialogOpener = shallowRef<HTMLElement>();
 const sourcePath = ref('');
 const nativeMode = ref(false);
 
-async function open(native: boolean, event: MouseEvent) {
-  dialogOpener.value = event.currentTarget as HTMLElement;
+async function open(native: boolean, opener: HTMLElement) {
+  dialogOpener.value = opener;
   store.error = '';
   nativeMode.value = native;
   sourcePath.value = '';

@@ -10,6 +10,7 @@ import type {
   TimezoneScope,
   TimezoneState,
 } from '@contracts';
+import { directoryTrail, type DirectoryAncestor } from '../../lib/evidence-display';
 import { bridge, invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
 import { useBatchSelection } from '../useBatchSelection';
@@ -43,7 +44,7 @@ export function useEvidenceWorkspace() {
 
   const filter = ref('');
   const mode = ref('text');
-  const ancestors = ref<{ path: string; name: string }[]>([]);
+  const ancestors = ref<DirectoryAncestor[]>([]);
   const cursors = ref<(string | null)[]>([null]);
   const busy = ref(false);
   const error = ref('');
@@ -119,6 +120,7 @@ export function useEvidenceWorkspace() {
       ? '/' + ancestors.value.map((item) => item.name).join('/')
       : path.value || '/',
   );
+  const directoryCrumbs = computed(() => directoryTrail(path.value, ancestors.value));
   const pageFiles = computed(() =>
     entries.value.filter((item) => item.kind === 'file' && item.readable),
   );
@@ -594,12 +596,19 @@ export function useEvidenceWorkspace() {
     await readInitialPreview(!targetMode);
   }
 
-  function parent() {
-    if (browseBusy.value) return;
-    path.value = ancestors.value.pop()?.path ?? '';
+  function goToDirectory(target: string) {
+    if (browseBusy.value || released.value || path.value === target) return;
+    const depth = directoryCrumbs.value.findIndex((crumb) => crumb.path === target);
+    if (depth < 0) return;
+    path.value = target;
+    ancestors.value = ancestors.value.slice(0, depth);
     page.value = 0;
     cursors.value = [null];
     void load();
+  }
+
+  function parent() {
+    if (path.value) goToDirectory(ancestors.value.at(-1)?.path ?? '');
   }
 
   function prevPage() {
@@ -848,6 +857,8 @@ export function useEvidenceWorkspace() {
     selectionEpoch,
     selectedNodeIds,
     displayDirectory,
+    directoryCrumbs,
+    goToDirectory,
     pageFiles,
     allPageSelected,
     somePageSelected,

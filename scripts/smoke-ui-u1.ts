@@ -1,3 +1,4 @@
+import { openInspectorTab } from './workbench-navigation';
 /** Production Electron + WSLg: exercise dialog behavior and capture the U1 CDP audit. */
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
@@ -52,6 +53,7 @@ const relevant = new Set([
   'tiny-text',
   'side-tab',
   'script-error',
+  'nested-cards',
 ]);
 const counts: Record<string, Record<string, number>> = {};
 
@@ -71,7 +73,7 @@ async function audit(view: string, theme: string) {
   const findings = JSON.parse(stdout) as { antipattern: string }[];
   counts[name] = {};
   for (const { antipattern } of findings) {
-    if (relevant.has(antipattern)) counts[name][antipattern] = (counts[name][antipattern] ?? 0) + 1;
+    counts[name][antipattern] = (counts[name][antipattern] ?? 0) + 1;
   }
 }
 async function theme(value: 'dark' | 'light') {
@@ -137,8 +139,8 @@ try {
   const row = page.locator('.file-table-wrap tbody tr').filter({ hasText: 'sample.txt' });
   await expect(row).toBeVisible();
   await row.click();
-  await button('属性').click();
-  await expect(page.locator('.preview-meta-footer')).toHaveCount(0);
+  await openInspectorTab(page, '属性与时间');
+  await expect(page.locator('.preview-meta-bar')).toHaveCount(0);
   for (const mode of ['dark', 'light'] as const) {
     await theme(mode);
     await audit('evidence', mode);
@@ -149,14 +151,20 @@ try {
     await page.keyboard.press('Escape');
     await expect(page.locator('.ui-menu-popover:popover-open')).toBeHidden();
   }
-  const add = button('登记文件夹');
+  const add = button('添加检材');
   await app.evaluate(({ dialog }) => {
     dialog.showOpenDialog = (async () => ({
       canceled: true,
       filePaths: [],
     })) as typeof dialog.showOpenDialog;
   });
-  await add.click();
+  await add.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(button('打开原生检材')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(button('登记文件夹')).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog', { name: '登记文件夹检材' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(add).toBeFocused();
@@ -167,6 +175,13 @@ try {
 
   await button('现场采集').click();
   await expect(heading('现场采集')).toBeVisible();
+  const collector = page.getByRole('region', { name: '本机现场采集' });
+  const collectDetails = page.getByText('查看本机现场采集', { exact: true });
+  await expect(heading('已导入报告 0')).toBeVisible();
+  await expect(collector).toBeHidden();
+  await collectDetails.click();
+  await expect(collector.getByRole('button', { name: '开始本机采集' })).toBeDisabled();
+  await collectDetails.click();
   for (const mode of ['dark', 'light'] as const) {
     await theme(mode);
     await audit('acquisition', mode);
@@ -175,6 +190,14 @@ try {
   await taskToggle.click();
   const drawer = page.getByRole('region', { name: '任务中心' });
   await expect(drawer).toBeVisible();
+  // An active native modal owns Escape and backdrop input; the background drawer stays open.
+  await button('创建案件').click();
+  const createWithTasks = page.getByRole('dialog', { name: '创建案件' });
+  await expect(createWithTasks).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(createWithTasks).toBeHidden();
+  await expect(drawer).toBeVisible();
+
   const importButton = button('导入采集报告');
   await importButton.click();
   const report = page.getByRole('dialog', { name: '导入 ScanReport' });
@@ -190,8 +213,11 @@ try {
   await expect(report.getByRole('alert')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(report).toBeHidden();
-  await expect(drawer).toBeVisible();
+  // The import trigger was an outside click before the asynchronous picker/dialog opened.
+  await expect(drawer).toBeHidden();
   await expect(importButton).toBeFocused();
+  await taskToggle.click();
+  await expect(drawer).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await expect(taskToggle).toBeFocused();
@@ -203,9 +229,20 @@ try {
     await theme(mode);
     await audit('about', mode);
   }
+  const help = button('快捷键与概念速查');
+  await help.click();
+  const reference = page.getByRole('dialog', { name: '快捷键与概念速查' });
+  for (const text of ['Ctrl+K', 'Ctrl+J', 'Backspace', 'Shift+F10', '工作区案件', '原生分析库'])
+    await expect(reference.getByText(text, { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(reference).toBeHidden();
+  await expect(help).toBeFocused();
   assert.deepEqual(pageErrors, []);
   assert(
-    Object.values(counts).every((finding) => !Object.keys(finding).length),
+    Object.entries(counts).every(([view, findings]) =>
+      Object.keys(findings).every((key) => !relevant.has(key) ||
+        (key === 'nested-cards' && !/^(overview|about)-/.test(view))),
+    ),
     JSON.stringify(counts),
   );
 } finally {

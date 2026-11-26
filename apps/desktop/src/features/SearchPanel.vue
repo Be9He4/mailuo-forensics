@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { searchStateLabel } from '../lib/search-state';
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { Search, RefreshCw, X } from '@lucide/vue';
 import type {
@@ -23,7 +24,7 @@ const searchColumns: DataTableColumn[] = [
   { key: 'path', label: '文件／来源路径' },
   { key: 'offset', label: '字节偏移', width: '96px', align: 'right', mono: true },
   { key: 'context', label: '上下文' },
-  { key: 'actions', label: '操作', width: '260px' },
+  { key: 'actions', label: '操作', width: '183px' },
 ];
 
 const props = defineProps<{
@@ -448,34 +449,39 @@ watch(
           </td>
           <td class="num">{{ hit.offset }}</td>
           <td>{{ hit.context }}</td>
-          <td class="hit-actions">
-            <button
-              class="button small"
-              :disabled="running || loading || props.busy"
-              @click="locate(hit.id)"
-            >
-              定位命中
-            </button>
-            <button
-              type="button"
-              class="button small"
-              :disabled="
-                !props.batchAvailable ||
-                running ||
-                loading ||
-                props.busy ||
-                props.selectedNodeIds.has(hit.nodeId)
-              "
-              @click="locate(hit.id, true)"
-            >
-              {{ props.selectedNodeIds.has(hit.nodeId) ? '已加入' : '加入批量清单' }}
-            </button>
-            <BookmarkButton
-              :key="active + ':' + hit.id"
-              :evidence-id="props.evidenceId"
-              :target="{ kind: 'searchHit', searchId: active, hit: hit.id }"
-              :disabled="!props.batchAvailable || running || loading || props.busy"
-            />
+          <td>
+            <div class="hit-actions">
+              <button
+                class="button small"
+                :disabled="running || loading || props.busy"
+                aria-label="定位命中"
+                @click="locate(hit.id)"
+              >
+                定位
+              </button>
+              <button
+                type="button"
+                class="button small"
+                :disabled="
+                  !props.batchAvailable ||
+                  running ||
+                  loading ||
+                  props.busy ||
+                  props.selectedNodeIds.has(hit.nodeId)
+                "
+                :aria-label="props.selectedNodeIds.has(hit.nodeId) ? '已加入' : '加入批量清单'"
+                @click="locate(hit.id, true)"
+              >
+                {{ props.selectedNodeIds.has(hit.nodeId) ? '已加入' : '加批量' }}
+              </button>
+              <BookmarkButton
+                :key="active + ':' + hit.id"
+                :evidence-id="props.evidenceId"
+                :target="{ kind: 'searchHit', searchId: active, hit: hit.id }"
+                compact
+                :disabled="!props.batchAvailable || running || loading || props.busy"
+              />
+            </div>
           </td>
         </tr>
       </template>
@@ -522,7 +528,7 @@ watch(
             {{ run.mode === 'name' ? '文件名查询' : '内容搜索' }} · {{ run.query }}
             {{ run.volumeKey ? ' · 分区 ' + run.volumeKey : '' }}
           </strong>
-          <span class="badge">{{ run.state }}</span>
+          <span class="badge" :title="run.state">{{ searchStateLabel(run) }}</span>
           <span class="muted">
             {{
               run.view?.kind === 'ios-unlocked'
@@ -601,9 +607,12 @@ watch(
 }
 .hit-actions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
+}
+.hit-actions > button {
+  flex: none;
+  white-space: nowrap;
 }
 .search-footer {
   display: flex;

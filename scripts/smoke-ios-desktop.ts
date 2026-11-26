@@ -1,3 +1,8 @@
+import {
+  chooseEvidenceEntry,
+  openInspectorTab,
+  openPreviewProvenance,
+} from './workbench-navigation';
 /** Actual Electron/preload/IPC/SQLite/CLI iOS workflow; file dialogs choose owned fixtures. */
 import { _electron as electron, type Page } from 'playwright';
 import { mkdtemp, mkdir, cp, readFile, rm } from 'node:fs/promises';
@@ -17,7 +22,12 @@ mintSlowIos(slow);
 const env = {
   ...process.env,
   MAILUO_DATA_ROOT: join(root, 'work'),
-  MAILUO_LC_CLI: resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  MAILUO_LC_CLI:
+    process.env.MAILUO_LC_CLI ??
+    resolve(
+      'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' +
+        (process.platform === 'win32' ? '.exe' : ''),
+    ),
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
@@ -44,7 +54,7 @@ async function add(path: string) {
       filePaths: [value],
     })) as typeof dialog.showOpenDialog;
   }, path);
-  await page.getByRole('button', { name: '打开原生检材', exact: true }).click();
+  await chooseEvidenceEntry(page, '打开原生检材');
   await page.getByRole('button', { name: '登记检材', exact: true }).click();
   await page.getByLabel('iOS 备份密码').waitFor();
 }
@@ -88,12 +98,15 @@ try {
   await panel.getByLabel('搜索关键词').fill('exact.bin');
   await panel.getByRole('button', { name: '搜索', exact: true }).click();
   await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
-  await page.getByText('iOS 解锁逻辑文件', { exact: false }).waitFor();
+  await openPreviewProvenance(page);
+  await page.locator('.preview-source').filter({ hasText: 'iOS 解锁逻辑文件' }).waitFor();
   const bytes = Buffer.alloc(32, 66),
     sha = createHash('sha256').update(bytes).digest('hex');
+  await openInspectorTab(page, '属性与时间');
   await page.getByRole('button', { name: 'SHA-256', exact: true }).click();
   await waitTask((t) => t.evidenceId === id && t.fileOperation?.mode === 'hash');
   const target = join(root, 'export.bin');
+  await page.getByRole('button', { name: '导出…', exact: true }).click();
   await page.getByLabel('导出目标').fill(target);
   await page.getByRole('button', { name: '导出文件', exact: true }).click();
   assert.equal((await waitTask((t) => t.fileOperation?.destination === target)).state, 'succeeded');
@@ -113,7 +126,7 @@ try {
   await panel.getByLabel('搜索关键词').fill('BBBB');
   await panel.getByRole('button', { name: '搜索', exact: true }).click();
   await panel.getByRole('button', { name: '定位命中', exact: true }).first().click();
-  await page.getByRole('button', { name: '文本', exact: true }).click();
+  await openInspectorTab(page, '文本');
   assert.equal(await page.getByLabel('命中文本窗口').locator('mark').textContent(), 'BBBB');
   await page.screenshot({ path: 'artifacts/ios-0.4.0-desktop.png', fullPage: true });
   await page.getByRole('region', { name: 'iOS 备份解锁' }).scrollIntoViewIfNeeded();
