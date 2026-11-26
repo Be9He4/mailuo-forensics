@@ -51,6 +51,14 @@ export function useEvidenceWorkspace() {
   const notice = ref('');
   const exportPath = ref('');
   const batchExportRoot = ref('');
+  const exportTask = computed(() =>
+    store.workspace?.tasks.find(
+      (task) =>
+        task.evidenceId === selectedEvidence.value &&
+        (task.journalKind === 'batch-export' || task.journalKind === 'directory-export') &&
+        (task.state === 'running' || task.state === 'cancelling'),
+    ),
+  );
 
   let generation = 0;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -825,6 +833,7 @@ export function useEvidenceWorkspace() {
     notice,
     exportPath,
     batchExportRoot,
+    exportTask,
     source,
     entries,
     busyEvidenceIds,

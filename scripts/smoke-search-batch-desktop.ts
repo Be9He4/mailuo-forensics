@@ -27,7 +27,7 @@ await writeFile(join(other, 'other.txt'), 'other');
 const env: Record<string, string> = {
   ...process.env,
   MAILUO_DATA_ROOT: join(root, 'workspace'),
-  MAILUO_LC_CLI: resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  MAILUO_LC_CLI: process.env.MAILUO_LC_CLI ?? resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' + (process.platform === 'win32' ? '.exe' : '')),
 };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.MAILUO_DEV_URL;
@@ -64,7 +64,9 @@ try {
   const add = panel.getByRole('button', { name: '加入批量清单', exact: true });
   const added = panel.getByRole('button', { name: '已加入', exact: true });
   const count = (n: number) =>
-    expect(page.getByText(`已选 ${n} 个文件`, { exact: true })).toBeVisible();
+    n === 0
+      ? expect(page.getByText(/已选 [1-9]\d* 个文件/)).toHaveCount(0)
+      : expect(page.getByText(`已选 ${n} 个文件`, { exact: true })).toBeVisible();
   async function search(mode: 'name' | 'content', query: string) {
     await panel.getByLabel('搜索类型').selectOption(mode);
     await panel.getByLabel('搜索关键词').fill(query);

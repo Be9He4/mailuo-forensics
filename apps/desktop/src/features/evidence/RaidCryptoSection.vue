@@ -683,16 +683,16 @@ const memberCount = computed(() => memberSlots.value.filter(Boolean).length);
 .derived-tools,
 form {
   display: grid;
-  gap: 10px;
+  gap: 5px;
   justify-items: start;
 }
 .derived-tools {
-  padding-top: 10px;
+  padding-top: 4px;
 }
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 4px 10px;
   align-items: end;
 }
 .check-label {
@@ -712,6 +712,6 @@ label {
 }
 summary {
   cursor: pointer;
-  margin-bottom: 6px;
+  margin-bottom: 3px;
 }
 </style>

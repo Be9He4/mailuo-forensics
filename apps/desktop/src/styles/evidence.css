@@ -309,11 +309,37 @@
   flex-shrink: 0;
 }
 
-.browser-toolbar.subtoolbar {
+.directory-location,
+.directory-tools {
+  gap: 4px;
+  padding: 2px 8px;
+}
+.directory-tools {
   min-height: 32px;
   background: var(--pane-2);
   flex-wrap: wrap;
-  gap: 6px;
+}
+.toolbar-popover {
+  position-area: block-end span-inline-start;
+  position-try-fallbacks:
+    flip-inline,
+    flip-block,
+    flip-block flip-inline;
+  margin: 4px 0;
+  max-width: calc(100vw - 24px);
+  max-height: min(65vh, 420px);
+  padding: 10px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: var(--pane);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-popup);
+}
+.toolbar-popover label {
+  display: block;
+  margin-bottom: 4px;
 }
 
 .path-breadcrumb {
@@ -355,7 +381,7 @@
   color: var(--text);
   outline: none;
   font-size: var(--fs-sm);
-  width: 150px;
+  width: clamp(72px, 10vw, 135px);
 }
 
 .table-search input::placeholder {
@@ -372,15 +398,22 @@
 
 .file-table-wrap {
   flex: 1;
-  min-height: 120px;
+  min-height: 0;
   overflow: auto;
   background: var(--bg);
+}
+
+.file-table-wrap .data-table tbody td {
+  padding-block: 2px;
 }
 
 .file-table-wrap tbody tr {
   cursor: pointer;
 }
 
+.file-table-wrap tbody tr.selected td {
+  color: var(--text);
+}
 .file-table-wrap tbody tr.context-target td {
   --context-top: inset 0 1px var(--accent);
   --context-bottom: inset 0 -1px var(--accent);
@@ -457,12 +490,6 @@
 
 .batch-toolbar:not(.has-selection) strong {
   font-weight: 400;
-  color: var(--text-3);
-}
-
-.batch-hint {
-  margin-right: auto;
-  font-size: var(--fs-sm);
   color: var(--text-3);
 }
 

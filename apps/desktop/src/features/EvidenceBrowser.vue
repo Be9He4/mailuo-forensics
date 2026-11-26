@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { ChevronUp, FolderOpen, Plus } from '@lucide/vue';
+import { nextTick, ref, watch } from 'vue';
+import { ChevronUp, FolderOpen, PanelLeft, PanelRight, Plus, X } from '@lucide/vue';
 import { localTimeZoneLabel } from '../lib/format';
 import AddEvidenceModal from './evidence/AddEvidenceModal.vue';
 import EvidenceDock from './evidence/EvidenceDock.vue';
@@ -10,6 +10,39 @@ import TimezonePanel from './evidence/TimezonePanel.vue';
 import InspectorPane from './evidence/InspectorPane.vue';
 import { useEvidenceWorkspace } from './evidence/useEvidenceWorkspace';
 import UiSplitPane from '../ui/UiSplitPane.vue';
+import { narrowPaneQuery } from '../lib/split-pane';
+import { useMediaQuery } from '../lib/useMediaQuery';
+
+const narrow = useMediaQuery(narrowPaneQuery);
+const drawer = ref<'sidebar' | 'inspector'>();
+const sidebarToggle = ref<HTMLButtonElement>();
+const inspectorToggle = ref<HTMLButtonElement>();
+const closeButton = ref<HTMLButtonElement>();
+watch(narrow, (value) => {
+  if (!value) drawer.value = undefined;
+});
+
+async function openPane(pane: 'sidebar' | 'inspector') {
+  drawer.value = pane;
+  await nextTick();
+  closeButton.value?.focus();
+}
+
+async function closePane(event?: KeyboardEvent) {
+  if (
+    !drawer.value ||
+    (event &&
+      (event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        document.querySelector('dialog:modal, :popover-open')))
+  )
+    return;
+  event?.preventDefault();
+  const toggle = drawer.value === 'sidebar' ? sidebarToggle : inspectorToggle;
+  drawer.value = undefined;
+  await nextTick();
+  toggle.value?.focus();
+}
 
 const addModal = ref<InstanceType<typeof AddEvidenceModal> | null>(null);
 const caseFactsRevision = ref(0);
@@ -47,6 +80,7 @@ const {
   notice,
   exportPath,
   batchExportRoot,
+  exportTask,
   source,
   entries,
   busyEvidenceIds,
@@ -147,11 +181,13 @@ const {
       <p>每份检材都归入明确的案件上下文。</p>
     </div>
 
-    <div v-else class="evidence-workbench">
+    <div v-else class="evidence-workbench" @keydown="closePane">
       <UiSplitPane
         direction="vertical"
         :second-side="true"
         storage-key="mailuo:evidence-dock-height"
+        pane-id="evidence-dock-pane"
+        label="调整检材工具面板高度"
         :fit="true"
         :collapsed="!(source?.kind === 'native' && dockOpen)"
         :initial-size="320"
@@ -163,11 +199,20 @@ const {
             <UiSplitPane
               direction="horizontal"
               storage-key="mailuo:evidence-sidebar-width"
+              pane-id="evidence-sidebar-pane"
+              label="调整案件检材宽度"
+              :narrow="narrow"
+              :drawer-open="drawer === 'sidebar'"
               :initial-size="225"
               :min-size="170"
               :max-size="360"
             >
               <template #fixed>
+                <div v-if="drawer === 'sidebar'" class="narrow-pane-close">
+                  <button ref="closeButton" class="button small" @click="closePane()">
+                    <X :size="14" />关闭案件检材
+                  </button>
+                </div>
                 <EvidenceSidebar
                   :evidence="store.evidence"
                   :detached-evidence="store.detachedEvidence"
@@ -178,7 +223,10 @@ const {
                   :released="released"
                   :busy-evidence-ids="busyEvidenceIds"
                   :loading="store.loading"
-                  @select="selectedEvidence = $event"
+                  @select="
+                    selectedEvidence = $event;
+                    if (drawer === 'sidebar') closePane();
+                  "
                   @close-native="closeNative"
                   @reopen-native="reopenNative"
                   @hash-evidence="hashEvidence"
@@ -196,6 +244,10 @@ const {
                   direction="horizontal"
                   :second-side="true"
                   storage-key="mailuo:evidence-inspector-width"
+                  pane-id="evidence-inspector-pane"
+                  label="调整文件检视器宽度"
+                  :narrow="narrow"
+                  :drawer-open="drawer === 'inspector'"
                   :initial-size="390"
                   :min-size="260"
                   :max-size="680"
@@ -226,6 +278,7 @@ const {
                       :notice="notice"
                       :selected-files="selectedFiles"
                       :batch-export-root="batchExportRoot"
+                      :export-task="exportTask"
                       :all-page-selected="allPageSelected"
                       :some-page-selected="somePageSelected"
                       :page-file-count="pageFiles.length"
@@ -250,6 +303,30 @@ const {
                       @bookmark-file="bookmarkFile"
                       @copy-text="copyText"
                     >
+                      <template #panes v-if="narrow">
+                        <button
+                          ref="sidebarToggle"
+                          class="button small pane-toggle"
+                          aria-label="展开案件检材"
+                          title="案件检材"
+                          aria-controls="evidence-sidebar-pane"
+                          :aria-expanded="drawer === 'sidebar'"
+                          @click="openPane('sidebar')"
+                        >
+                          <PanelLeft :size="14" />
+                        </button>
+                        <button
+                          ref="inspectorToggle"
+                          class="button small pane-toggle"
+                          aria-label="展开文件检视器"
+                          title="文件检视器"
+                          aria-controls="evidence-inspector-pane"
+                          :aria-expanded="drawer === 'inspector'"
+                          @click="openPane('inspector')"
+                        >
+                          <PanelRight :size="14" />
+                        </button>
+                      </template>
                       <template #timezone>
                         <TimezonePanel
                           :key="selectedEvidence"
@@ -265,6 +342,11 @@ const {
                   </template>
 
                   <template #fixed>
+                    <div v-if="drawer === 'inspector'" class="narrow-pane-close">
+                      <button ref="closeButton" class="button small" @click="closePane()">
+                        <X :size="14" />关闭文件检视器
+                      </button>
+                    </div>
                     <InspectorPane
                       :selected="selected"
                       :preview="preview"

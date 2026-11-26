@@ -15,7 +15,9 @@ await writeFile(join(badSource, 'evidence/中文 空格.txt'), 'MISMATCH PRESERV
 const env = {
   ...process.env,
   MAILUO_DATA_ROOT: join(root, 'workspace'),
-  MAILUO_LC_CLI: resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  MAILUO_LC_CLI:
+    process.env.MAILUO_LC_CLI ??
+    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 let app = await electron.launch({ args: [resolve('.')], env }),

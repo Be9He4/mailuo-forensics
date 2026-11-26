@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import type { TimelineBuckets, TimelineFilter, TimelineRange, TimelineTypes } from '@contracts';
+import { timelineSummary } from '../lib/timeline-summary';
 import { invoke } from '../lib/bridge';
 import { useScopedAction } from './evidence/useScopedAction';
 
@@ -9,6 +10,8 @@ const { act, isActive, pending, error } = useScopedAction();
 const range = ref<TimelineRange>();
 const types = ref<TimelineTypes>();
 const buckets = ref<TimelineBuckets>();
+const expanded = ref(false);
+const summary = computed(() => types.value && timelineSummary(types.value));
 const bucketError = ref('');
 const loadingBuckets = ref(false);
 const unit = ref<'minute' | 'hour' | 'day' | 'month' | 'year'>('day');
@@ -37,8 +40,9 @@ watch(
   { flush: 'sync' },
 );
 watch(
-  [() => props.filter, unit, offset],
-  async ([filter, selectedUnit, start], _, onCleanup) => {
+  [expanded, () => props.filter, unit, offset],
+  async ([open, filter, selectedUnit, start], _, onCleanup) => {
+    if (!open) return;
     let current = true;
     onCleanup(() => {
       current = false;
@@ -63,30 +67,38 @@ watch(
       if (current && isActive()) loadingBuckets.value = false;
     }
   },
-  { immediate: true },
 );
 </script>
 
 <template>
-  <section class="timeline-statistics" aria-label="时间线统计">
+  <section class="timeline-statistics" :class="{ expanded }" aria-label="时间线统计">
     <header>
-      <strong>时间线统计</strong>
+      <strong>统计</strong>
+      <span v-if="summary">{{ summary.eventCount }} 条事件 · {{ summary.typeCount }} 类</span>
       <span v-if="range" class="mono"
         >源跨度（Unix 秒）：{{ range.startTime }} → {{ range.endTime }}</span
       >
       <span v-else-if="range === null" class="muted">无源时间记录</span>
       <span v-if="pending" role="status" class="muted">正在查询类型与范围…</span>
+      <button
+        class="button small"
+        :aria-expanded="expanded"
+        aria-controls="timeline-bucket-details"
+        @click="expanded = !expanded"
+      >
+        {{ expanded ? '收起日桶分布' : '展开日桶分布' }}
+      </button>
     </header>
-    <ul v-if="types?.length" class="timeline-type-list" aria-label="原生事件类型（全部时间线）">
-      <li v-for="group in types" :key="group.fromApp">
-        <span v-for="type in group.types" :key="type.dataType" class="badge">
-          {{ group.fromApp }} · {{ type.dataTypeName }} · {{ type.count }}
-        </span>
-      </li>
-    </ul>
     <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
-    <details>
-      <summary>时间桶 · 当前筛选</summary>
+    <div v-show="expanded" id="timeline-bucket-details">
+      <ul v-if="types?.length" class="timeline-type-list" aria-label="原生事件类型（全部时间线）">
+        <li v-for="group in types" :key="group.fromApp">
+          <span v-for="type in group.types" :key="type.dataType" class="badge">
+            {{ group.fromApp }} · {{ type.dataTypeName }} · {{ type.count }}
+          </span>
+        </li>
+      </ul>
+      <strong>时间桶 · 当前筛选</strong>
       <div class="bucket-controls">
         <label
           >分桶粒度
@@ -122,16 +134,18 @@ watch(
           <span class="mono">{{ bucket.count }} 条</span>
         </li>
       </ul>
-    </details>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .timeline-statistics {
   display: grid;
-  gap: 8px;
-  padding: 10px 0;
-  border-block: 1px solid var(--border);
+  gap: 4px;
+  flex: 1 1 auto;
+}
+.timeline-statistics.expanded {
+  flex-basis: 100%;
 }
 .timeline-statistics header,
 .bucket-controls,
@@ -147,11 +161,8 @@ watch(
   padding: 0;
   list-style: none;
 }
-.timeline-statistics details > :not(summary) {
-  margin-top: 8px;
-}
-.timeline-statistics summary {
-  cursor: pointer;
+#timeline-bucket-details > * + * {
+  margin-top: 6px;
 }
 .timeline-buckets {
   max-height: 12rem;

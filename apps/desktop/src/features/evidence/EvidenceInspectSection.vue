@@ -528,9 +528,9 @@ onMounted(initialRead);
 
 <style scoped>
 .inspect-section {
-  padding: 10px 0;
+  padding: 4px 0;
   display: grid;
-  gap: 10px;
+  gap: 6px;
 }
 .inspect-section p {
   margin: 0;
@@ -538,7 +538,7 @@ onMounted(initialRead);
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 4px 10px;
   align-items: end;
 }
 .toolbar label {

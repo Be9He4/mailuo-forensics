@@ -6,6 +6,7 @@ import type {
   EvidenceRecord,
   FilePage,
   FileRecord,
+  TaskRecord,
 } from '../../../../../packages/contracts/src/index';
 import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
 import FileModifiedTime from '../FileModifiedTime.vue';
@@ -42,6 +43,7 @@ const props = defineProps<{
   notice: string;
   selectedFiles: ReadonlyMap<string, { name: string; directory: string }>;
   batchExportRoot: string;
+  exportTask?: TaskRecord;
   allPageSelected: boolean;
   somePageSelected: boolean;
   pageFileCount: number;
@@ -152,7 +154,8 @@ function handleMenuAction(actionId: string) {
 
 <template>
   <div class="browser-content">
-    <div class="browser-toolbar">
+    <div class="browser-toolbar directory-location">
+      <slot name="panes" />
       <button
         class="icon-button"
         :disabled="!path || browseBusy"
@@ -179,7 +182,7 @@ function handleMenuAction(actionId: string) {
       </div>
     </div>
 
-    <div v-if="source?.kind === 'native'" class="browser-toolbar subtoolbar">
+    <div v-if="source?.kind === 'native'" class="browser-toolbar directory-tools">
       <button
         class="button small"
         :disabled="
@@ -214,10 +217,10 @@ function handleMenuAction(actionId: string) {
         :path="path"
         :disabled="browseBusy || loading"
       />
+      <slot v-if="!released" name="timezone" />
     </div>
 
     <template v-if="source?.kind === 'native' && !released">
-      <slot name="timezone" />
       <IosUnlockPanel :evidence-id="selectedEvidence" :busy="busy" @changed="emit('viewChanged')" />
       <BitlockerPanel
         :key="JSON.stringify([selectedEvidence, viewRevision])"
@@ -329,9 +332,10 @@ function handleMenuAction(actionId: string) {
     </UiDataTable>
 
     <SelectionBar
-      v-if="source?.kind === 'native' && !released"
+      v-if="source?.kind === 'native' && !released && (selectedFiles.size || exportTask)"
       :selected-files="selectedFiles"
       :batch-export-root="batchExportRoot"
+      :export-task="exportTask"
       :browse-busy="browseBusy"
       :native-file-busy="nativeFileBusy"
       :loading="loading"

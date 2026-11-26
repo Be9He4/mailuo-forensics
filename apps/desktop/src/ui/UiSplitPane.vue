@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  clampSplitSize,
+  readSplitSize,
+  saveSplitSize,
+  splitPresentation,
+  splitSizeForKey,
+} from '../lib/split-pane';
 
 const props = withDefaults(
   defineProps<{
@@ -13,6 +20,10 @@ const props = withDefaults(
     fit?: boolean;
     /** Hide the fixed pane and drag handle without unmounting the flex slot. */
     collapsed?: boolean;
+    label?: string;
+    paneId?: string;
+    narrow?: boolean;
+    drawerOpen?: boolean;
   }>(),
   {
     direction: 'horizontal',
@@ -23,21 +34,37 @@ const props = withDefaults(
     secondSide: false,
     fit: false,
     collapsed: false,
+    label: '调整分栏尺寸',
+    narrow: false,
+    drawerOpen: false,
   },
 );
 
 const size = ref(props.initialSize);
 const dragging = ref(false);
-const container = ref<HTMLElement | null>(null);
+const presentation = computed(() =>
+  splitPresentation(props.collapsed, props.narrow, props.drawerOpen),
+);
 const fixedPane = ref<HTMLElement | null>(null);
 let stopDrag: (() => void) | undefined;
 
 onMounted(() => {
-  if (props.storageKey) {
-    const saved = Number(localStorage.getItem(props.storageKey));
-    if (Number.isFinite(saved) && saved >= props.minSize && saved <= props.maxSize) size.value = saved;
-  }
+  size.value = readSplitSize(localStorage, props.storageKey, props);
 });
+watch(
+  () => presentation.value.showHandle,
+  (showHandle) => {
+    if (!showHandle) stopDrag?.();
+  },
+);
+
+function resizeByKey(event: KeyboardEvent) {
+  const next = splitSizeForKey(event, size.value, props);
+  if (next === undefined) return;
+  event.preventDefault();
+  size.value = next;
+  saveSplitSize(localStorage, props.storageKey, next);
+}
 
 function startDrag(event: MouseEvent) {
   event.preventDefault();
@@ -50,18 +77,18 @@ function startDrag(event: MouseEvent) {
         ? fixedPane.value.offsetWidth
         : fixedPane.value.offsetHeight
       : size.value;
-  const startSize = Math.min(props.maxSize, Math.max(props.minSize, measured));
+  const startSize = clampSplitSize(measured, props);
   size.value = startSize;
 
   function onMove(e: MouseEvent) {
     const current = props.direction === 'horizontal' ? e.clientX : e.clientY;
     const delta = props.secondSide ? startPos - current : current - startPos;
-    const next = Math.min(props.maxSize, Math.max(props.minSize, startSize + delta));
+    const next = clampSplitSize(startSize + delta, props);
     size.value = next;
   }
   function onUp() {
     dragging.value = false;
-    if (props.storageKey) localStorage.setItem(props.storageKey, String(Math.round(size.value)));
+    saveSplitSize(localStorage, props.storageKey, size.value);
     window.removeEventListener('mousemove', onMove);
     window.removeEventListener('mouseup', onUp);
     stopDrag = undefined;
@@ -79,33 +106,61 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    ref="container"
     :class="[
       'ui-split',
       `dir-${direction}`,
-      { dragging, 'second-side': secondSide, 'fit-content': fit && !dragging },
+      { dragging, 'fit-content': fit && !dragging, 'narrow-split': narrow },
     ]"
-    :style="{ '--split-size': `${size}px` }"
+    :style="narrow ? undefined : { '--split-size': `${size}px` }"
   >
-    <template v-if="!secondSide && !collapsed">
-      <div ref="fixedPane" class="ui-split-fixed"><slot name="fixed" /></div>
-      <div
-        class="ui-split-handle"
-        role="separator"
-        :aria-orientation="direction === 'horizontal' ? 'vertical' : 'horizontal'"
-        @mousedown="startDrag"
-      ></div>
-    </template>
-    <div key="flex" class="ui-split-flex"><slot name="flex" /></div>
-    <template v-if="secondSide && !collapsed">
-      <div
-        class="ui-split-handle"
-        role="separator"
-        :aria-orientation="direction === 'horizontal' ? 'vertical' : 'horizontal'"
-        @mousedown="startDrag"
-      ></div>
-      <div ref="fixedPane" class="ui-split-fixed"><slot name="fixed" /></div>
-    </template>
+    <div
+      v-if="secondSide"
+      key="flex"
+      class="ui-split-flex"
+      v-show="!(narrow && presentation.showFixed)"
+    >
+      <slot name="flex" />
+    </div>
+    <div
+      v-if="!secondSide && !collapsed"
+      v-show="presentation.showFixed"
+      :id="paneId"
+      ref="fixedPane"
+      class="ui-split-fixed"
+    >
+      <slot name="fixed" />
+    </div>
+    <div
+      v-if="presentation.showHandle"
+      class="ui-split-handle"
+      role="separator"
+      tabindex="0"
+      :aria-label="label"
+      :aria-controls="paneId"
+      :aria-orientation="direction === 'horizontal' ? 'vertical' : 'horizontal'"
+      :aria-valuenow="size"
+      :aria-valuemin="minSize"
+      :aria-valuemax="maxSize"
+      @mousedown="startDrag"
+      @keydown="resizeByKey"
+    ></div>
+    <div
+      v-if="secondSide && !collapsed"
+      v-show="presentation.showFixed"
+      :id="paneId"
+      ref="fixedPane"
+      class="ui-split-fixed"
+    >
+      <slot name="fixed" />
+    </div>
+    <div
+      v-if="!secondSide"
+      key="flex"
+      class="ui-split-flex"
+      v-show="!(narrow && presentation.showFixed)"
+    >
+      <slot name="flex" />
+    </div>
   </div>
 </template>
 
@@ -183,6 +238,16 @@ onBeforeUnmount(() => {
   content: '';
   position: absolute;
   inset: -3px 0;
+}
+.ui-split.narrow-split > .ui-split-fixed {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+}
+.ui-split-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
 }
 .ui-split-handle:hover::before,
 .ui-split.dragging > .ui-split-handle::before {

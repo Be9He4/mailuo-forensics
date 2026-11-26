@@ -1,4 +1,6 @@
 .statusbar {
+  position: relative;
+  z-index: 10;
   height: 24px;
   flex-shrink: 0;
   border-top: 1px solid var(--line);
@@ -61,6 +63,7 @@
 }
 
 .statusbar-right {
+  flex-shrink: 0;
   margin-left: auto;
   display: inline-flex;
   align-items: center;

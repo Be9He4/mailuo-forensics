@@ -131,7 +131,7 @@ async function main(): Promise<void> {
   window = new BrowserWindow({
     width: 1520,
     height: 980,
-    minWidth: 1120,
+    minWidth: 960,
     minHeight: 720,
     backgroundColor: '#18191c',
     title: '脉络智证',

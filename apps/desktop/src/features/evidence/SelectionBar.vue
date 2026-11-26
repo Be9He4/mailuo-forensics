@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue';
+import type { TaskRecord } from '@contracts';
+import { taskStateText } from '../../lib/task-state';
 
 defineProps<{
   selectedFiles: ReadonlyMap<string, { name: string; directory: string }>;
   batchExportRoot: string;
+  exportTask?: TaskRecord;
   browseBusy: boolean;
   nativeFileBusy: boolean;
   loading: boolean;
@@ -20,8 +23,10 @@ const emit = defineEmits<{
 <template>
   <div :class="['browser-toolbar batch-toolbar', { 'has-selection': selectedFiles.size > 0 }]">
     <strong aria-live="polite">已选 {{ selectedFiles.size }} 个文件</strong>
-    <span v-if="!selectedFiles.size" class="batch-hint">勾选文件后可批量 SHA-256 或核验导出</span>
-    <template v-else>
+    <span v-if="exportTask" role="status"
+      >{{ exportTask.title }} · {{ taskStateText(exportTask) }}</span
+    >
+    <template v-if="selectedFiles.size">
       <button class="button small" :disabled="nativeFileBusy" @click="emit('clear')">
         清空选择
       </button>
@@ -32,22 +37,21 @@ const emit = defineEmits<{
       >
         批量 SHA-256
       </button>
+      <input
+        :value="batchExportRoot"
+        class="input mono"
+        aria-label="批量导出目录"
+        placeholder="导出父目录（可留空，导出时选择）"
+        @input="emit('update:batchExportRoot', ($event.target as HTMLInputElement).value)"
+      />
+      <button
+        class="button small primary"
+        :disabled="browseBusy || nativeFileBusy || loading"
+        @click="emit('runBatch', true)"
+      >
+        批量核验导出
+      </button>
     </template>
-    <input
-      :value="batchExportRoot"
-      class="input mono"
-      aria-label="批量导出目录"
-      placeholder="导出父目录（可留空，导出时选择）"
-      @input="emit('update:batchExportRoot', ($event.target as HTMLInputElement).value)"
-    />
-    <button
-      v-if="selectedFiles.size"
-      class="button small primary"
-      :disabled="browseBusy || nativeFileBusy || loading"
-      @click="emit('runBatch', true)"
-    >
-      批量核验导出
-    </button>
   </div>
 
   <details v-if="selectedFiles.size" class="batch-selection">

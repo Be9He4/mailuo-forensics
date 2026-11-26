@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import {
   Activity,
   Boxes,
@@ -30,6 +30,8 @@ import CapabilityMatrix from './features/CapabilityMatrix.vue';
 import Acquisition from './features/Acquisition.vue';
 import UiDialog from './ui/UiDialog.vue';
 import { taskStateText } from './lib/task-state';
+import { useMediaQuery } from './lib/useMediaQuery';
+import { compactSearchQuery } from './lib/split-pane';
 import { formatBytesDisplay, formatExactBytes } from './lib/format';
 
 const store = useWorkspace();
@@ -46,14 +48,48 @@ const theme = ref('dark');
 const dialogOpener = shallowRef<HTMLElement>();
 const taskToggle = ref<HTMLButtonElement>();
 
-function closeTasks() {
+const taskDrawer = ref<HTMLElement>();
+
+function closeTasks(restoreFocus = true) {
   store.showTasks = false;
-  taskToggle.value?.focus();
+  if (restoreFocus) taskToggle.value?.focus();
 }
 const caseMenu = ref(false);
 const caseMenuWrap = ref<HTMLElement | null>(null);
 const quickQuery = ref('');
 const quickSearchInput = ref<HTMLInputElement | null>(null);
+
+const compactSearch = useMediaQuery(compactSearchQuery);
+const searchOpen = ref(false);
+const searchToggle = ref<HTMLButtonElement>();
+const searchForm = ref<HTMLFormElement>();
+let searchOpener: HTMLElement | null = null;
+
+function openSearch(opener: HTMLElement | null) {
+  if (compactSearch.value && !searchOpen.value) {
+    searchOpener = opener;
+    searchOpen.value = true;
+  }
+  void nextTick(() => {
+    quickSearchInput.value?.focus();
+    quickSearchInput.value?.select();
+  });
+}
+
+function closeSearch(restoreFocus = true) {
+  if (!searchOpen.value) return;
+  searchOpen.value = false;
+  if (restoreFocus) {
+    const opener = searchOpener;
+    if (opener?.isConnected && opener.getClientRects().length) opener.focus();
+    else searchToggle.value?.focus();
+  }
+  searchOpener = null;
+}
+
+watch(compactSearch, (compact) => {
+  if (!compact) closeSearch(false);
+});
 
 const duplicateCaseLabels = computed(() => {
   const groups = new Map<string, string[]>();
@@ -75,10 +111,10 @@ function handleKey(event: KeyboardEvent) {
   if (event.defaultPrevented || document.querySelector('dialog:modal')) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
-    quickSearchInput.value?.focus();
-    quickSearchInput.value?.select();
+    openSearch(document.activeElement instanceof HTMLElement ? document.activeElement : null);
   } else if (event.key === 'Escape') {
-    if (caseMenu.value) caseMenu.value = false;
+    if (compactSearch.value && searchOpen.value) closeSearch();
+    else if (caseMenu.value) caseMenu.value = false;
     else if (store.showTasks) closeTasks();
   }
 }
@@ -88,20 +124,65 @@ function handleDocumentClick(event: MouseEvent) {
     caseMenu.value = false;
 }
 
+let taskOutsidePress = false;
+function recordOutsidePress(event: PointerEvent) {
+  taskOutsidePress = Boolean(
+    store.showTasks &&
+      !document.querySelector('dialog:modal') &&
+      event.target instanceof Node &&
+      !taskDrawer.value?.contains(event.target) &&
+      !taskToggle.value?.contains(event.target),
+  );
+}
+function dismissOutside(event: MouseEvent) {
+  const outsideTask = taskOutsidePress;
+  taskOutsidePress = false;
+  if (document.querySelector('dialog:modal') || !(event.target instanceof Node)) return;
+  if (
+    outsideTask &&
+    !taskDrawer.value?.contains(event.target) &&
+    !taskToggle.value?.contains(event.target)
+  ) {
+    // Allow a click that opens a modal to take focus before dismissing background surfaces.
+    void nextTick(() => {
+      if (!document.querySelector('dialog:modal')) closeTasks(false);
+    });
+  }
+  if (
+    compactSearch.value &&
+    searchOpen.value &&
+    !searchForm.value?.contains(event.target) &&
+    !searchToggle.value?.contains(event.target)
+  ) {
+    closeSearch(false);
+  }
+}
+
 const navigation = [
   { id: 'overview', label: '案件概览', short: '概览', icon: Boxes },
   { id: 'evidence', label: '检材分析', short: '检材', icon: FileSearch },
   { id: 'acquisition', label: '现场采集', short: '采集', icon: MonitorDown },
 ];
 
-const runningTasks = computed(
-  () =>
-    store.workspace?.tasks.filter(
-      (task) => task.state === 'running' || task.state === 'cancelling',
-    ) ?? [],
-);
-const running = computed(() => runningTasks.value.length);
-const leadTask = computed(() => runningTasks.value[0]);
+const taskActivity = computed(() => {
+  let running = 0;
+  let cancelling = 0;
+  let lead: TaskRecord | undefined;
+  for (const task of store.workspace?.tasks ?? []) {
+    if (task.state === 'running') running++;
+    else if (task.state === 'cancelling') cancelling++;
+    else continue;
+    lead ??= task;
+  }
+  const count = running + cancelling;
+  return {
+    lead,
+    label: count
+      ? `${count} 项进行中${cancelling ? ` · ${cancelling} 项正在取消` : ''}`
+      : '无进行中任务',
+  };
+});
+const leadTask = computed(() => taskActivity.value.lead);
 
 const engineStats = computed(() => {
   const list = store.workspace?.engines ?? [];
@@ -159,6 +240,7 @@ function submitQuickSearch() {
   if (!nativeList.some((e) => e.id === store.selectedEvidenceId))
     store.selectedEvidenceId = nativeList[0].id;
   store.error = '';
+  closeSearch();
   store.page = 'evidence';
   void nextTick(() => {
     store.quickSearch = { query: text, nonce: Date.now() };
@@ -169,6 +251,8 @@ let timer: ReturnType<typeof setInterval>;
 onMounted(async () => {
   window.addEventListener('keydown', handleKey);
   document.addEventListener('click', handleDocumentClick);
+  document.addEventListener('pointerdown', recordOutsidePress);
+  document.addEventListener('click', dismissOutside);
   try {
     await store.refresh();
   } catch (reason) {
@@ -185,6 +269,8 @@ onUnmounted(() => {
   clearInterval(timer);
   window.removeEventListener('keydown', handleKey);
   document.removeEventListener('click', handleDocumentClick);
+  document.removeEventListener('pointerdown', recordOutsidePress);
+  document.removeEventListener('click', dismissOutside);
 });
 
 function editCase(event: MouseEvent, record?: CaseRecord) {
@@ -300,7 +386,25 @@ function toggleTheme() {
         </div>
       </div>
 
-      <form class="topbar-search" @submit.prevent="submitQuickSearch">
+      <button
+        v-if="compactSearch"
+        ref="searchToggle"
+        class="icon-button topbar-search-toggle"
+        aria-label="全局文件名搜索"
+        aria-controls="quick-search"
+        :aria-expanded="searchOpen"
+        title="全局文件名搜索（Ctrl+K）"
+        @click="searchOpen ? closeSearch() : openSearch(searchToggle ?? null)"
+      >
+        <Search :size="16" />
+      </button>
+      <form
+        v-show="!compactSearch || searchOpen"
+        id="quick-search"
+        ref="searchForm"
+        :class="['topbar-search', { 'search-popover': compactSearch }]"
+        @submit.prevent="submitQuickSearch"
+      >
         <Search :size="14" />
         <input
           ref="quickSearchInput"
@@ -309,7 +413,7 @@ function toggleTheme() {
           placeholder="在当前原生检材搜索文件名…"
           maxlength="256"
         />
-        <kbd>Ctrl K</kbd>
+        <kbd v-if="!compactSearch">Ctrl K</kbd>
       </form>
 
       <div class="top-actions">
@@ -389,13 +493,62 @@ function toggleTheme() {
           <Acquisition v-else-if="store.page === 'acquisition'" :key="caseViewKey" />
           <CapabilityMatrix v-else />
         </main>
+      </div>
+    </div>
 
-        <section v-if="store.showTasks" id="task-center" class="task-drawer" aria-label="任务中心">
+    <footer class="statusbar">
+      <span class="statusbar-item statusbar-readonly"><ShieldCheck :size="13" /> 原始检材只读</span>
+      <span class="status-divider"></span>
+      <span class="statusbar-item">
+        引擎
+        {{ engineStats.total ? `${engineStats.available}/${engineStats.total} 可用` : '—' }}
+        <button
+          aria-label="探测引擎"
+          title="重新探测引擎"
+          :disabled="store.loading"
+          @click="store.run({ operation: 'engines.probe' })"
+        >
+          <RefreshCw :size="11" />
+        </button>
+      </span>
+      <template v-if="leadTask">
+        <span class="status-divider"></span>
+        <span class="statusbar-task-pill" :title="formatExactBytes(leadTask.progress)">
+          <span class="statusbar-task-text">任务：{{ leadTask.title }}</span>
+          <span v-if="taskPercent(leadTask) !== null" class="statusbar-meter">
+            <span :style="{ width: `${taskPercent(leadTask)}%` }"></span>
+          </span>
+          <span v-if="taskPercent(leadTask) !== null" class="mono"
+            >{{ taskPercent(leadTask) }}%</span
+          >
+        </span>
+      </template>
+      <div class="statusbar-right">
+        <button
+          aria-label="任务中心"
+          :aria-description="taskActivity.label"
+          ref="taskToggle"
+          :aria-expanded="store.showTasks"
+          :aria-controls="store.showTasks ? 'task-center' : undefined"
+          @click="store.showTasks = !store.showTasks"
+        >
+          <PanelBottom :size="13" />任务中心<span v-if="leadTask" class="running-count">{{
+            taskActivity.label
+          }}</span>
+        </button>
+        <section
+          v-if="store.showTasks"
+          id="task-center"
+          ref="taskDrawer"
+          class="task-drawer"
+          role="region"
+          aria-label="任务中心"
+        >
           <div class="task-drawer-header">
             <h2>
               任务中心 <span>{{ store.workspace?.tasks.length ?? 0 }}</span>
             </h2>
-            <button class="icon-button" @click="closeTasks" aria-label="关闭任务中心">
+            <button class="icon-button" @click="closeTasks()" aria-label="关闭任务中心">
               <X :size="15" />
             </button>
           </div>
@@ -458,47 +611,6 @@ function toggleTheme() {
             </div>
           </div>
         </section>
-      </div>
-    </div>
-
-    <footer class="statusbar">
-      <span class="statusbar-item statusbar-readonly"><ShieldCheck :size="13" /> 原始检材只读</span>
-      <span class="status-divider"></span>
-      <span class="statusbar-item">
-        引擎
-        {{ engineStats.total ? `${engineStats.available}/${engineStats.total} 可用` : '—' }}
-        <button
-          aria-label="探测引擎"
-          title="重新探测引擎"
-          :disabled="store.loading"
-          @click="store.run({ operation: 'engines.probe' })"
-        >
-          <RefreshCw :size="11" />
-        </button>
-      </span>
-      <template v-if="leadTask">
-        <span class="status-divider"></span>
-        <span class="statusbar-task-pill" :title="formatExactBytes(leadTask.progress)">
-          <span class="statusbar-task-text">任务：{{ leadTask.title }}</span>
-          <span v-if="taskPercent(leadTask) !== null" class="statusbar-meter">
-            <span :style="{ width: `${taskPercent(leadTask)}%` }"></span>
-          </span>
-          <span v-if="taskPercent(leadTask) !== null" class="mono"
-            >{{ taskPercent(leadTask) }}%</span
-          >
-        </span>
-      </template>
-      <div class="statusbar-right">
-        <button
-          ref="taskToggle"
-          :aria-expanded="store.showTasks"
-          :aria-controls="store.showTasks ? 'task-center' : undefined"
-          @click="store.showTasks = !store.showTasks"
-        >
-          <PanelBottom :size="13" />任务中心<span v-if="running" class="running-count">{{
-            running
-          }}</span>
-        </button>
         <span class="status-version">0.10.0</span>
       </div>
     </footer>

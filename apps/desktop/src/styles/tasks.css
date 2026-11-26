@@ -1,10 +1,18 @@
 .task-drawer {
-  flex-shrink: 0;
-  max-height: 260px;
+  position: absolute;
+  inset: auto 12px calc(100% + 4px) auto;
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(420px, calc(100vh - 72px));
+  overflow: hidden;
+  user-select: text;
+  color: var(--text);
+  font-size: var(--fs-sm);
   display: flex;
   flex-direction: column;
   background: var(--pane);
-  border-top: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-popup);
 }
 
 .task-drawer-header {
