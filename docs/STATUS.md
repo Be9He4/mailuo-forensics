@@ -1,5 +1,12 @@
 # 开发状态
 
+**2026-11-26 · 阶段 U6 P1（U6-01／02）：保留检索现场，区分 SQLite 失败**
+
+- **U6-02 · SQLite：** 复评的 `sample.sqlite` 是 24 字节纯文本。固定 CLI 将部分架构探测失败归为 `SQLITE_LOCKED`，适配器与界面原先直接透传。现在适配器区分密钥、格式不明、其他读取失败；仅在已声明 SQLCipher 或实际提供密钥、且诊断吻合时提示密钥。底层码和消息可从「技术详情」查看。契约增补可选 `formatHint`、`sqliteFailure`，既有请求与响应继续兼容。
+- **U6-01 · 检索：** `SearchPanel` 的 `prepared` 事件调用 `searchPrepared()`，清空目录、分页、批量勾选及时区，再由 `load()` 清掉当前选中和预览；旧「定位」只换检视器，勾选框还拦截了 Ctrl+K。现在搜索不重置浏览，提交前显示检材和卷范围。「查看命中」仅更新检视器并标明来源；「在目录中定位」核对原生祖先链和当前目录清单，再对齐面包屑、选中行和检视器。切卷、切源、释放会话后不应用旧回包；沿用十进制字符串传输大小和偏移。
+- **验证：** [`pnpm check`](../.work/ui-u6-p1-GCoez2/check.log)通过（63 个测试文件、426 项通过、4 项跳过）；[`test:sqlite:native`](../.work/ui-u6-p1-GCoez2/sqlite-native.log)、[`test:sqlite:desktop`](../.work/ui-u6-p1-GCoez2/sqlite-desktop.log)、SQLite 恢复原生／桌面回归及[新增 U6 冒烟](../.work/ui-u6-p1-GCoez2/smoke-ui-u6.json)通过。[9 项既有生产桌面冒烟](../.work/ui-u6-p1-GCoez2/verified-status.tsv)全部通过：搜索、搜索批量、批量、U1～U4、检材右键菜单和基础桌面。新增冒烟分别核对 SQLite 9 个、检索 4 个源文件 SHA-256 前后一致，均为 0 `pageErrors`。
+- **边界：** 使用隔离合成检材、Linux WSLg 生产 Electron 45.0.0 和固定 Linux CLI；Windows x64 生产桌面／Release CLI 和实际系统缩放待复验。跨卷、换源视图和释放后的迟到状态为单测覆盖；生产桌面复验的是切检材。U6-03～05 按决定延后至竞赛演示版前统一冲刺；本轮不做评分复评。固定基线和工作区 schema v10 不变。
+
 **2026-11-26 · U5 收官复评：24 / 40，未达 33 / 40**
 
 - **趋势 24 → 25 → 24。** A 盲评按历史 10 维 rubric 得 24 分；B 用三视口、双主题实测 213 个状态，不另计分；插件卸载的六个组合未覆盖。旧版窄窗检视器挤压未复现，本次已测正文均 ≥380 px；未发现 P0。

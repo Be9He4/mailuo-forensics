@@ -21,6 +21,15 @@
 
 同时保留此前无效排序列的明确错误处理、SQLCipher密钥视图内存清理及迟到响应防护。未修改原生源码、锁或固定产物，无新现场采集、提权或处置。
 
+## U6-02：格式核对与密钥重试
+
+复评中的 `sample.sqlite` 是 24 字节纯文本，没有 `SQLite format 3\0` 文件头。固定 CLI 把部分格式无法识别、架构损坏和密钥验证失败都折叠为 `SQLITE_LOCKED`；仅凭该诊断无法判定加密。结构、行和恢复预览根据应用层传输的 `sqliteFailure` 显示不同下一步，底层 `code`、`message` 原样放在「技术详情」。
+
+- **已确认来源为 SQLCipher：** 勾选来源声明，再输入密钥或调整兼容参数。错误密钥可在同一文件上更正；凭据仍仅保存在当前预览内存。
+- **无法确认格式或读取失败：** 核对文件格式或来源。文件名后缀、非明文文件头或原生 `SQLITE_LOCKED` 本身不证明加密。
+
+兼容性：请求的 `formatHint: 'sqlcipher'` 和错误响应的 `sqliteFailure` 均为可选字段；旧调用可继续传 `key`，无需迁移。成功响应、原生 CLI 信封以及工作区 schema v10 不变。参见 [U6 Linux 验证回执](PLAN-UI-REFINEMENT-0.10.0.md#u6-linux-验证回执2026-11-26)。
+
 ## 证据与未完成项
 
 公开合成结果见artifacts/sqlite-0.10.0-native.json、recovery-native.json、desktop.json、recovery-desktop.json及core-cipher.log；恢复原始返回位于新建私有工作目录，夹具仅来自自有生成或上游已记录的合成数据。密钥均为公开夹具测试值，不使用真实案件密钥。
