@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { Code2, GitCommitHorizontal, RefreshCw, Search, ShieldCheck } from '@lucide/vue';
-import type { EngineModules } from '@contracts';
-import { capabilityById, capabilityLabels } from '../lib/capability-status';
+import { recognitionBuild, type EngineModules } from '@contracts';
+import {
+  capabilityById,
+  capabilityLabels,
+  recognitionFeatureLabel,
+} from '../lib/capability-status';
 import { moduleSummaries } from '../lib/native-summary';
 import OpenSourceNotices from './OpenSourceNotices.vue';
 import ControlledPaths from './ControlledPaths.vue';
@@ -38,6 +42,12 @@ function refreshModules() {
   });
 }
 onMounted(refreshModules);
+
+function optionalBuild(descriptor: unknown) {
+  const parsed = recognitionBuild.safeParse(descriptor);
+  const build = parsed.success ? parsed.data : undefined;
+  return `二维码${recognitionFeatureLabel(build?.qrcode)} · OCR${recognitionFeatureLabel(build?.ocr)}`;
+}
 
 const counts = computed(
   () => store.workspace?.baseline.counts as Record<string, number> | undefined,
@@ -130,6 +140,9 @@ const domainCounts = computed(() => {
                   ? '需要 Windows 环境验证'
                   : engine.detail
             }}</small>
+            <small v-if="engine.id === 'lovelycarve'" class="muted">
+              {{ optionalBuild(engine.descriptor) }}
+            </small>
           </div>
           <UiStatus
             :tone="

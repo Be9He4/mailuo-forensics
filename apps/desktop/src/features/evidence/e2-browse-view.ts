@@ -16,6 +16,8 @@ export function showInitialPreviewRange(mode: string) {
     'tags',
     'textPreview',
     'contentStat',
+    'rangeRead',
+    'mediaTools',
   ].includes(mode);
 }
 

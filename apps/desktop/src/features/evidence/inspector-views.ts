@@ -12,11 +12,13 @@ const modes = {
     { id: 'text', label: '文本' },
     { id: 'textPreview', label: '智能文本' },
     { id: 'rich', label: '原类型' },
+    { id: 'mediaTools', label: '媒体与识别' },
   ],
   bytes: [
     { id: 'hex', label: '十六进制' },
     { id: 'contentStat', label: '内容探针' },
     { id: 'strings', label: '字符串' },
+    { id: 'rangeRead', label: '范围读取' },
   ],
   structure: [
     { id: 'sqlite', label: 'SQLite' },

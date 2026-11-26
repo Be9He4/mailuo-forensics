@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { fileKindLabel } from '../../lib/evidence-display';
 import { showInitialPreviewRange } from './e2-browse-view';
+import FileRangePreview from './FileRangePreview.vue';
+import NativeMediaTools from './NativeMediaTools.vue';
 import FileContentTools from './FileContentTools.vue';
 import NamedStreamsPanel from './NamedStreamsPanel.vue';
 import { computed, ref, watch } from 'vue';
@@ -299,6 +301,25 @@ const propertyRows = computed(() => {
               @saved="emit('caseFactsSaved')"
             />
           </div>
+          <div v-else-if="mode === 'rangeRead'" class="preview-body-scroll">
+            <FileRangePreview
+              v-if="readable && selected.native"
+              :key="selectionKey"
+              :evidence-id="selectedEvidence"
+              :node-id="selected.path"
+              :busy="nativeFileBusy || browseBusy"
+            />
+          </div>
+          <div v-else-if="mode === 'mediaTools'" class="preview-body-scroll">
+            <NativeMediaTools
+              v-if="readable && selected.native"
+              :key="selectionKey"
+              :evidence-id="selectedEvidence"
+              :node-id="selected.path"
+              :name="selected.name"
+              :busy="nativeFileBusy || browseBusy"
+            />
+          </div>
           <div v-else-if="mode === 'streams'" class="preview-body-scroll">
             <NamedStreamsPanel
               :key="selectionKey"
@@ -424,7 +445,12 @@ const propertyRows = computed(() => {
                 <summary>原生来源与原始元数据</summary>
                 <pre>{{
                   JSON.stringify(
-                    { source: selected.native, metadata: selected.raw, read: preview?.raw },
+                    {
+                      source: selected.native,
+                      metadata: selected.raw,
+                      read:
+                        mode === 'rangeRead' || mode === 'mediaTools' ? undefined : preview?.raw,
+                    },
                     null,
                     2,
                   )

@@ -20,6 +20,7 @@ export * from './browse-tools';
 import { caseFactsRequests } from './case-facts';
 import { evidenceInspectRequests } from './evidence-inspect';
 export * from './evidence-inspect';
+export * from './native-media';
 export * from './case-facts';
 export * from './native-unsigned';
 import { timelineRequests } from './timeline';

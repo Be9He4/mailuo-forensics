@@ -78,6 +78,7 @@ const savedReads = new Set([
   'tasks.cancel',
   'delivery.page',
   'files.richRelease',
+  'files.nativeMediaRelease',
   'evidence.operations',
   'files.operations',
   'searches.history',
@@ -894,7 +895,12 @@ export async function createApplication(options: {
         case 'evidence.closeNative': {
           const stoppingBatch = tasks.stopBatch(request.evidenceId);
           if (stoppingBatch) await stoppingBatch;
-          data = await evidence.closeNative(request.evidenceId);
+          const record = evidence.require(request.evidenceId);
+          try {
+            await richPreview.closeEvidence(record.caseId, record.id);
+          } finally {
+            data = await evidence.closeNative(request.evidenceId);
+          }
           break;
         }
         case 'timezones.get':
@@ -1150,6 +1156,11 @@ export async function createApplication(options: {
         case 'evidence.info':
         case 'files.textPreview':
         case 'files.contentStat':
+        case 'files.nativeMediaCreate':
+        case 'files.nativeMediaRelease':
+        case 'files.recognitionBuild':
+        case 'files.qrScan':
+        case 'files.ocrScan':
         case 'files.tree':
         case 'indexes.lookupMeta':
         case 'evidence.dockerStatus':

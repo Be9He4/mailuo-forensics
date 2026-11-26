@@ -28,6 +28,8 @@ import {
   type RaidCryptoRequest,
   type SourceView,
 } from '@contracts';
+import { NativeMediaLeases } from './native-media';
+import { recognitionBuild, recognitionInputMaxBytes } from '@contracts';
 import { inspectCommands, runInspectTools, type InspectSend } from './native-inspect-tools';
 import { caseFactsCommands, runCaseFacts } from './native-case-facts';
 import { browseCommands, runBrowseTools } from './native-browse-tools';
@@ -214,6 +216,7 @@ function checked<T>(schema: z.ZodType<T>, raw: unknown): T {
 
 /** Fixed native operations scoped to registered evidence, never arbitrary CLI dispatch. */
 export class NativeEvidenceAdapter implements NativeEvidencePort {
+  private readonly mediaLeases = new NativeMediaLeases();
   // Folder node IDs are stable relative paths across a search refresh. Keep
   // previously enumerated IDs as admission hints, not fresh file metadata.
   private readonly refreshedFolderNodes = new WeakSet<z.infer<typeof nodeSchema>>();
@@ -584,6 +587,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
           timeoutMs: 60_000,
           requireV3: true,
           env: pluginSessionEnv(dataRoot),
+          privateTempRoot: dataRoot,
           repoRoot,
         }));
     this.searchAdapter = new NativeSearchAdapter(dataRoot, executable, this.sessionFactory);
@@ -1421,7 +1425,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         state.derived.set(kind, bundle);
         this.chooseDerived(state, kind, view);
         created = undefined;
-        if (previous && previous !== bundle) await previous.session.close();
+        if (previous && previous !== bundle) await this.closeSession(previous.session);
       } else if (request.operation === 'shadowCopies.list' && created) {
         state.derived ??= new Map();
         state.derived.set('shadow-copy', created);
@@ -1475,6 +1479,8 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       if (
         (Object.values(caseFactsCommands).some((entry) => entry === command) ||
           Object.values(inspectCommands).some((entry) => entry === command) ||
+          command === 'files media create' ||
+          command === 'files read' ||
           command === 'indexes list' ||
           command === 'bitlocker export' ||
           command === 'indexes volumes list' ||
@@ -1888,6 +1894,8 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   }
   async inspectTools(evidence: EvidenceRecord, request: EvidenceInspectRequest) {
     const { operation } = request;
+    if (operation === 'files.nativeMediaRelease')
+      return this.mediaLeases.release(evidence.id, request.leaseId);
     const caseRequired = operation === 'indexes.lookupMeta' || operation === 'indexes.delete';
     if (caseRequired && !this.sessions.has(evidence.id))
       await this.assertNativeCase(evidence, () => {}, operation === 'indexes.delete');
@@ -1912,13 +1920,54 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       assertCurrent();
       return raw;
     };
+    if (operation === 'files.recognitionBuild') return checked(recognitionBuild, state.descriptor);
+    if (operation === 'files.nativeMediaCreate') {
+      const node = state.nodes.get(request.nodeId);
+      invariant(node?.kind === 'file', 'NODE_CONTEXT', '请先选择当前会话中的普通文件');
+      this.assertNodeInView(state, request.nodeId);
+      try {
+        return await this.mediaLeases.create(
+          evidence.id,
+          state.session,
+          node.size,
+          (taskId) =>
+            this.request(
+              evidence,
+              state,
+              'files media create',
+              { nodeId: request.nodeId, taskId, ...(request.ext ? { ext: request.ext } : {}) },
+              300_000,
+              true,
+              { assertCurrent },
+            ),
+          assertCurrent,
+        );
+      } catch (error) {
+        // An untrusted/malformed path cannot be unlinked individually. Retire
+        // its owning process and private scratch instead.
+        if (
+          error instanceof AppError &&
+          ['MEDIA_CLEANUP', 'MEDIA_SCRATCH_PATH', 'ENGINE_SCHEMA'].includes(error.code)
+        )
+          await this.releaseGeneration(evidence.id, state.generation);
+        throw error;
+      }
+    }
     const context: Parameters<typeof runInspectTools>[2] = { imageId: state.imageId };
     switch (operation) {
+      case 'files.qrScan':
+      case 'files.ocrScan':
       case 'files.textPreview':
       case 'files.contentStat': {
         const node = state.nodes.get(request.nodeId);
         invariant(node?.kind === 'file', 'NODE_CONTEXT', '请先选择当前会话的普通文件');
         this.assertNodeInView(state, request.nodeId);
+        if (operation === 'files.qrScan' || operation === 'files.ocrScan')
+          invariant(
+            BigInt(node.size) <= BigInt(recognitionInputMaxBytes),
+            'RECOGNITION_SIZE',
+            '识别需一次读取整个文件，请选择不超过 64 MiB 的图片',
+          );
         context.fileSize = node.size;
         break;
       }
@@ -2718,12 +2767,17 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     length: number,
     view?: Awaited<ReturnType<NativeEvidenceAdapter['currentView']>>,
   ): Promise<Preview> {
-    const state = view?.state ?? (await this.state(evidence));
-    this.readable(state);
+    if (!view) {
+      await this.state(evidence);
+      view = await this.currentView(evidence);
+    }
+    const { state, assertCurrent } = view;
+    assertCurrent();
     const known = state.nodes.get(nodeId);
     invariant(known?.kind === 'file', 'NODE_CONTEXT', '请先在当前会话目录中选择普通文件');
+    this.assertNodeInView(state, nodeId);
     const node = this.refreshedFolderNodes.has(known)
-      ? await this.fileNode(evidence, state, nodeId, view?.assertCurrent)
+      ? await this.fileNode(evidence, state, nodeId, assertCurrent)
       : known;
     invariant(BigInt(offset) <= 18446744073709551615n, 'OFFSET_RANGE', '偏移超过原生 u64 范围');
     const raw = await this.request(
@@ -2737,9 +2791,9 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       },
       undefined,
       true,
-      { assertCurrent: view?.assertCurrent },
+      { assertCurrent },
     );
-    view?.assertCurrent();
+    assertCurrent();
     const bytes = checked(
       z
         .object({
@@ -3388,6 +3442,14 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       await new Promise<void>((resolve) => setTimeout(resolve, 200));
     }
   }
+  private async closeSession(session: LovelyCarveSession) {
+    try {
+      await session.close();
+    } finally {
+      this.mediaLeases.forget(session);
+    }
+  }
+
   private async releaseGeneration(evidenceId: string, generation?: number): Promise<void> {
     const entry = this.sessions.get(evidenceId);
     if (!entry || (generation !== undefined && entry.generation !== generation)) return;
@@ -3406,7 +3468,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
             state.baseContext?.session,
             ...[...(state.derived?.values() ?? [])].map((bundle) => bundle.session),
           ]);
-          await Promise.all([...sessions].map((session) => session?.close()));
+          await Promise.all([...sessions].map((session) => session && this.closeSession(session)));
         },
         () => undefined,
       );

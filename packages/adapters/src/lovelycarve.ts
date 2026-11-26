@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { join } from 'node:path';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '@domain/errors';
@@ -23,6 +24,12 @@ export class LovelyCarveSession {
   private diagnostics = '';
   private invalid = false;
   private protocolVerified = false;
+  private tempDirectory?: string;
+  private cleanupError?: unknown;
+  private exited?: Promise<void>;
+  get mediaScratchRoot() {
+    return this.tempDirectory && join(this.tempDirectory, 'lovelycarve-preview-cache');
+  }
   constructor(
     private readonly executable: string,
     private readonly options: {
@@ -32,6 +39,7 @@ export class LovelyCarveSession {
       repoRoot?: string;
       env?: NodeJS.ProcessEnv;
       requireV3?: boolean;
+      privateTempRoot?: string;
     } = {},
   ) {}
   request(
@@ -75,18 +83,41 @@ export class LovelyCarveSession {
       const paths = base.LD_LIBRARY_PATH?.split(':').filter(Boolean) ?? [];
       env = { ...base, LD_LIBRARY_PATH: [...new Set([...paths, runtime])].join(':') };
     }
-    const child = spawn(
-      this.executable,
-      [...(this.options.prefixArgs ?? []), 'session', '--jobs', '1'],
-      {
-        shell: false,
-        windowsHide: true,
-        cwd: this.options.cwd,
-        env,
-        stdio: 'pipe',
-      },
-    );
+    if (this.options.privateTempRoot) {
+      this.tempDirectory = mkdtempSync(
+        join(realpathSync(this.options.privateTempRoot), '.lc-session-'),
+      );
+      env = {
+        ...(env ?? process.env),
+        TMPDIR: this.tempDirectory,
+        TMP: this.tempDirectory,
+        TEMP: this.tempDirectory,
+      };
+    }
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      child = spawn(
+        this.executable,
+        [...(this.options.prefixArgs ?? []), 'session', '--jobs', '1'],
+        {
+          shell: false,
+          windowsHide: true,
+          cwd: this.options.cwd,
+          env,
+          stdio: 'pipe',
+        },
+      );
+    } catch (error) {
+      this.cleanTemp();
+      throw error;
+    }
     this.process = child;
+    this.exited = new Promise<void>((done) =>
+      child.once('close', () => {
+        this.cleanTemp();
+        done();
+      }),
+    );
     child.stdout.on('data', (chunk: Buffer) => this.consume(this.decoder.write(chunk)));
     child.stderr.on('data', (chunk: Buffer) => {
       this.diagnostics = (this.diagnostics + chunk.toString('utf8')).slice(-16_384);
@@ -185,20 +216,34 @@ export class LovelyCarveSession {
     this.fail(new AppError(code, message));
     this.process?.kill();
   }
+  private cleanTemp() {
+    if (!this.tempDirectory) return;
+    try {
+      rmSync(this.tempDirectory, { recursive: true, force: true });
+      this.tempDirectory = undefined;
+      this.cleanupError = undefined;
+    } catch (error) {
+      this.cleanupError = new AppError(
+        'ENGINE_TEMP_CLEANUP',
+        `无法清除临时目录 ${this.tempDirectory}：${String(error)}`,
+      );
+    }
+  }
   async close(): Promise<void> {
     this.fail(new AppError('ENGINE_SESSION_CLOSED', '会话已关闭'));
     const child = this.process;
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        child.kill('SIGKILL');
-      }, 10_000);
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
       timer.unref();
-      child.once('close', () => {
-        clearTimeout(timer);
-        resolve();
-      });
       child.stdin.end();
-    });
+      try {
+        await this.exited;
+      } finally {
+        clearTimeout(timer);
+      }
+    } else {
+      await this.exited;
+    }
+    if (this.cleanupError) throw this.cleanupError;
   }
 }

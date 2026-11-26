@@ -51,9 +51,10 @@ avi=cv2.VideoCapture(str(root/'unsupported.avi'));ok,frame=avi.read();assert ok 
 password=b'SYNTHETIC-ONLY-091';payload=b'ARCHIVE_SECRET_ORACLE\n'
 with pyzipper.AESZipFile(root/'aes.zip','w',compression=zipfile.ZIP_DEFLATED,encryption=pyzipper.WZ_AES) as z:z.setpassword(password);z.writestr('secret.txt',payload)
 stage=root.parent/'zip-stage';stage.mkdir();(stage/'secret.txt').write_bytes(payload)
-subprocess.run([r'C:\Program Files\7-Zip\7z.exe','a','-tzip','-mem=ZipCrypto','-p'+password.decode(),str(root/'zipcrypto.zip'),'secret.txt'],cwd=stage,check=True,stdout=subprocess.DEVNULL)
+seven_zip=os.environ.get('MAILUO_7ZIP', r'C:\Program Files\7-Zip\7z.exe' if os.name=='nt' else '7z')
+subprocess.run([seven_zip,'a','-tzip','-mem=ZipCrypto','-p'+password.decode(),str(root/'zipcrypto.zip'),'secret.txt'],cwd=stage,check=True,stdout=subprocess.DEVNULL)
 for name in ['aes.zip','zipcrypto.zip']:
- actual=subprocess.check_output([r'C:\Program Files\7-Zip\7z.exe','x','-so','-p'+password.decode(),str(root/name),'secret.txt']);assert actual==payload,name
+ actual=subprocess.check_output([seven_zip,'x','-so','-p'+password.decode(),str(root/name),'secret.txt']);assert actual==payload,name
 inner=io.BytesIO()
 with zipfile.ZipFile(inner,'w',compression=zipfile.ZIP_DEFLATED) as z:z.writestr('nested.txt','NESTED_ARCHIVE_ORACLE\n')
 with zipfile.ZipFile(root/'nested.zip','w',compression=zipfile.ZIP_DEFLATED) as z:z.writestr('inner.zip',inner.getvalue())

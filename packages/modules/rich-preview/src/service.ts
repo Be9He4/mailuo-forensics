@@ -28,6 +28,9 @@ export class RichPreviewService {
         } catch (error) {
           await this.port.release(id);
           this.leases.delete(id);
+          // The fixed export job acknowledges cancellation with TASK_CANCELLED.
+          // Only normalize it after the copy is removed and cancellation was requested.
+          if (error instanceof AppError && error.code === 'TASK_CANCELLED') signal.throwIfAborted();
           throw error;
         }
       },

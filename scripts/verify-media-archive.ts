@@ -69,7 +69,7 @@ try {
   const closed = await waitFileTask(app, (await call('cases.close', { caseId: c.id })).id);
   assert.equal(closed.state, 'succeeded', closed.result);
   const prepared = await waitFileTask(app, task.id);
-  assert(['succeeded', 'cancelled'].includes(prepared.state));
+  assert(['succeeded', 'cancelled'].includes(prepared.state), JSON.stringify(prepared));
   assert.equal((await app.richAsset(task.previewId, null, 'GET')).status, 404);
   assert.equal((await app.richAsset(bTask.previewId, null, 'HEAD')).status, 200);
   await call('files.richRelease', { caseId: b.id, previewId: bTask.previewId });

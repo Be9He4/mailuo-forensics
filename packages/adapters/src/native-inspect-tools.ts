@@ -11,6 +11,8 @@ import {
   indexDeleteAck,
   indexMetaMatch,
   iosAuditReport,
+  qrScanResult,
+  ocrScanResult,
   type EvidenceInspectRequest,
 } from '@contracts';
 import { invariant } from '@domain/errors';
@@ -23,6 +25,8 @@ export const inspectCommands = {
   'evidence.driveLetters': 'images drive-letters list',
   'files.textPreview': 'files text get',
   'files.contentStat': 'files content get',
+  'files.qrScan': 'files qr-codes scan',
+  'files.ocrScan': 'files ocr scan',
   'files.tree': 'files tree list',
   'indexes.lookupMeta': 'indexes files lookup',
   'indexes.delete': 'indexes delete',
@@ -52,7 +56,7 @@ export async function queryEngineModules(cliPath: string, repoRoot?: string) {
 }
 
 export async function runInspectTools(
-  request: EvidenceInspectRequest,
+  request: Extract<EvidenceInspectRequest, { operation: keyof typeof inspectCommands }>,
   send: InspectSend,
   context: {
     imageId: string;
@@ -104,6 +108,20 @@ export async function runInspectTools(
       invariant(data.nodeId === request.nodeId, 'ENGINE_SCHEMA', '内容探针回执的节点不匹配');
       return data;
     }
+    case 'files.qrScan':
+      return checked(
+        qrScanResult,
+        await send(
+          cmd,
+          { nodeId: request.nodeId, expectedCount: request.expectedCount },
+          { timeout: 120_000 },
+        ),
+      );
+    case 'files.ocrScan':
+      return checked(
+        ocrScanResult,
+        await send(cmd, { nodeId: request.nodeId }, { timeout: 120_000 }),
+      );
     case 'files.tree': {
       const data = checked(
         evidenceTree,

@@ -5,6 +5,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { NativeEvidencePort } from '../packages/domain/src/ports';
 import { RichPreviewService } from '../packages/modules/rich-preview/src/service';
+import { AppError } from '@domain/errors';
 import { TaskService } from '../packages/modules/tasks/src/service';
 import type { RichPreviewPort } from '../packages/domain/src/ports';
 import type { EvidenceRecord, RichPreviewInfo } from '../packages/contracts/src/index';
@@ -57,6 +58,29 @@ it('cancels preparation and revokes a late result instead of publishing success'
   expect(tasks.list()[0].state).toBe('cancelled');
   expect(tasks.list()[0].result).toBeUndefined();
   expect(released).toBeGreaterThan(0);
+});
+
+it('classifies an acknowledged native export cancellation after removing the copy', async () => {
+  const tasks = new TaskService(randomUUID, () => new Date().toISOString());
+  const e = { id: randomUUID(), caseId: randomUUID(), kind: 'native' } as EvidenceRecord;
+  const port = {
+    close: async () => {},
+    open: (_id: string, _evidence: EvidenceRecord, _nodeId: string, signal: AbortSignal) =>
+      new Promise<RichPreviewInfo>((_resolve, reject) => {
+        signal.addEventListener(
+          'abort',
+          () => reject(new AppError('TASK_CANCELLED', '原生任务已取消')),
+          { once: true },
+        );
+      }),
+    release: async () => {},
+    asset: async () => ({ status: 404, headers: {}, body: null }),
+  } satisfies RichPreviewPort;
+  const service = new RichPreviewService(port, tasks, () => e, randomUUID);
+  const task = service.prepare(e.id, 'node');
+  await service.closeEvidence(e.caseId, e.id);
+  await tasks.completion(task.id);
+  expect(tasks.list()[0]).toMatchObject({ state: 'cancelled' });
 });
 
 it('retains cleanup ownership after a failed release so it can be retried', async () => {

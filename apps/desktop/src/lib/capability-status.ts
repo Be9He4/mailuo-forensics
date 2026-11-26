@@ -29,6 +29,8 @@ const groups = [
   ['linux', '检材分析 → 检材与索引 → 检材概览', [4, 110, 131]],
   ['linux', '检材分析 → 检材与索引 → 卷索引', [29, 153]],
   ['linux', '检材分析 → 检材与索引 → Docker 与 iOS', [47, 104]],
+  ['linux', '文件检视器 → 字节与字符串 → 范围读取（files read 替代 fs_read_large）', [50]],
+  ['linux', '检材分析 → 文件检视器 → 预览 → 媒体与识别 → 原生媒体临时文件', [51, 52]],
   ['linux', '检材分析 → 文件检视器 → 智能文本／内容探针', [54, 55]],
   ['linux', '能力矩阵与引擎状态 → 引擎功能模块', [135]],
   ['linux', '案件概览 → 原生会话检材与原生案件台账', [7, 142, 143, 146, 149]],
@@ -43,6 +45,12 @@ const groups = [
   ['linux', '检材分析 → 分析与插件 → 分析结果', [119, 120, 121, 122]],
 
   ['limited', '检材分析 → 检材搜索 → BCP目录与记录', [1, 2]],
+  [
+    'limited',
+    '文件检视器 → 预览 → 媒体与识别 → 二维码识别（轻量错误已验；待 OpenCV contrib）',
+    [111],
+  ],
+  ['limited', '文件检视器 → 预览 → 媒体与识别 → OCR（轻量错误已验；CPU 构建缺离线依赖）', [112]],
   ['limited', '检材分析 → 文件检视器 → CSV／TSV', [88]],
   ['limited', '检材分析 → 目录菜单 → 导出当前目录（应用递归、有界原生读取）', [57]],
   ['limited', '检材分析 → 分区的 BitLocker 解锁（原生后台任务）', [98, 99, 100]],
@@ -68,3 +76,7 @@ export const capabilityLabels = {
   linux: 'Linux 差分已验 · Windows 待复验',
   limited: '平台范围见验证回执',
 } satisfies Record<Verification, string>;
+
+export function recognitionFeatureLabel(enabled: boolean | null | undefined) {
+  return enabled === true ? '已编译' : enabled === false ? '未启用' : '状态未知';
+}

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { digestAlgorithms } from './case-facts';
 import { flatNode } from './browse-tools';
 import { badRegionsSchema } from './native-exports';
+import { mediaExtension } from './native-media';
 import { nativeUnsigned } from './native-unsigned';
 
 const nodeId = z
@@ -72,6 +73,11 @@ export const evidenceInspectRequests = [
     maxBytes: z.number().int().min(1).max(2097152).default(262144),
   }),
   scope('files.contentStat', { nodeId }),
+  scope('files.nativeMediaCreate', { nodeId, ext: mediaExtension.optional() }),
+  scope('files.nativeMediaRelease', { leaseId: z.uuid() }),
+  scope('files.recognitionBuild', {}),
+  scope('files.qrScan', { nodeId, expectedCount: z.number().int().min(1).max(0xffffffff) }),
+  scope('files.ocrScan', { nodeId }),
   scope('files.tree', {
     parentId: nodeId.optional(),
     path: imageRelativePath.optional(),
