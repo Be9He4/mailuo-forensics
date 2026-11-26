@@ -1,3 +1,4 @@
+import { openDockTab } from './workbench-navigation';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -22,7 +23,7 @@ const desktop = await electron.launch({
 const page = await desktop.firstWindow();
 page.setDefaultTimeout(20_000);
 await desktop.evaluate(({ BrowserWindow }) =>
-  BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 1000),
+  BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900),
 );
 const pageErrors: string[] = [],
   screenshots: string[] = [],
@@ -71,7 +72,7 @@ try {
   await buttons('检材分析').click();
   async function open(name: string) {
     await buttons(name).click();
-    await tab('派生镜像').click();
+    await openDockTab(page, '派生镜像');
     await expect(view()).toBeVisible();
   }
   await open('luks1.img');
@@ -109,7 +110,7 @@ try {
   await waitHeld(desktop);
   await buttons('shadow.img').click();
   await release(desktop);
-  await tab('派生镜像').click();
+  await openDockTab(page, '派生镜像');
   await expect(panel.getByText(/E5 Synthetic LV/)).toHaveCount(0);
   await tab('NTFS 卷影副本').click();
   await hold(desktop, 'shadowCopies.list');
@@ -119,7 +120,7 @@ try {
   await release(desktop);
   await expect(panel).toHaveCount(0);
   await buttons('重新打开').click();
-  await tab('派生镜像').click();
+  await openDockTab(page, '派生镜像');
   await tab('NTFS 卷影副本').click();
   await expect(panel.getByText(/11223344-5566/)).toHaveCount(0);
   await buttons('枚举卷影副本').click();
@@ -130,7 +131,7 @@ try {
   await original();
   verified.push('VSS open and restore, late replies after evidence switch and session release');
 
-  await tab('检材与索引').click();
+  await openDockTab(page, '检材与索引');
   await tab('卷索引').click();
   await buttons('打开原生案件').click();
   await expect(tab('卷索引')).toHaveAttribute('aria-selected', 'true');
@@ -140,6 +141,20 @@ try {
 
   await open('raid-0.img');
   await tab('多盘 RAID').click();
+  const dockViewport = await page.locator('.evidence-dock-body').boundingBox();
+  assert(dockViewport);
+  for (const control of [
+    panel.getByRole('combobox', { name: '列 0', exact: true }),
+    panel.getByRole('combobox', { name: '列 1', exact: true }),
+    buttons('自动识别 RAID'),
+    panel.getByText('手工阵列几何', { exact: true }),
+  ]) {
+    const box = await control.boundingBox();
+    assert(
+      box && box.y >= dockViewport.y && box.y + box.height <= dockViewport.y + dockViewport.height,
+      'RAID member controls and primary action fit in the initial dock viewport',
+    );
+  }
   const second = evidence.get('raid-1.img')!.id;
   await panel.getByRole('combobox', { name: '列 1', exact: true }).selectOption(second);
   await buttons('自动识别 RAID').click();
@@ -172,8 +187,8 @@ try {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: target });
   }, destination);
   await buttons('导出明文镜像…').click();
-  await tab('检材与索引').click();
-  await tab('派生镜像').click();
+  await openDockTab(page, '检材与索引');
+  await openDockTab(page, '派生镜像');
   await tab('BitLocker 进阶').click();
   await expect(panel.getByText(/已导出 .* 字节/)).toBeVisible({ timeout: 20000 });
   assert((await readFile(destination)).length > 0);

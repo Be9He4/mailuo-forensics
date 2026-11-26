@@ -742,7 +742,7 @@ pre {
   border-bottom: 1px solid var(--line);
   background: var(--pane-2);
   flex-shrink: 0;
-  overflow-x: auto;
+  overflow: hidden;
 }
 
 .dock-tab {
@@ -769,12 +769,30 @@ pre {
   border: 1px solid var(--line);
 }
 
+.dock-domain-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.dock-subnav {
+  padding-inline-start: 8px;
+  margin-inline-start: 6px;
+  border-inline-start: 1px solid var(--line);
+}
+.dock-unavailable {
+  padding: 8px 12px;
+}
 .evidence-dock-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding: 8px 12px;
   background: var(--bg);
+}
+
+.evidence-dock-body.timeline-active {
+  padding-block: 4px;
 }
 
 .evidence-dock-body:has(> .plugin-analysis) {
@@ -791,4 +809,9 @@ pre {
   background: var(--pane-2);
   flex-shrink: 0;
   overflow-x: auto;
+}
+.file-table-region {
+  flex: 1;
+  min-height: 0;
+  display: flex;
 }

@@ -427,7 +427,7 @@ try {
         await page.getByRole('cell', { name: '文件夹', exact: true }).first().click();
       }
       await cell.click();
-      await page.locator('.preview-panel > pre').filter({ hasText: item.query }).waitFor();
+      await page.locator('.plain-file-preview').filter({ hasText: item.query }).waitFor();
     }
     assert.equal(enginePids().length, 1);
     await finish({ operation: 'cases.close', caseId });

@@ -1,3 +1,4 @@
+import { openDockTab } from './workbench-navigation';
 /** Validate disclosure and failure behavior against an unmodified extracted trial. */
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
@@ -85,7 +86,7 @@ try {
       .getByRole('button', { name: variant + '.img', exact: true })
       .click();
     if (!(await panel.isVisible()))
-      await page.getByRole('button', { name: '打开文件恢复' }).click();
+      await openDockTab(page, '文件恢复');
     await panel.getByRole('button', { name: '扫描删除文件' }).click();
     const candidate = panel.getByRole('row').filter({ hasText: 'deleted-nonresident.bin' });
     await expect(candidate).toBeVisible();

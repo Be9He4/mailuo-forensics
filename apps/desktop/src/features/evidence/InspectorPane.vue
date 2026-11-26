@@ -2,7 +2,7 @@
 import { showInitialPreviewRange } from './e2-browse-view';
 import FileContentTools from './FileContentTools.vue';
 import NamedStreamsPanel from './NamedStreamsPanel.vue';
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { FileSearch, Hash } from '@lucide/vue';
 import type { EvidenceRecord, FileRecord, Preview } from '@contracts';
 import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
@@ -16,6 +16,16 @@ import CsvPreview from '../CsvPreview.vue';
 import RealmPreview from '../RealmPreview.vue';
 import StructuredPreview from '../StructuredPreview.vue';
 import SqlitePreview from '../SqlitePreview.vue';
+import UiTabs from '../../ui/UiTabs.vue';
+import UiDialog from '../../ui/UiDialog.vue';
+import { tabPanel } from '../../ui/tab-panel';
+import {
+  inspectorModes,
+  inspectorViewFor,
+  inspectorViews,
+  structuredMode,
+  type InspectorView,
+} from './inspector-views';
 import UiEmpty from '../../ui/UiEmpty.vue';
 import UiKeyValue from '../../ui/UiKeyValue.vue';
 
@@ -40,12 +50,61 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:mode': [mode: string];
-  'update:exportPath': [path: string];
   hashFile: [];
-  exportFile: [];
+  exportFile: [path: string];
   caseFactsSaved: [];
 }>();
 
+const exporting = ref(false);
+const exportDraft = ref('');
+const native = computed(() => props.source?.kind === 'native');
+const readable = computed(
+  () => props.selected?.kind === 'file' && props.selected.readable && !props.released,
+);
+const view = computed(() => inspectorViewFor(props.mode));
+const tabs = computed(() =>
+  inspectorViews.map((item) => ({
+    ...item,
+    disabled: item.id === 'structure' && !native.value,
+    reason: item.id === 'structure' && !native.value ? '结构化解析需要原生检材。' : undefined,
+  })),
+);
+const subtabs = computed(() => inspectorModes(view.value, native.value, readable.value));
+const selectionKey = computed(() =>
+  JSON.stringify([
+    props.selectedEvidence,
+    props.selectedVolume,
+    props.selected?.path,
+    props.selected?.native?.imageId,
+    props.viewRevision,
+    props.released,
+  ]),
+);
+watch(
+  selectionKey,
+  () => {
+    exporting.value = false;
+  },
+  { flush: 'sync' },
+);
+
+function selectView(id: string) {
+  if (id === view.value) return;
+  const options = inspectorModes(id as InspectorView, native.value, readable.value);
+  const recommendation =
+    id === 'structure' && props.selected ? structuredMode(props.selected.name) : undefined;
+  const next = options.find((item) => item.id === recommendation) ?? options[0];
+  if (next) emit('update:mode', next.id);
+}
+function openExport() {
+  exportDraft.value = props.exportPath;
+  exporting.value = true;
+}
+function confirmExport() {
+  if (props.storeLoading || props.nativeFileBusy || props.browseBusy) return;
+  exporting.value = false;
+  emit('exportFile', exportDraft.value);
+}
 const sourceLabel = computed(() => {
   if (!props.selected) return '';
   if (props.selected.native?.view?.kind === 'ios-unlocked') return 'iOS 解锁逻辑文件';
@@ -105,299 +164,254 @@ const propertyRows = computed(() => {
         <div class="preview-title-row">
           <strong :title="selected.name">{{ selected.name }}</strong>
           <span v-if="selected.deleted" class="badge error">已删除</span>
-          <BookmarkButton
-            v-if="
-              selected.kind === 'file' &&
-              selected.readable &&
-              selected.native?.view?.kind === 'original'
-            "
-            :evidence-id="selectedEvidence"
-            :target="{ kind: 'file', nodeId: selected.path }"
-            :disabled="nativeFileBusy || browseBusy || released"
-          />
           <button
+            v-if="native && mode !== 'streams' && !released"
             class="button small"
-            :disabled="source?.kind === 'native' && (storeLoading || nativeFileBusy)"
-            @click="emit('hashFile')"
+            :disabled="storeLoading || nativeFileBusy || browseBusy"
+            @click="openExport"
           >
-            <Hash :size="12" />SHA-256
+            导出…
           </button>
         </div>
-
-        <div class="preview-toolbar">
-          <div class="segmented" role="group" aria-label="文件预览">
-            <button :class="{ active: mode === 'text' }" @click="emit('update:mode', 'text')">
-              文本
-            </button>
-            <button :class="{ active: mode === 'hex' }" @click="emit('update:mode', 'hex')">
-              十六进制
-            </button>
-            <button
-              v-if="source?.kind === 'native'"
-              :class="{ active: mode === 'rich' }"
-              @click="emit('update:mode', 'rich')"
-            >
-              原类型
-            </button>
-            <button :class="{ active: mode === 'props' }" @click="emit('update:mode', 'props')">
-              属性
-            </button>
-          </div>
-          <div
-            v-if="source?.kind === 'native'"
-            class="segmented"
-            role="group"
-            aria-label="结构化格式"
-          >
-            <button :class="{ active: mode === 'sqlite' }" @click="emit('update:mode', 'sqlite')">
-              SQLite
-            </button>
-            <button :class="{ active: mode === 'realm' }" @click="emit('update:mode', 'realm')">
-              Realm
-            </button>
-            <button :class="{ active: mode === 'csv' }" @click="emit('update:mode', 'csv')">
-              CSV／TSV
-            </button>
-            <button
-              v-if="source?.kind === 'native' && selected.kind === 'file' && selected.readable"
-              :disabled="released"
-              :class="{ active: mode === 'structured' }"
-              :aria-pressed="mode === 'structured'"
-              @click="emit('update:mode', 'structured')"
-            >
-              结构化
-            </button>
-            <button
-              v-if="selected.kind === 'file' && selected.readable"
-              :disabled="released"
-              :class="{ active: mode === 'streams' }"
-              :aria-pressed="mode === 'streams'"
-              @click="emit('update:mode', 'streams')"
-            >
-              数据流
-            </button>
-            <template v-if="selected.kind === 'file' && selected.readable && !released">
-              <button
-                :class="{ active: mode === 'textPreview' }"
-                :aria-pressed="mode === 'textPreview'"
-                @click="emit('update:mode', 'textPreview')"
-              >
-                智能文本
-              </button>
-              <button
-                :class="{ active: mode === 'contentStat' }"
-                :aria-pressed="mode === 'contentStat'"
-                @click="emit('update:mode', 'contentStat')"
-              >
-                内容探针
-              </button>
-              <button
-                :class="{ active: mode === 'multiHash' }"
-                :aria-pressed="mode === 'multiHash'"
-                @click="emit('update:mode', 'multiHash')"
-              >
-                多算法哈希
-              </button>
-              <button
-                :class="{ active: mode === 'tags' }"
-                :aria-pressed="mode === 'tags'"
-                @click="emit('update:mode', 'tags')"
-              >
-                原生标签
-              </button>
-              <button
-                :class="{ active: mode === 'identify' }"
-                :aria-pressed="mode === 'identify'"
-                @click="emit('update:mode', 'identify')"
-              >
-                类型识别
-              </button>
-              <button
-                :class="{ active: mode === 'strings' }"
-                :aria-pressed="mode === 'strings'"
-                @click="emit('update:mode', 'strings')"
-              >
-                字符串
-              </button>
-            </template>
-          </div>
-        </div>
-
-        <div v-if="source?.kind === 'native' && mode !== 'streams'" class="preview-export-row">
-          <input
-            :value="exportPath"
-            class="input mono"
-            aria-label="导出目标"
-            placeholder="导出目标绝对路径（可留空选择）"
-            @input="emit('update:exportPath', ($event.target as HTMLInputElement).value)"
-          />
-          <button
-            class="button small primary"
-            :disabled="storeLoading || nativeFileBusy"
-            @click="emit('exportFile')"
-          >
-            导出文件
-          </button>
-        </div>
-        <small
-          v-if="source?.kind === 'native' && nativeFileBusy && mode !== 'streams'"
-          class="muted"
-        >
+        <UiTabs
+          group="inspector-view"
+          :tabs="tabs"
+          :model-value="view"
+          aria-label="检视器视图"
+          @update:model-value="selectView"
+        />
+        <small v-if="native && nativeFileBusy" class="muted" role="status">
           文件任务运行中，可在任务中心查看或取消。
         </small>
       </div>
 
-      <!-- Keep direct child <pre> for plain text/hex preview to preserve .preview-panel > pre contract -->
-      <div v-if="mode === 'props'" class="preview-body-scroll" style="padding: 12px">
-        <UiKeyValue
-          class="inspector-properties"
-          :rows="propertyRows"
-          :raw="
-            selected.native
-              ? { source: selected.native, metadata: selected.raw, read: preview?.raw }
-              : undefined
-          "
-          raw-label="原生来源与原始元数据"
-        />
-      </div>
-      <div
-        v-else-if="
-          mode === 'identify' ||
-          mode === 'strings' ||
-          mode === 'multiHash' ||
-          mode === 'tags' ||
-          mode === 'textPreview' ||
-          mode === 'contentStat'
-        "
-        class="preview-body-scroll"
+      <UiDialog
+        v-if="exporting"
+        title="导出文件"
+        @dismiss="exporting = false"
+        confirm-label="导出文件"
+        @confirm="confirmExport"
       >
-        <FileContentTools
-          v-if="selected.native && selected.kind === 'file' && selected.readable && !released"
-          :key="
-            JSON.stringify([
-              selectedEvidence,
-              selectedVolume,
-              selected.path,
-              selected.native.imageId,
-              viewRevision,
-              mode,
-              mode === 'tags' ? dockTagsRevision : undefined,
-            ])
-          "
-          :evidence-id="selectedEvidence"
-          :node-id="selected.path"
-          :mode="mode"
-          :busy="nativeFileBusy || browseBusy"
-          @saved="emit('caseFactsSaved')"
+        <template #description>填写绝对路径，或留空后在系统保存框中选择位置。</template>
+        <input
+          v-model="exportDraft"
+          class="input mono inspector-export-path"
+          aria-label="导出目标"
+          placeholder="目标绝对路径（可留空）"
+          @keydown.enter.prevent="confirmExport"
         />
-      </div>
-      <div v-else-if="mode === 'streams'" class="preview-body-scroll">
-        <NamedStreamsPanel
-          v-if="selected.kind === 'file' && selected.native && !released"
-          :key="
-            JSON.stringify([selectedEvidence, selected.path, selected.native.imageId, viewRevision])
-          "
-          :evidence-id="selectedEvidence"
-          :path="selected.path"
-          :busy="nativeFileBusy || browseBusy"
-        />
-      </div>
-      <div v-else-if="mode === 'structured'" class="preview-body-scroll">
-        <StructuredPreview
-          v-if="
-            source?.kind === 'native' && selected.kind === 'file' && selected.readable && !released
-          "
-          :evidence-id="selectedEvidence"
-          :path="selected.path"
-          :name="selected.name"
-          :revision="viewRevision"
-        />
-      </div>
-      <div v-else-if="mode === 'rich'" class="preview-body-scroll">
-        <RichPreview
-          :evidence-id="selectedEvidence"
-          :path="selected.path"
-          :revision="viewRevision"
-        />
-      </div>
-      <div v-else-if="mode === 'csv'" class="preview-body-scroll">
-        <CsvPreview
-          :evidence-id="selectedEvidence"
-          :path="selected.path"
-          :revision="viewRevision"
-        />
-      </div>
-      <div v-else-if="mode === 'realm'" class="preview-body-scroll">
-        <RealmPreview
-          :evidence-id="selectedEvidence"
-          :path="selected.path"
-          :revision="viewRevision"
-        />
-      </div>
-      <div v-else-if="mode === 'sqlite'" class="preview-body-scroll">
-        <SqlitePreview
-          :evidence-id="selectedEvidence"
-          :path="selected.path"
-          :revision="viewRevision"
-        />
-      </div>
-      <HexMatchPreview
-        v-else-if="match && preview && mode === 'hex'"
-        :preview="preview"
-        :offset="match.offset"
-        :length="match.length"
-      />
-      <MatchTextPreview
-        v-else-if="match && preview && searchEncoding && mode === 'text'"
-        :preview="preview"
-        :offset="match.offset"
-        :length="match.length"
-        :encoding="searchEncoding"
-      />
-      <pre v-else>{{
-        preview
-          ? mode === 'hex'
-            ? hex
-            : preview.binary
-              ? '包含二进制数据，请查看十六进制。'
-              : preview.text
-          : '正在读取预览…'
-      }}</pre>
+      </UiDialog>
 
-      <div v-if="mode !== 'props'" class="preview-meta-footer">
-        <div v-if="fileTime" class="time-provenance muted" aria-label="文件时间溯源">
-          <div>显示修改时间：<FileModifiedTime :file="selected" /></div>
-          <div>
-            源修改时间（原始值）：<span class="mono">{{ selected.modifiedAt || '未知' }}</span>
+      <div v-bind="tabPanel('inspector-view', view)" class="inspector-view-panel">
+        <div class="inspector-subnav">
+          <UiTabs
+            group="inspector-mode"
+            variant="subpill"
+            :tabs="subtabs"
+            :model-value="mode"
+            aria-label="检视器子视图"
+            @update:model-value="emit('update:mode', $event)"
+          />
+        </div>
+        <div v-bind="tabPanel('inspector-mode', mode)" class="inspector-mode-panel">
+          <div v-if="mode === 'props'" class="preview-body-scroll" style="padding: 12px">
+            <div class="inspector-proof-actions">
+              <span class="badge">书签、单文件 SHA-256 与导出记录 · 工作区</span>
+              <BookmarkButton
+                v-if="
+                  selected.kind === 'file' &&
+                  selected.readable &&
+                  selected.native?.view?.kind === 'original'
+                "
+                :evidence-id="selectedEvidence"
+                :target="{ kind: 'file', nodeId: selected.path }"
+                :disabled="nativeFileBusy || browseBusy || released"
+              />
+              <button
+                class="button small"
+                :disabled="browseBusy || released || (native && (storeLoading || nativeFileBusy))"
+                @click="emit('hashFile')"
+              >
+                <Hash :size="12" />SHA-256
+              </button>
+            </div>
+            <UiKeyValue
+              class="inspector-properties"
+              :rows="propertyRows"
+              :raw="
+                selected.native
+                  ? { source: selected.native, metadata: selected.raw, read: preview?.raw }
+                  : undefined
+              "
+              raw-label="原生来源与原始元数据"
+            />
           </div>
-          <div>显示时区与来源：{{ fileTime.basis }}</div>
-          <div>时间来源：{{ modifiedSourceLabel(selected) }}</div>
-          <div v-if="fileTime.reason">未转换：{{ fileTime.reason }}</div>
-        </div>
-        <div class="preview-source mono">
-          来源：{{ source?.sourcePath }} · {{ sourceLabel }} {{ selected.path
-          }}<template v-if="showInitialPreviewRange(mode)">
-            · 偏移 {{ preview?.offset ?? '0' }} · 读取 {{ preview?.bytesRead ?? 0 }} 字节{{
-              preview?.truncated ? ' · 有界预览' : ''
-            }}
-          </template>
-        </div>
-        <details v-if="selected.native" class="native-details">
-          <summary>原生来源与原始元数据</summary>
-          <pre>{{
-            JSON.stringify(
-              { source: selected.native, metadata: selected.raw, read: preview?.raw },
-              null,
-              2,
-            )
+          <div
+            v-else-if="
+              mode === 'identify' ||
+              mode === 'strings' ||
+              mode === 'multiHash' ||
+              mode === 'tags' ||
+              mode === 'textPreview' ||
+              mode === 'contentStat'
+            "
+            class="preview-body-scroll"
+          >
+            <div v-if="mode === 'multiHash' || mode === 'tags' || mode === 'identify'">
+              <span class="badge" :title="mode === 'tags' ? 'case.db' : 'facts.db'">{{
+                mode === 'tags' ? '原生分析库' : '保存至原生分析库'
+              }}</span>
+            </div>
+            <FileContentTools
+              v-if="selected.native && selected.kind === 'file' && selected.readable && !released"
+              :key="
+                JSON.stringify([selectionKey, mode, mode === 'tags' ? dockTagsRevision : undefined])
+              "
+              :evidence-id="selectedEvidence"
+              :node-id="selected.path"
+              :mode="mode"
+              :busy="nativeFileBusy || browseBusy"
+              @saved="emit('caseFactsSaved')"
+            />
+          </div>
+          <div v-else-if="mode === 'streams'" class="preview-body-scroll">
+            <NamedStreamsPanel
+              :key="selectionKey"
+              v-if="selected.kind === 'file' && selected.native && !released"
+              :evidence-id="selectedEvidence"
+              :path="selected.path"
+              :busy="nativeFileBusy || browseBusy"
+            />
+          </div>
+          <div v-else-if="mode === 'structured'" class="preview-body-scroll">
+            <StructuredPreview
+              :key="selectionKey"
+              v-if="
+                source?.kind === 'native' &&
+                selected.kind === 'file' &&
+                selected.readable &&
+                !released
+              "
+              :evidence-id="selectedEvidence"
+              :path="selected.path"
+              :name="selected.name"
+              :revision="viewRevision"
+            />
+          </div>
+          <div v-else-if="mode === 'rich'" class="preview-body-scroll">
+            <RichPreview
+              :key="selectionKey"
+              :evidence-id="selectedEvidence"
+              :path="selected.path"
+              :revision="viewRevision"
+            />
+          </div>
+          <div v-else-if="mode === 'csv'" class="preview-body-scroll">
+            <CsvPreview
+              :key="selectionKey"
+              :evidence-id="selectedEvidence"
+              :path="selected.path"
+              :revision="viewRevision"
+            />
+          </div>
+          <div v-else-if="mode === 'realm'" class="preview-body-scroll">
+            <RealmPreview
+              :key="selectionKey"
+              :evidence-id="selectedEvidence"
+              :path="selected.path"
+              :revision="viewRevision"
+            />
+          </div>
+          <div v-else-if="mode === 'sqlite'" class="preview-body-scroll">
+            <SqlitePreview
+              :key="selectionKey"
+              :evidence-id="selectedEvidence"
+              :path="selected.path"
+              :revision="viewRevision"
+            />
+          </div>
+          <HexMatchPreview
+            v-else-if="match && preview && mode === 'hex'"
+            :preview="preview"
+            :offset="match.offset"
+            :length="match.length"
+          />
+          <MatchTextPreview
+            v-else-if="match && preview && searchEncoding && mode === 'text'"
+            :preview="preview"
+            :offset="match.offset"
+            :length="match.length"
+            :encoding="searchEncoding"
+          />
+          <pre v-else class="plain-file-preview">{{
+            preview
+              ? mode === 'hex'
+                ? hex
+                : preview.binary
+                  ? '包含二进制数据，请查看十六进制。'
+                  : preview.text
+              : '正在读取预览…'
           }}</pre>
-        </details>
+
+          <div v-if="mode !== 'props'" class="preview-meta-footer">
+            <div v-if="fileTime" class="time-provenance muted" aria-label="文件时间溯源">
+              <div>显示修改时间：<FileModifiedTime :file="selected" /></div>
+              <div>
+                源修改时间（原始值）：<span class="mono">{{ selected.modifiedAt || '未知' }}</span>
+              </div>
+              <div>显示时区与来源：{{ fileTime.basis }}</div>
+              <div>时间来源：{{ modifiedSourceLabel(selected) }}</div>
+              <div v-if="fileTime.reason">未转换：{{ fileTime.reason }}</div>
+            </div>
+            <div class="preview-source mono">
+              来源：{{ source?.sourcePath }} · {{ sourceLabel }} {{ selected.path
+              }}<template v-if="showInitialPreviewRange(mode)">
+                · 偏移 {{ preview?.offset ?? '0' }} · 读取 {{ preview?.bytesRead ?? 0 }} 字节{{
+                  preview?.truncated ? ' · 有界预览' : ''
+                }}
+              </template>
+            </div>
+            <details v-if="selected.native" class="native-details">
+              <summary>原生来源与原始元数据</summary>
+              <pre>{{
+                JSON.stringify(
+                  { source: selected.native, metadata: selected.raw, read: preview?.raw },
+                  null,
+                  2,
+                )
+              }}</pre>
+            </details>
+          </div>
+        </div>
       </div>
     </section>
   </aside>
 </template>
 
 <style scoped>
+.inspector-subnav {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.inspector-view-panel,
+.inspector-mode-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.inspector-proof-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.inspector-export-path {
+  width: 100%;
+}
+
 .inspector-properties :deep(.ui-kv-grid) {
   grid-template-columns: minmax(100px, 36%) minmax(0, 1fr);
 }

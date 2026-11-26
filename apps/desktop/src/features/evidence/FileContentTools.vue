@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, shallowRef } from 'vue';
+import { ref, shallowRef, watch } from 'vue';
 import {
   digestAlgorithms,
   type SmartText,
@@ -161,9 +161,17 @@ function editTag(remove: boolean) {
     emit('saved');
   });
 }
-onMounted(() => {
-  if (props.mode === 'tags') void readTag();
-});
+let started = false;
+watch(
+  () => props.busy,
+  (busy) => {
+    if (busy || started) return;
+    started = true;
+    if (props.mode === 'tags') void readTag();
+    else if (props.mode === 'textPreview' || props.mode === 'contentStat') void read();
+  },
+  { immediate: true },
+);
 </script>
 
 <template>

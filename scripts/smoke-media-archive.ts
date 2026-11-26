@@ -1,3 +1,4 @@
+import { openInspectorTab } from './workbench-navigation';
 /** Production Electron content/seek/password/limits acceptance; synthetic inputs only. */
 import { _electron as electron } from 'playwright';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -42,7 +43,7 @@ try {
   const panel = page.locator('.rich-preview');
   async function preview(name: string) {
     await page.locator(`td[aria-label="${name}"]`).click();
-    await page.getByRole('button', { name: '原类型', exact: true }).click();
+    await openInspectorTab(page, '原类型');
     await panel.getByRole('button', { name: '准备原类型预览', exact: true }).click();
     await panel.locator('iframe').waitFor({ timeout: 60000 });
     const frame = await (await panel.locator('iframe').elementHandle())!.contentFrame();

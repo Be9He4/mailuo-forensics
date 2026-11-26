@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue';
 import { ChevronUp, FolderOpen, PanelLeft, PanelRight, Plus, X } from '@lucide/vue';
 import { localTimeZoneLabel } from '../lib/format';
 import AddEvidenceModal from './evidence/AddEvidenceModal.vue';
@@ -12,6 +12,8 @@ import { useEvidenceWorkspace } from './evidence/useEvidenceWorkspace';
 import UiSplitPane from '../ui/UiSplitPane.vue';
 import { narrowPaneQuery } from '../lib/split-pane';
 import { useMediaQuery } from '../lib/useMediaQuery';
+import { isWorkbenchTextInput } from './evidence/file-table-keyboard';
+import type { FileRecord } from '@contracts';
 
 const narrow = useMediaQuery(narrowPaneQuery);
 const drawer = ref<'sidebar' | 'inspector'>();
@@ -54,9 +56,6 @@ const {
   detachTarget,
   dockTab,
   dockOpen,
-  showTimeline,
-  showRecovery,
-  recoveryOpened,
   released,
   viewRevision,
   selectedVolume,
@@ -69,12 +68,14 @@ const {
   path,
   page,
   listing,
+  opened,
   selected,
   preview,
   match,
   searchEncoding,
   filter,
   mode,
+  selectMode,
   busy,
   error,
   notice,
@@ -124,12 +125,75 @@ const {
   onEvidenceAdded,
   closeNative,
   reopenNative,
-  toggleTimeline,
-  toggleRecovery,
   openTimelineFor,
   openRecoveryFor,
   onBcpToggled,
 } = useEvidenceWorkspace();
+const shortcut = /Mac/i.test(navigator.platform) ? 'Cmd+J' : 'Ctrl+J';
+const ariaShortcut = shortcut === 'Cmd+J' ? 'Meta+J' : 'Control+J';
+const expandButton = ref<HTMLButtonElement>();
+
+async function toggleDock() {
+  const dock = document.getElementById('evidence-dock-pane');
+  const fromDock = dock?.contains(document.activeElement);
+  const fromButton = document.activeElement === expandButton.value;
+  dockOpen.value = !dockOpen.value;
+  await nextTick();
+  if (!dockOpen.value && fromDock) expandButton.value?.focus();
+  if (dockOpen.value && fromButton)
+    document
+      .getElementById('evidence-dock-pane')
+      ?.querySelector<HTMLElement>('[aria-label="收起工具面板"]')
+      ?.focus();
+}
+
+function onDockShortcut(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.repeat ||
+    event.altKey ||
+    event.shiftKey ||
+    event.key.toLowerCase() !== 'j' ||
+    !(shortcut === 'Cmd+J' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) ||
+    source.value?.kind !== 'native' ||
+    !store.activeCase ||
+    isWorkbenchTextInput(event.target) ||
+    document.querySelector('dialog:modal, :popover-open[role="menu"]')
+  )
+    return;
+  event.preventDefault();
+  void toggleDock();
+}
+
+onMounted(() => window.addEventListener('keydown', onDockShortcut));
+onScopeDispose(() => window.removeEventListener('keydown', onDockShortcut));
+
+async function activateRow(item: FileRecord) {
+  if (item.kind === 'directory') {
+    const evidenceId = selectedEvidence.value;
+    const revision = viewRevision.value;
+    await open(item);
+    await nextTick();
+    if (
+      evidenceId !== selectedEvidence.value ||
+      revision !== viewRevision.value ||
+      path.value !== item.path
+    )
+      return;
+    // Keep keyboard browsing in the new directory rather than losing focus with the old row.
+    (
+      document.querySelector<HTMLElement>('.file-table-wrap tbody tr[tabindex="0"]') ??
+      document.querySelector<HTMLElement>('.directory-location [aria-label="上级目录"]')
+    )?.focus();
+    return;
+  }
+  void open(item);
+  if (narrow.value) await openPane('inspector');
+  else await nextTick();
+  document
+    .querySelector<HTMLElement>('.inspector-pane [aria-label="检视器视图"] [aria-selected="true"]')
+    ?.focus();
+}
 </script>
 
 <template>
@@ -140,24 +204,6 @@ const {
         <span class="muted">只读浏览逻辑目录或原生检材</span>
       </div>
       <div class="evidence-actions">
-        <button
-          v-if="source?.kind === 'native' && !released"
-          class="button small"
-          :aria-expanded="showTimeline"
-          @click="toggleTimeline"
-        >
-          {{ showTimeline ? '收起时间线' : '打开 NTFS 时间线' }}
-        </button>
-        <button
-          v-if="
-            source?.kind === 'native' && source.sourceFingerprint?.kind !== 'directory' && !released
-          "
-          class="button small"
-          :aria-expanded="showRecovery"
-          @click="toggleRecovery"
-        >
-          {{ showRecovery ? '收起文件恢复' : '打开文件恢复' }}
-        </button>
         <button
           class="button small"
           :disabled="!store.activeCase"
@@ -286,6 +332,7 @@ const {
                       @update:batch-export-root="batchExportRoot = $event"
                       @parent="parent"
                       @open="open"
+                      @activate-row="activateRow"
                       @hash-evidence="hashEvidence"
                       @export-directory="exportDirectory"
                       @view-changed="viewChanged"
@@ -364,10 +411,9 @@ const {
                       :released="released"
                       :store-loading="store.loading"
                       :dock-tags-revision="dockTagsRevision"
-                      @update:mode="mode = $event"
-                      @update:export-path="exportPath = $event"
+                      @update:mode="selectMode"
                       @hash-file="selected && hashFile(selected)"
-                      @export-file="exportFile()"
+                      @export-file="exportFile(undefined, $event)"
                       @case-facts-saved="caseFactsRevision++"
                     />
                   </template>
@@ -396,11 +442,12 @@ const {
             :selected-file="selected"
             :selection-epoch="selectionEpoch"
             :quick-query="store.quickSearch"
-            :show-timeline="showTimeline"
-            :show-recovery="showRecovery"
-            :recovery-opened="recoveryOpened"
+            :active="dockOpen"
+            :opened="opened"
+            :shortcut="shortcut"
+            :shortcut-key="ariaShortcut"
             @update:dock-tab="dockTab = $event"
-            @collapse="dockOpen = false"
+            @collapse="toggleDock"
             @located="located"
             @prepared="searchPrepared"
             @native-case-opened="viewChanged(selectedVolume)"
@@ -416,15 +463,19 @@ const {
         </template>
       </UiSplitPane>
 
-      <div v-if="source?.kind === 'native' && !dockOpen" class="dock-collapsed-bar">
+      <div
+        v-if="source?.kind === 'native' && !dockOpen"
+        class="dock-collapsed-bar"
+      >
         <button
+          ref="expandButton"
           class="dock-tab"
-          @click="
-            dockOpen = true;
-            dockTab = 'search';
-          "
+          :title="`展开检材工具面板（${shortcut}）`"
+          :aria-keyshortcuts="ariaShortcut"
+          aria-controls="evidence-dock-pane"
+          @click="toggleDock"
         >
-          <ChevronUp :size="14" />展开检材工具面板（搜索 / 时间线 / 恢复 / 操作记录）
+          <ChevronUp :size="14" />展开检材工具面板
         </button>
       </div>
     </div>

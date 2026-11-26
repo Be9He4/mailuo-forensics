@@ -1,3 +1,4 @@
+import { openInspectorTab } from './workbench-navigation';
 /** Production Electron: native recovered candidates and corrected SQLCipher key on one node. */
 import { _electron as electron } from 'playwright';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -46,7 +47,7 @@ try {
     );
   }
   await page.locator('td[aria-label="deleted.sqlite"]').click();
-  await page.getByRole('button', { name: 'SQLite', exact: true }).click();
+  await openInspectorTab(page, 'SQLite');
   const panel = page.locator('.sqlite-preview');
   await panel.getByRole('button', { name: '读取恢复候选', exact: true }).click();
   await panel.locator('.sqlite-recovery').waitFor();
@@ -72,7 +73,7 @@ try {
     ),
   });
   await page.locator('td[aria-label="enc_v4.db"]').click();
-  await page.getByRole('button', { name: 'SQLite', exact: true }).click();
+  await openInspectorTab(page, 'SQLite');
   assert.equal(await panel.locator('.sqlite-recovery').count(), 0);
   await panel.getByRole('button', { name: '读取 SQLite 结构', exact: true }).click();
   await panel.getByRole('alert').filter({ hasText: 'SQLITE_LOCKED' }).waitFor();

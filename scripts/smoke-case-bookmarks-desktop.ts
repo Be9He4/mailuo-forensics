@@ -1,3 +1,4 @@
+import { openInspectorTab } from './workbench-navigation';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
@@ -30,7 +31,7 @@ await writeFile(join(source, 'search.txt'), 'SEARCH_FILE_ORACLE');
 const env: Record<string, string> = {
   ...process.env,
   MAILUO_DATA_ROOT: join(root, 'workspace'),
-  MAILUO_LC_CLI: resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  MAILUO_LC_CLI: process.env.MAILUO_LC_CLI ?? resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' + (process.platform === 'win32' ? '.exe' : '')),
 };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.MAILUO_REPO_ROOT;
@@ -150,6 +151,7 @@ try {
     await container.getByRole('button', { name: '保存书签', exact: true }).click();
     await expect(container.getByText('已收藏 · 到案件概览查看', { exact: true })).toBeVisible();
   }
+  await openInspectorTab(page, '属性与时间');
   await save(preview, '保留原备注');
   await save(preview, '重复收藏不覆盖');
   const search = page.getByRole('region', { name: '原生检材搜索' });

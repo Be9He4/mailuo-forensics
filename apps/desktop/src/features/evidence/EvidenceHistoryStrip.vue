@@ -11,22 +11,17 @@ import FileModifiedTime from '../FileModifiedTime.vue';
 const props = defineProps<{
   evidenceId: string;
   activeDockTab: string;
-  evidenceHistoryRequested: number;
-  fileHistoryRequested: number;
 }>();
 
 const emit = defineEmits<{
-  activateTab: [tab: 'evidence-history' | 'file-history'];
   error: [message: string];
 }>();
 
 const store = useWorkspace();
 const evidenceHistory = ref<EvidenceOperationPage | null>(null);
 const evidenceHistoryPage = ref(0);
-const evidenceHistoryOpen = ref(false);
 const history = ref<FileOperationPage | null>(null);
 const historyPage = ref(0);
-const fileHistoryOpen = ref(false);
 
 let evidenceGeneration = 0;
 let historyGeneration = 0;
@@ -90,62 +85,13 @@ async function copyText(key: string, value: string) {
   }
 }
 
-function onEvidenceHistoryToggle(event: Event) {
-  const details = event.target as HTMLDetailsElement;
-  evidenceHistoryOpen.value = details.open;
-  if (details.open) {
-    emit('activateTab', 'evidence-history');
-    void loadEvidenceHistory();
-  }
+function refresh() {
+  if (props.activeDockTab === 'evidence-history') void loadEvidenceHistory();
+  else void loadHistory();
 }
 
-function onFileHistoryToggle(event: Event) {
-  const details = event.target as HTMLDetailsElement;
-  fileHistoryOpen.value = details.open;
-  if (details.open) {
-    emit('activateTab', 'file-history');
-    void loadHistory();
-  }
-}
-
-watch(
-  () => props.evidenceId,
-  () => {
-    resetCopyFeedback();
-    evidenceGeneration++;
-    evidenceHistory.value = null;
-    evidenceHistoryPage.value = 0;
-    evidenceHistoryOpen.value = false;
-    history.value = null;
-    historyPage.value = 0;
-    fileHistoryOpen.value = false;
-    void loadHistory();
-  },
-  { immediate: true },
-);
-
-watch(
-  () => props.evidenceHistoryRequested,
-  () => {
-    evidenceHistoryOpen.value = true;
-    void loadEvidenceHistory();
-  },
-);
-
-watch(
-  () => props.fileHistoryRequested,
-  () => {
-    fileHistoryOpen.value = true;
-    void loadHistory();
-  },
-);
-
-watch(
-  () => store.workspace?.tasks.map((task) => `${task.id}:${task.state}`).join(','),
-  () => {
-    if (props.evidenceId) void loadHistory();
-  },
-);
+watch(() => [props.evidenceId, props.activeDockTab], refresh, { immediate: true });
+watch(() => store.workspace?.tasks.map((task) => `${task.id}:${task.state}`).join(','), refresh);
 
 onBeforeUnmount(() => {
   resetCopyFeedback();
@@ -156,12 +102,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="dock-history-strip">
-    <details
-      class="native-details"
-      :open="activeDockTab === 'evidence-history' && evidenceHistoryOpen"
-      @toggle="onEvidenceHistoryToggle"
-    >
-      <summary>目录与检材操作记录</summary>
+    <section v-if="activeDockTab === 'evidence-history'" aria-label="目录与检材操作记录">
       <div class="history-toolbar">
         <button class="button small" @click="loadEvidenceHistory">刷新检材记录</button>
         <button
@@ -222,14 +163,10 @@ onBeforeUnmount(() => {
           <pre>{{ JSON.stringify(record, null, 2) }}</pre>
         </details>
       </div>
-    </details>
+      <p v-if="evidenceHistory?.total === 0" class="muted">尚无已保存的检材操作记录。</p>
+    </section>
 
-    <details
-      class="native-details"
-      :open="activeDockTab === 'file-history' && fileHistoryOpen"
-      @toggle="onFileHistoryToggle"
-    >
-      <summary>文件操作记录（当前检材）</summary>
+    <section v-else aria-label="文件操作记录（当前检材）">
       <div class="history-toolbar">
         <button class="button small" @click="loadHistory">刷新记录</button>
         <button
@@ -252,9 +189,11 @@ onBeforeUnmount(() => {
         >
           下一页记录
         </button>
-        <span class="muted mono">{{ history?.total ?? 0 }} 条 · 第 {{ historyPage + 1 }} 页</span>
+        <span v-if="history" class="muted mono"
+          >{{ history.total }} 条 · 第 {{ historyPage + 1 }} 页</span
+        >
       </div>
-      <p v-if="!history?.items.length" class="muted">尚无已保存的文件操作记录。</p>
+      <p v-if="history?.total === 0" class="muted">尚无已保存的文件操作记录。</p>
       <div v-for="record in history?.items" :key="record.id" class="source-note">
         <strong
           >{{ record.mode === 'hash' ? 'SHA-256 计算' : '文件导出' }} · {{ record.displayPath }} ·
@@ -293,7 +232,7 @@ onBeforeUnmount(() => {
           <pre class="mono">{{ JSON.stringify(record, null, 2) }}</pre>
         </details>
       </div>
-    </details>
+    </section>
     <span class="sr-only" role="status">{{ copied ? '已复制' : '' }}</span>
   </div>
 </template>
@@ -303,9 +242,6 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line-soft);
 }
 .history-toolbar {
   display: flex;

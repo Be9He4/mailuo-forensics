@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import type { FileRecord } from '@contracts';
+import { tabPanel } from '../../ui/tab-panel';
 import UiTabs from '../../ui/UiTabs.vue';
 import CaseFactsSection from './CaseFactsSection.vue';
 
@@ -30,22 +31,25 @@ const select = (id: string) => {
 <template>
   <section class="case-facts-panel" aria-label="案件事实与标签">
     <UiTabs
+      group="facts"
       :tabs="[...tabs]"
       :model-value="section"
       aria-label="案件事实分类"
       @update:model-value="select"
     />
-    <CaseFactsSection
-      :key="JSON.stringify([section, factsRevision, viewRevision])"
-      :section="section"
-      :evidence-id="evidenceId"
-      :case-id="caseId"
-      :directory-entries="directoryEntries"
-      :selected-file="selectedFile"
-      :busy="busy"
-      @case-opened="emit('caseOpened')"
-      @tags-saved="emit('tagsSaved')"
-    />
+    <div v-bind="tabPanel('facts', section)">
+      <CaseFactsSection
+        :key="JSON.stringify([section, factsRevision, viewRevision])"
+        :section="section"
+        :evidence-id="evidenceId"
+        :case-id="caseId"
+        :directory-entries="directoryEntries"
+        :selected-file="selectedFile"
+        :busy="busy"
+        @case-opened="emit('caseOpened')"
+        @tags-saved="emit('tagsSaved')"
+      />
+    </div>
   </section>
 </template>
 

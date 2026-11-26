@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import DirectoryStatsButton from './DirectoryStatsButton.vue';
-import { computed, ref } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import { ArrowLeft, ChevronRight, File, FileCode2, Folder, Search } from '@lucide/vue';
 import type {
   EvidenceRecord,
@@ -16,6 +16,7 @@ import SelectionBar from './SelectionBar.vue';
 import UiCallout from '../../ui/UiCallout.vue';
 import UiDataTable from '../../ui/UiDataTable.vue';
 import UiMenu from '../../ui/UiMenu.vue';
+import { filePreviewDelay, nextFileRow } from './file-table-keyboard';
 import { buildFileRowMenuItems, type FileRowMenuAction } from './context-menu';
 
 const props = defineProps<{
@@ -54,6 +55,7 @@ const emit = defineEmits<{
   'update:batchExportRoot': [value: string];
   parent: [];
   open: [item: FileRecord, targetMode?: string];
+  activateRow: [item: FileRecord];
   hashEvidence: [scope: 'source-file' | 'logical-disk'];
   exportDirectory: [dirPath?: string];
   viewChanged: [volumeKey?: string];
@@ -87,7 +89,69 @@ const menuItems = computed(() => {
   });
 });
 
+const cursor = ref<string>();
+const tableFocus = ref<HTMLElement>();
+
+watch(
+  () => props.browseBusy,
+  (busy) => {
+    if (!busy && document.activeElement === tableFocus.value) {
+      tableFocus.value
+        ?.querySelector<HTMLElement>('tbody tr[tabindex="0"]')
+        ?.focus({ preventScroll: true });
+    }
+  },
+  { flush: 'post' },
+);
+const tabStop = computed(() => {
+  const current = cursor.value ?? props.selected?.path;
+  return props.entries.some(({ path }) => path === current) ? current : props.entries[0]?.path;
+});
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+function cancelWalk() {
+  clearTimeout(previewTimer);
+  cursor.value = undefined;
+}
+watch(
+  () => [
+    props.listing,
+    props.filter,
+    props.selectedEvidence,
+    props.viewRevision,
+    props.selectedVolume,
+    props.released,
+  ],
+  cancelWalk,
+  { flush: 'sync' },
+);
+onScopeDispose(cancelWalk);
+
+function openRow(item: FileRecord) {
+  cancelWalk();
+  emit('open', item);
+}
+function walk(event: KeyboardEvent, item: FileRecord, key: 'ArrowUp' | 'ArrowDown') {
+  const row = event.currentTarget as HTMLTableRowElement;
+  const index = props.entries.findIndex(({ path }) => path === item.path);
+  const next = nextFileRow(index, props.entries.length, key);
+  event.preventDefault();
+  if (index === next || next < 0) return;
+  cancelWalk();
+  const target = props.entries[next]!;
+  const nextRow = row.parentElement?.querySelectorAll<HTMLTableRowElement>('tr')[next];
+  cursor.value = target.path;
+  nextRow?.focus({ preventScroll: true });
+  nextRow?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (target.kind === 'file' && target.readable) {
+    previewTimer = setTimeout(() => {
+      if (cursor.value === target.path && !props.browseBusy && !props.released)
+        emit('open', target);
+    }, filePreviewDelay);
+  }
+}
+
 function openContextMenu(event: MouseEvent, item: FileRecord) {
+  cancelWalk();
   menuTarget.value = item;
   void menuRef.value?.openAt(event.clientX, event.clientY, {
     source: event.currentTarget as HTMLElement | null,
@@ -96,13 +160,29 @@ function openContextMenu(event: MouseEvent, item: FileRecord) {
 }
 
 function onRowKeydown(event: KeyboardEvent, item: FileRecord) {
-  if (event.key === 'Enter') {
-    emit('open', item);
+  if (
+    event.target !== event.currentTarget ||
+    event.defaultPrevented ||
+    document.querySelector('dialog:modal, :popover-open')
+  )
     return;
+  if (!props.browseBusy && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      walk(event, item, event.key);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      cancelWalk();
+      if (item.readable) emit('activateRow', item);
+      else emit('open', item);
+      return;
+    }
   }
   if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
     event.preventDefault();
     const targetEl = event.currentTarget as HTMLElement | null;
+    cancelWalk();
     const rect = targetEl?.getBoundingClientRect();
     menuTarget.value = item;
     void menuRef.value?.openAt(rect ? rect.left + 28 : 48, rect ? rect.bottom - 2 : 48, {
@@ -249,87 +329,90 @@ function handleMenuAction(actionId: string) {
       </UiCallout>
     </div>
 
-    <UiDataTable :bordered="false" wrap-class="file-table-wrap">
-      <template #head>
-        <tr>
-          <th>
-            <input
-              v-if="source?.kind === 'native'"
-              type="checkbox"
-              aria-label="全选当前页文件"
-              :checked="allPageSelected"
-              :indeterminate="somePageSelected && !allPageSelected"
-              :disabled="browseBusy || nativeFileBusy || loading || !pageFileCount"
-              @change="emit('selectBatchPage', ($event.target as HTMLInputElement).checked)"
-            />名称
-          </th>
-          <th style="width: 72px">类型</th>
-          <th style="width: 96px" class="align-right">大小</th>
-          <th style="width: 170px">
-            {{ source?.kind === 'native' ? '显示修改时间' : `修改时间 (${tzLabel})` }}
-          </th>
-        </tr>
-      </template>
-      <template #body>
-        <tr
-          v-for="item in entries"
-          :key="item.path"
-          :class="{
-            selected: selected?.path === item.path,
-            'deleted-entry': item.deleted,
-            'context-target': menuTarget?.path === item.path,
-          }"
-          @click="emit('open', item)"
-          @contextmenu.prevent="openContextMenu($event, item)"
-          :aria-disabled="browseBusy"
-          :tabindex="browseBusy ? -1 : 0"
-          @keydown="onRowKeydown($event, item)"
-        >
-          <td :aria-label="item.deleted ? item.name + ' 已删除' : item.name">
-            <input
-              v-if="source?.kind === 'native' && item.kind === 'file'"
-              type="checkbox"
-              :aria-label="'勾选 ' + item.name"
-              :checked="selectedFiles.has(item.path)"
-              :disabled="!item.readable || browseBusy || nativeFileBusy || loading"
-              @click.stop
-              @keydown.stop
-              @change="emit('toggleBatch', item)"
-            />
-            <Folder v-if="item.kind === 'directory'" :size="15" class="folder-color" />
-            <FileCode2 v-else-if="/\.(json|md|ts|rs|txt)$/.test(item.name)" :size="15" />
-            <File v-else :size="15" />
-            <span>{{ item.name }}</span>
-            <span v-if="item.deleted" class="badge error" style="margin-left: 6px">已删除</span>
-          </td>
-          <td>
+    <div
+      ref="tableFocus"
+      class="file-table-region"
+      role="region"
+      aria-label="文件表"
+      :tabindex="selectedEvidence && !entries.length && !browseBusy ? 0 : -1"
+    >
+      <UiDataTable :bordered="false" wrap-class="file-table-wrap">
+        <template #head>
+          <tr>
+            <th>
+              <input
+                v-if="source?.kind === 'native'"
+                type="checkbox"
+                aria-label="全选当前页文件"
+                :checked="allPageSelected"
+                :indeterminate="somePageSelected && !allPageSelected"
+                :disabled="browseBusy || nativeFileBusy || loading || !pageFileCount"
+                @change="emit('selectBatchPage', ($event.target as HTMLInputElement).checked)"
+              />名称
+            </th>
+            <th style="width: 72px">类型</th>
+            <th style="width: 96px" class="align-right">大小</th>
+            <th style="width: 170px">
+              {{ source?.kind === 'native' ? '显示修改时间' : `修改时间 (${tzLabel})` }}
+            </th>
+          </tr>
+        </template>
+        <template #body>
+          <tr
+            v-for="item in entries"
+            :key="item.path"
+            :class="{
+              selected: (cursor ?? selected?.path) === item.path,
+              'deleted-entry': item.deleted,
+              'context-target': menuTarget?.path === item.path,
+            }"
+            @click="openRow(item)"
+            @contextmenu.prevent="openContextMenu($event, item)"
+            :aria-disabled="browseBusy"
+            :tabindex="!browseBusy && tabStop === item.path ? 0 : -1"
+            @keydown="onRowKeydown($event, item)"
+          >
+            <td :aria-label="item.deleted ? item.name + ' 已删除' : item.name">
+              <input
+                v-if="source?.kind === 'native' && item.kind === 'file'"
+                type="checkbox"
+                :aria-label="'勾选 ' + item.name"
+                :checked="selectedFiles.has(item.path)"
+                :disabled="!item.readable || browseBusy || nativeFileBusy || loading"
+                @click.stop
+                @keydown.stop
+                @change="emit('toggleBatch', item)"
+              />
+              <Folder v-if="item.kind === 'directory'" :size="15" class="folder-color" />
+              <FileCode2 v-else-if="/\.(json|md|ts|rs|txt)$/.test(item.name)" :size="15" />
+              <File v-else :size="15" />
+              <span>{{ item.name }}</span>
+              <span v-if="item.deleted" class="badge error" style="margin-left: 6px">已删除</span>
+            </td>
+            <td>
+              {{
+                { directory: '文件夹', file: '文件', symlink: '符号链接', other: '其他' }[item.kind]
+              }}
+            </td>
+            <td class="num" :title="item.kind === 'file' ? formatExactBytes(item.size) : undefined">
+              {{ item.kind === 'file' ? formatBytesDisplay(item.size) : '—' }}
+            </td>
+            <td class="mono"><FileModifiedTime :file="item" compact /></td>
+          </tr>
+        </template>
+        <template #empty>
+          <div v-if="!entries.length" class="table-empty">
             {{
-              {
-                directory: '文件夹',
-                file: '文件',
-                symlink: '符号链接',
-                other: '其他',
-              }[item.kind]
+              busy
+                ? '正在读取目录…'
+                : selectedEvidence
+                  ? '当前目录没有可显示的条目'
+                  : '登记文件夹或原生检材后开始浏览'
             }}
-          </td>
-          <td class="num" :title="item.kind === 'file' ? formatExactBytes(item.size) : undefined">
-            {{ item.kind === 'file' ? formatBytesDisplay(item.size) : '—' }}
-          </td>
-          <td class="mono"><FileModifiedTime :file="item" compact /></td>
-        </tr>
-      </template>
-      <template #empty>
-        <div v-if="!entries.length" class="table-empty">
-          {{
-            busy
-              ? '正在读取目录…'
-              : selectedEvidence
-                ? '当前目录没有可显示的条目'
-                : '登记文件夹或原生检材后开始浏览'
-          }}
-        </div>
-      </template>
-    </UiDataTable>
+          </div>
+        </template>
+      </UiDataTable>
+    </div>
 
     <SelectionBar
       v-if="source?.kind === 'native' && !released && (selectedFiles.size || exportTask)"

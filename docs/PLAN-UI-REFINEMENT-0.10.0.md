@@ -97,6 +97,17 @@
 | **U4-02** | P1 | 底栏 `EvidenceDock.vue` 平铺 9–12 个标签，与右上角 `打开 NTFS 时间线`/`打开文件恢复` 分裂；`检材搜索` 底部重复嵌入 `EvidenceHistoryStrip`；非 NTFS/ext4 检材仍亮起不兼容日志入口；一二级 `UiTabs` 样式完全同构 | 底部工具停靠栏；`EvidenceDock.vue`、`EvidenceBrowser.vue`、`SearchPanel.vue`、`src/ui/UiTabs.vue` | ① 移除顶栏独立的时间线与文件恢复开关，统一收口为底栏 **5 个一级领域工作区**：`检索与平铺`、`时间线与日志`、`恢复与派生`、`深度分析`、`操作审计`（移除 `SearchPanel` 底部的重复 `EvidenceHistoryStrip`）；② 为 `UiTabs` 增加 `variant="primary" \| "subpill"` 视觉区分并补齐 `aria-controls` / `role="tabpanel"`；③ 根据当前检材/选卷已识别的文件系统类型，对明显不适用的日志子页（如逻辑文件夹上的 `ext4 日志`）置灰并给出明确悬停/行内原因说明 | 未识别卷类型（如加密未解锁或原始未知分区）保守保持可点或给出明确引导，避免误判拦截合法镜像；集中更新 `scripts/smoke-*.ts` 的停靠栏导航选择器 |
 | **U4-03** | P2 | 文件列表缺少 `↑`/`↓` 方向键连续浏览预览，底部停靠栏缺少键盘快速折叠快捷键，时间线日期输入框在英文 Locale 下显示 `mm/dd/yyyy` | 键盘效率与细节打磨；`FileListPane.vue`、`EvidenceBrowser.vue`、`TimelinePanel.vue` | ① 在 `FileListPane` 支持表格聚焦时 `↑` / `↓` 键移动当前选中行并防抖刷新右侧预览；② 增加 `Ctrl+J`（或面板折叠快捷键提示）一键展开/收起 `EvidenceDock`；③ 统一 `TimelinePanel` 日期/时间范围输入控件样式与 `YYYY-MM-DD` 占位提示 | 执行全套受影响桌面冒烟、`pnpm check`、`impeccable detect --cdp 9222`，最后复跑 `/impeccable critique` 生成对比快照并归档至 `docs/STATUS.md` |
 
+#### U4 验证回执（2026-11-24）
+
+- **U4-01 · 检视器提纯：** 15 个模式收口为 **4 个一级页签**（`预览`、`字节与字符串`、`结构化`、`属性与固证`），常驻导出路径条改为标题栏 `导出…` 模态与系统保存框。轻量只读视图（`智能文本`、`内容探针`）按文件与视图切换自动触发有界读取，并经会话代次在切文件、切模式、切检材与释放会话时丢弃迟到回包；重型解析（SQLite／Realm／CSV／二进制／多算法哈希／Magika／字符串）保持显式点击触发，选文件或切页签 **0 次**后台自动调用。`结构化` 按文件扩展名高亮推荐对应子视图；`属性与时间溯源` 保留单份时间与来源元数据。
+- **U4-02 · 停靠栏领域化：** 移除顶栏独立的时间线与文件恢复开关，底栏收口为 **5 个一级领域工作区**（`检索与平铺`、`时间线与日志`、`恢复与派生`、`深度分析`、`操作审计`），移除 `SearchPanel` 底部重复的 `EvidenceHistoryStrip`。`UiTabs` 区分 `primary` 与 `subpill` 样式并补齐 `aria-controls`／`role="tabpanel"`。仅对已明确识别为不兼容单卷（如逻辑目录上的磁盘工具、NTFS 单卷上的 `ext4 日志`）或已释放原生会话置灰并给出悬停与行内原因；未知分区、多卷及目录仍在加载中的镜像保守保持可点。
+- **U4-03 · 键盘流与日期控件：** 文件表支持 `↑`/`↓` 防抖（150 ms）游走预览，勾选框聚焦时不误抢行移动，`Enter` 聚焦检视器视图标签；`Ctrl+J` 在非文本输入焦点与无活动模态时展开/收起 `EvidenceDock` 并归还焦点；`TimelinePanel` 改为受控 `YYYY-MM-DD` UTC 文本输入，拒绝非法或倒挂日期并验证传给 `timeline.page` 的闭区间 Unix 秒范围。
+- **构建、回归与 CDP 扫描：** `pnpm check` 通过（60 个测试文件，408 项通过、4 项跳过）；`impeccable detect --json apps/desktop`（及 `--no-config`）在 115 个文件上均为 **0 告警**。WSLg 生产 Electron 45 下，28 项受影响与专题桌面冒烟（含 `smoke-ui-u1`～`u4`、`smoke-search-batch-desktop`、`smoke-case-bookmarks-desktop`、E2／E3／E4／E5、LC10／LC16–17／LC20、BCP／CSV／SQLite／Realm／Rich Preview／NTFS 时间线等）全部通过。`smoke-ui-u4.ts` 实测 `1440×900` 文件表可见 **12** 个完整行、时间线 **5** 行；`1440×900`／`1024×768`／`960×720` 深浅双主题 **14 个 CDP 状态**均为 **0 告警、0 `pageErrors`、0px 水平溢出**。日志见 [.work/ui-u4/](../.work/ui-u4/)，[U4 实测与截图](../.work/ui-u4-desktop-lGmoZ2/)。
+- **收官双代理复评（`/impeccable critique`）：** 归档于 `.impeccable/critique/2026-11-24T07-17-50Z__apps-desktop.md`（趋势 `24 → 25 / 40 · Acceptable`，未达到计划设定的 `≥ 33 / 40` 目标）。基线全部对比度、标题跳级、小字、`side-tab` 与 `script-error` 已清零；非锚定评审新暴露 1 项 P0（`1024×768` 窄屏打开检视器抽屉时下方 Dock 仍展开且底部元数据页脚常驻，正文区被挤至 `<50px`）及 2 项 P1（检视器子标签横向溢出裁切与 Dock 局部三层嵌套、主界面仍残留 `READ ONLY`／`类型: file`／`case.db / facts.db` 等工程术语），另在 U1／U2 视图检出 `CapabilityMatrix` `.engine-item` 嵌套卡片。后续收口见该快照。
+- **平台范围：** 全部实测基于 WSLg 生产 Electron 45、固定 Linux CLI 与隔离合成样本；Windows x64 生产桌面／Release CLI 与实际 125%／150% 系统缩放待复验，未运行宿主全盘扫描、现场采集或处置。
+
+---
+
 ---
 
 ## 4. 进度追踪台账
@@ -107,4 +118,4 @@
 | **阶段 U1**：无障碍对比度、组件规范与开发入口修复 | 已完成 | 2026-11-24 | 构建、开发入口、WSLg 双主题与固定 CLI 定向冒烟通过；Windows x64 待发布复验 |
 | **阶段 U2**：双轨概念澄清、可读性补齐与能力矩阵校准 | 已完成 | 2026-11-24 | 构建、静态检测、6 项固定 CLI 定向冒烟与 WSLg 双主题通过；Windows x64 待发布复验 |
 | **阶段 U3**：垂直镀铬减负、视口空间释放与窄屏/键盘分栏 | 已完成 | 2026-11-24 | 文件表 16 行（320 px 停靠栏时 13 行）、时间线 5 行；WSLg 双主题与 15 项定向回归通过；Windows x64／系统缩放待复验 |
-| **阶段 U4**：检视器与停靠栏架构提纯、键盘流及收官复评 | 待开始 | — | 同步更新停靠栏标签冒烟并复跑 `critique` |
+| **阶段 U4**：检视器与停靠栏架构提纯、键盘流及收官复评 | 实施与回归已完成；复评未达标 | 2026-11-24 | `pnpm check`、28 项桌面冒烟与 14 项 U4 CDP 扫描 0 告警通过；双代理复评 `25 / 40`（目标 `≥ 33 / 40`，见 `.impeccable/critique/2026-11-24T07-17-50Z__apps-desktop.md`，待后续修复窄屏检视器高度 P0 及 P1 项） |

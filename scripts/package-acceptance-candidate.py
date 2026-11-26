@@ -350,10 +350,10 @@ def package_ntfs_trial(build_receipt, timeline=False, archive_cases=False, recov
     (app / 'README-TRIAL.md').write_text(
         '# Windows x64 试用候选\n\n解压整个压缩包，双击 Start-Trial.cmd。无需在线安装依赖。\n'
         f'试用工作区独立保存于 %LOCALAPPDATA%\\MailuoForensics\\{user_state}。\n'
-        + ('在检材分析中选择 NTFS 检材，再点「打开 NTFS 时间线」。\n' if timeline else '')
+        + ('在检材分析中选择 NTFS 检材，再从停靠栏选择「时间线与日志 → NTFS 时间线」。\n' if timeline else '')
         + ('案件概览可归档案件；检材分析可移除并恢复登记。\n' if archive_cases else '') +
         ('从预览或搜索结果添加书签，在案件概览再次定位。搜索结果可与目录勾选合并执行批量核验导出。\n' if workflow else '') +
-        ('在检材分析中点「打开文件恢复」，选择 NTFS 删除文件或签名雕刻。候选预览、导出和来源报告不改动原镜像。\n' if recovery else '') +
+        ('在检材分析中从停靠栏选择「恢复与派生 → 文件恢复」，选择 NTFS 删除文件或签名雕刻。候选预览、导出和来源报告不改动原镜像。\n' if recovery else '') +
         '包含 NTFS 修改时间来源和深路径搜索修复；不是签名安装器。'
         '现场采集和未随包分发的外部读取驱动不属于本试用范围。\n',
         encoding='utf-8')

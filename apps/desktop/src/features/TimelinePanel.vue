@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { utcDateFilter } from './timeline-date';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import type {
   FileRecord,
@@ -121,8 +122,7 @@ function applyFilter() {
     loadEvents(
       0,
       {
-        ...(start.value ? { start: Date.parse(start.value + 'T00:00:00Z') / 1000 } : {}),
-        ...(end.value ? { end: Date.parse(end.value + 'T23:59:59Z') / 1000 } : {}),
+        ...utcDateFilter(start.value, end.value),
         ...(kind.value ? { kind: kind.value } : {}),
       },
       ticket,
@@ -246,11 +246,27 @@ watch(
       >
         <label>
           开始日期（UTC）
-          <input v-model="start" class="input" aria-label="开始日期（UTC）" type="date" />
+          <input
+            v-model="start"
+            class="input"
+            aria-label="开始日期（UTC）"
+            type="text"
+            placeholder="YYYY-MM-DD"
+            autocomplete="off"
+            maxlength="10"
+          />
         </label>
         <label>
           结束日期（UTC）
-          <input v-model="end" class="input" aria-label="结束日期（UTC）" type="date" />
+          <input
+            v-model="end"
+            class="input"
+            aria-label="结束日期（UTC）"
+            type="text"
+            placeholder="YYYY-MM-DD"
+            autocomplete="off"
+            maxlength="10"
+          />
         </label>
         <select v-model="kind" class="input" aria-label="事件类型">
           <option value="">全部事件</option>

@@ -1,3 +1,4 @@
+import { openInspectorTab } from './workbench-navigation';
 /** Production Electron SQLite UI and paging over the owned WAL fixture. */
 import { _electron as electron } from 'playwright';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -45,7 +46,7 @@ try {
     );
   }
   await page.locator('td[aria-label="known.sqlite"]').click();
-  await page.getByRole('button', { name: 'SQLite', exact: true }).click();
+  await openInspectorTab(page, 'SQLite');
   const panel = page.locator('.sqlite-preview');
   await panel.getByRole('button', { name: '读取 SQLite 结构', exact: true }).click();
   await panel.locator('.sqlite-sidecars').filter({ hasText: 'known.sqlite-wal' }).waitFor();
@@ -84,16 +85,16 @@ try {
   });
   await panel.getByText('SQLCipher 密钥与兼容参数（仅当前视图内存）', { exact: true }).click();
   await panel.getByLabel('口令', { exact: true }).fill('SYNTHETIC_MEMORY_ONLY_KEY');
-  await page.getByRole('button', { name: '文本', exact: true }).click();
+  await openInspectorTab(page, '文本');
   assert.equal(await page.locator('.sqlite-preview').count(), 0);
-  await page.getByRole('button', { name: 'SQLite', exact: true }).click();
+  await openInspectorTab(page, 'SQLite');
   await panel.getByText('SQLCipher 密钥与兼容参数（仅当前视图内存）', { exact: true }).click();
   assert.equal(await panel.getByLabel('口令', { exact: true }).inputValue(), '');
   await observeReportIpc(app);
   await hold(app, 'files.sqliteSchema');
   await panel.getByRole('button', { name: '读取 SQLite 结构', exact: true }).click();
   await waitHeld(app);
-  await page.getByRole('button', { name: '文本', exact: true }).click();
+  await openInspectorTab(page, '文本');
   await release(app);
   await page.waitForTimeout(100);
   assert.equal(await page.locator('.sqlite-preview').count(), 0);

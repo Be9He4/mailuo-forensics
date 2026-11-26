@@ -6,7 +6,7 @@ import FlatFilesPanel from './FlatFilesPanel.vue';
 import ImageExportPanel from './ImageExportPanel.vue';
 import PluginAnalysisPanel from './PluginAnalysisPanel.vue';
 import Ext4JournalPanel from './Ext4JournalPanel.vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { ChevronDown } from '@lucide/vue';
 import type {
   BrowseLocation,
@@ -19,23 +19,11 @@ import SearchPanel from '../SearchPanel.vue';
 import TimelinePanel from '../TimelinePanel.vue';
 import RecoveryPanel from '../RecoveryPanel.vue';
 import BcpPanel from '../BcpPanel.vue';
-import UiTabs, { type UiTabItem } from '../../ui/UiTabs.vue';
+import UiTabs from '../../ui/UiTabs.vue';
 import EvidenceHistoryStrip from './EvidenceHistoryStrip.vue';
 
-export type DockTab =
-  | 'search'
-  | 'flat-files'
-  | 'plugin-analysis'
-  | 'timeline'
-  | 'ext4-journal'
-  | 'recovery'
-  | 'bcp'
-  | 'evidence-history'
-  | 'file-history'
-  | 'image-export'
-  | 'case-facts'
-  | 'inspect'
-  | 'derived';
+import { tabPanel } from '../../ui/tab-panel';
+import { dockViews, dockViewFor, dockTabs, type DockTab, type DockView } from './dock-views';
 
 const props = defineProps<{
   dockTab: DockTab;
@@ -54,9 +42,10 @@ const props = defineProps<{
   selectedNodeIds: ReadonlySet<string>;
   selectionEpoch: number;
   quickQuery?: { query: string; nonce: number };
-  showTimeline: boolean;
-  showRecovery: boolean;
-  recoveryOpened: boolean;
+  opened?: unknown;
+  active: boolean;
+  shortcut: string;
+  shortcutKey: string;
 }>();
 
 const emit = defineEmits<{
@@ -75,44 +64,63 @@ const emit = defineEmits<{
   error: [message: string];
 }>();
 
-const evidenceHistoryRequested = ref(0);
-const fileHistoryRequested = ref(0);
-
-const tabs = computed<UiTabItem[]>(() => {
-  const list: UiTabItem[] = [{ id: 'search', label: '检材搜索' }];
-  if (!props.released)
-    list.push(
-      { id: 'case-facts', label: '案件事实与标签' },
-      { id: 'inspect', label: '检材与索引' },
-      { id: 'flat-files', label: '递归平铺' },
-      { id: 'plugin-analysis', label: '分析与插件' },
-      { id: 'ext4-journal', label: 'ext4 日志' },
-    );
-  if (!props.released && props.source.sourceFingerprint?.kind !== 'directory')
-    list.push(
-      { id: 'derived', label: '派生镜像' },
-      { id: 'image-export', label: '坏区与镜像导出' },
-    );
-  if (props.showTimeline) list.push({ id: 'timeline', label: 'NTFS 时间线' });
-  if (
-    props.recoveryOpened &&
-    props.showRecovery &&
-    props.source.sourceFingerprint?.kind !== 'directory'
-  ) {
-    list.push({ id: 'recovery', label: '文件恢复' });
-  }
-  list.push(
-    { id: 'evidence-history', label: '检材记录' },
-    { id: 'file-history', label: '文件记录' },
+const domain = computed(() => dockViewFor(props.dockTab).id);
+const context = computed(() => ({
+  directory: props.source.sourceFingerprint?.kind === 'directory',
+  released: props.released,
+  opened: props.opened,
+}));
+const subtabs = computed(() => dockTabs(domain.value, context.value));
+const activeTab = computed(() => {
+  const id = props.dockTab === 'bcp' ? 'search' : props.dockTab;
+  return (
+    subtabs.value.find((tab) => tab.id === id && !tab.disabled)?.id ??
+    subtabs.value.find((tab) => !tab.disabled)?.id ??
+    ''
   );
-  return list;
 });
 
+const visits = ref(new Set<string>());
+const lastPage = new Map<DockView, DockTab>();
+watch(activeTab, (tab) => {
+  if (tab) lastPage.set(domain.value, tab);
+});
+watch(
+  () => [props.selectedEvidence, props.selectedVolume, props.viewRevision, props.released],
+  () => {
+    visits.value = new Set();
+  },
+  { flush: 'sync' },
+);
+watch(
+  [
+    activeTab,
+    () => props.active,
+    () => props.viewRevision,
+    () => props.selectedEvidence,
+    () => props.selectedVolume,
+    () => props.released,
+    () => props.busy || props.nativeFileBusy,
+  ],
+  ([tab, active, , , , , busy]) => {
+    if (!busy && active && (tab === 'timeline' || tab === 'recovery')) visits.value.add(tab);
+  },
+  { immediate: true },
+);
+
+function selectDomain(id: string) {
+  if (id === domain.value) return;
+  const options = dockTabs(id as DockView, context.value);
+  const remembered = lastPage.get(id as DockView);
+  const next =
+    options.find((tab) => tab.id === remembered && !tab.disabled) ??
+    options.find((tab) => !tab.disabled) ??
+    options[0]!;
+  emit('update:dockTab', next.id);
+}
 function selectTab(tab: string) {
-  const next = tab as DockTab;
-  emit('update:dockTab', next);
-  if (next === 'evidence-history') evidenceHistoryRequested.value++;
-  else if (next === 'file-history') fileHistoryRequested.value++;
+  if (subtabs.value.some(({ id, disabled }) => id === tab && !disabled))
+    emit('update:dockTab', tab as DockTab);
 }
 </script>
 
@@ -120,15 +128,26 @@ function selectTab(tab: string) {
   <section class="evidence-dock" aria-label="检材工具面板">
     <div class="evidence-dock-header">
       <UiTabs
-        :tabs="tabs"
-        :model-value="dockTab === 'bcp' ? 'search' : dockTab"
-        aria-label="检材工具标签"
+        group="dock-domain"
+        :tabs="[...dockViews]"
+        :model-value="domain"
+        aria-label="检材工具领域"
+        @update:model-value="selectDomain"
+      />
+      <UiTabs
+        class="dock-subnav"
+        group="dock-page"
+        variant="subpill"
+        :tabs="subtabs"
+        :model-value="activeTab"
+        aria-label="检材工具子页"
         @update:model-value="selectTab"
       />
       <button
         class="icon-button"
         style="margin-left: auto"
-        title="收起工具面板"
+        :title="`收起工具面板（${shortcut}）`"
+        :aria-keyshortcuts="shortcutKey"
         aria-label="收起工具面板"
         @click="emit('collapse')"
       >
@@ -136,134 +155,140 @@ function selectTab(tab: string) {
       </button>
     </div>
 
-    <div class="evidence-dock-body">
-      <SearchPanel
-        v-show="dockTab === 'search'"
-        :key="selectedEvidence + ':' + viewRevision"
-        :volume-key="selectedVolume"
-        :evidence-id="selectedEvidence"
-        :busy="busy"
-        :native-active="!released && dockTab === 'search'"
-        :selected-node-ids="selectedNodeIds"
-        :selection-epoch="selectionEpoch"
-        :batch-available="!released"
-        :quick-query="quickQuery"
-        @located="emit('located', $event)"
-        @prepared="emit('prepared')"
-        @add-to-batch="(loc, epoch) => emit('addToBatch', loc, epoch)"
-      />
+    <div class="dock-domain-panel" v-bind="tabPanel('dock-domain', domain)">
+      <p v-if="!activeTab" class="dock-unavailable muted" role="status">{{ subtabs[0]?.reason }}</p>
+      <div
+        v-else
+        class="evidence-dock-body"
+        :class="{ 'timeline-active': activeTab === 'timeline' }"
+        v-bind="tabPanel('dock-page', activeTab)"
+      >
+        <SearchPanel
+          v-show="activeTab === 'search' && dockTab !== 'bcp'"
+          :key="selectedEvidence + ':' + viewRevision"
+          :volume-key="selectedVolume"
+          :evidence-id="selectedEvidence"
+          :busy="busy"
+          :native-active="!released && active && activeTab === 'search' && dockTab !== 'bcp'"
+          :selected-node-ids="selectedNodeIds"
+          :selection-epoch="selectionEpoch"
+          :batch-available="!released"
+          :quick-query="quickQuery"
+          @located="emit('located', $event)"
+          @prepared="emit('prepared')"
+          @add-to-batch="(loc, epoch) => emit('addToBatch', loc, epoch)"
+        />
 
-      <FlatFilesPanel
-        v-if="dockTab === 'flat-files' && !released && !busy"
-        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision, directoryPath])"
-        :evidence-id="selectedEvidence"
-        :case-id="source.caseId"
-        :parent-id="directoryPath"
-        :directory-label="directoryLabel"
-        :directories="directoryEntries"
-        :selected-volume="selectedVolume"
-        :selected-file="selectedFile"
-        :busy="busy"
-        @select="emit('flatSelect', $event)"
-        @locate="(result, frame, file) => emit('flatLocate', result, frame, file)"
-        @case-opened="emit('nativeCaseOpened')"
-      />
-      <PluginAnalysisPanel
-        v-if="dockTab === 'plugin-analysis' && !released && !busy"
-        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision, directoryPath])"
-        :evidence-id="selectedEvidence"
-        :case-id="source.caseId"
-        :selected-file="selectedFile"
-        @native-case-opened="emit('nativeCaseOpened')"
-      />
+        <FlatFilesPanel
+          v-if="activeTab === 'flat-files' && !released && !busy"
+          :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision, directoryPath])"
+          :evidence-id="selectedEvidence"
+          :case-id="source.caseId"
+          :parent-id="directoryPath"
+          :directory-label="directoryLabel"
+          :directories="directoryEntries"
+          :selected-volume="selectedVolume"
+          :selected-file="selectedFile"
+          :busy="busy"
+          @select="emit('flatSelect', $event)"
+          @locate="(result, frame, file) => emit('flatLocate', result, frame, file)"
+          @case-opened="emit('nativeCaseOpened')"
+        />
+        <PluginAnalysisPanel
+          v-if="activeTab === 'plugin-analysis' && !released && !busy"
+          :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision, directoryPath])"
+          :evidence-id="selectedEvidence"
+          :case-id="source.caseId"
+          :selected-file="selectedFile"
+          @native-case-opened="emit('nativeCaseOpened')"
+        />
 
-      <RaidCryptoPanel
-        v-if="dockTab === 'derived' && !released && source.sourceFingerprint?.kind === 'file'"
-        :key="selectedEvidence"
-        :source="source"
-        :busy="busy || nativeFileBusy"
-        :view-revision="viewRevision"
-        :selected-node="selectedFile?.path"
-        @changed="emit('viewChanged', $event)"
-      />
-      <EvidenceInspectPanel
-        v-if="dockTab === 'inspect' && !released"
-        :key="JSON.stringify([selectedEvidence, selectedVolume])"
-        :view-revision="viewRevision"
-        :source="source"
-        :directory-path="directoryPath"
-        :directory-label="directoryLabel"
-        :selected-file="selectedFile"
-        :selected-volume="selectedVolume"
-        :busy="busy || nativeFileBusy"
-        @case-opened="emit('nativeCaseOpened')"
-      />
-      <CaseFactsPanel
-        v-if="dockTab === 'case-facts' && !released"
-        :key="JSON.stringify([selectedEvidence, selectedVolume])"
-        :view-revision="viewRevision"
-        :evidence-id="selectedEvidence"
-        :case-id="source.caseId"
-        :facts-revision="caseFactsRevision"
-        :directory-entries="directoryEntries"
-        :selected-file="selectedFile"
-        :busy="busy"
-        @case-opened="emit('nativeCaseOpened')"
-        @tags-saved="emit('tagsSaved')"
-      />
+        <RaidCryptoPanel
+          v-if="activeTab === 'derived' && !released"
+          :key="selectedEvidence"
+          :source="source"
+          :busy="busy || nativeFileBusy"
+          :view-revision="viewRevision"
+          :selected-node="selectedFile?.path"
+          @changed="emit('viewChanged', $event)"
+        />
+        <EvidenceInspectPanel
+          v-if="activeTab === 'inspect' && !released"
+          :key="JSON.stringify([selectedEvidence, selectedVolume])"
+          :view-revision="viewRevision"
+          :source="source"
+          :directory-path="directoryPath"
+          :directory-label="directoryLabel"
+          :selected-volume="selectedVolume"
+          :busy="busy || nativeFileBusy"
+          :selected-file="selectedFile"
+          @case-opened="emit('nativeCaseOpened')"
+        />
+        <CaseFactsPanel
+          v-if="activeTab === 'case-facts' && !released"
+          :key="JSON.stringify([selectedEvidence, selectedVolume])"
+          :view-revision="viewRevision"
+          :evidence-id="selectedEvidence"
+          :case-id="source.caseId"
+          :facts-revision="caseFactsRevision"
+          :directory-entries="directoryEntries"
+          :selected-file="selectedFile"
+          :busy="busy"
+          @case-opened="emit('nativeCaseOpened')"
+          @tags-saved="emit('tagsSaved')"
+        />
 
-      <ImageExportPanel
-        v-if="
-          dockTab === 'image-export' && !released && source.sourceFingerprint?.kind !== 'directory'
-        "
-        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision])"
-        :evidence-id="selectedEvidence"
-        :busy="busy"
-      />
+        <ImageExportPanel
+          v-if="
+            activeTab === 'image-export' &&
+            !released &&
+            source.sourceFingerprint?.kind !== 'directory'
+          "
+          :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision])"
+          :evidence-id="selectedEvidence"
+          :busy="busy"
+        />
 
-      <Ext4JournalPanel
-        v-if="dockTab === 'ext4-journal' && !released"
-        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision, directoryPath])"
-        :evidence-id="selectedEvidence"
-        :path="directoryPath || selectedVolume || ''"
-      />
+        <Ext4JournalPanel
+          v-if="activeTab === 'ext4-journal' && !released"
+          :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision, directoryPath])"
+          :evidence-id="selectedEvidence"
+          :path="directoryPath || selectedVolume || ''"
+        />
 
-      <TimelinePanel
-        v-if="showTimeline && !released"
-        v-show="dockTab === 'timeline'"
-        :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision])"
-        :active="dockTab === 'timeline'"
-        :evidence-id="selectedEvidence"
-        @locate="(node, preview) => emit('timelineLocate', node, preview)"
-      />
+        <TimelinePanel
+          v-if="visits.has('timeline') && !released"
+          v-show="activeTab === 'timeline'"
+          :key="JSON.stringify([selectedEvidence, selectedVolume, viewRevision])"
+          :active="active && activeTab === 'timeline'"
+          :evidence-id="selectedEvidence"
+          @locate="(node, preview) => emit('timelineLocate', node, preview)"
+        />
 
-      <RecoveryPanel
-        v-if="recoveryOpened && source.sourceFingerprint?.kind !== 'directory' && !released"
-        v-show="dockTab === 'recovery'"
-        :key="selectedEvidence + ':recovery:' + viewRevision"
-        :evidence-id="selectedEvidence"
-      />
+        <RecoveryPanel
+          v-if="visits.has('recovery') && !released"
+          v-show="activeTab === 'recovery'"
+          :key="selectedEvidence + ':recovery:' + viewRevision"
+          :evidence-id="selectedEvidence"
+        />
 
-      <BcpPanel
-        v-if="source.sourceFingerprint?.kind === 'directory' && !released"
-        v-show="dockTab === 'search' || dockTab === 'bcp'"
-        :key="selectedEvidence + ':bcp:' + viewRevision"
-        :evidence-id="selectedEvidence"
-        :revision="viewRevision"
-        @toggled="emit('bcpToggled', $event)"
-      />
+        <BcpPanel
+          v-if="source.sourceFingerprint?.kind === 'directory' && !released"
+          v-show="activeTab === 'search'"
+          :key="selectedEvidence + ':bcp:' + viewRevision"
+          :evidence-id="selectedEvidence"
+          :revision="viewRevision"
+          @toggled="emit('bcpToggled', $event)"
+        />
 
-      <EvidenceHistoryStrip
-        v-show="
-          dockTab === 'search' || dockTab === 'evidence-history' || dockTab === 'file-history'
-        "
-        :evidence-id="selectedEvidence"
-        :active-dock-tab="dockTab"
-        :evidence-history-requested="evidenceHistoryRequested"
-        :file-history-requested="fileHistoryRequested"
-        @activate-tab="emit('update:dockTab', $event)"
-        @error="emit('error', $event)"
-      />
+        <EvidenceHistoryStrip
+          v-if="active && (activeTab === 'evidence-history' || activeTab === 'file-history')"
+          :key="selectedEvidence + ':' + activeTab"
+          :evidence-id="selectedEvidence"
+          :active-dock-tab="activeTab"
+          @error="emit('error', $event)"
+        />
+      </div>
     </div>
   </section>
 </template>

@@ -11,6 +11,7 @@ import type {
 import { invoke } from '../../lib/bridge';
 import UiPresentedError from '../../ui/UiPresentedError.vue';
 import NativeCaseGuide from './NativeCaseGuide.vue';
+import { tabPanel } from '../../ui/tab-panel';
 import UiTabs from '../../ui/UiTabs.vue';
 import UiCallout from '../../ui/UiCallout.vue';
 import UiDisclosure from '../../ui/UiDisclosure.vue';
@@ -93,98 +94,102 @@ onMounted(() => run('runtime'));
 <template>
   <section class="plugin-analysis" aria-label="分析与插件">
     <UiTabs
+      group="plugin"
+      variant="subpill"
       class="analysis-tabs"
       :tabs="tabs"
       :model-value="selection"
       aria-label="原生分析工具"
       @update:model-value="changeTab"
     />
-    <UiPresentedError
-      v-if="error || runtime?.state === 'error'"
-      :error="error || runtime?.error || '无法读取原生案件。'"
-    >
-      <template v-if="!opened" #actions>
-        <button class="button small" :disabled="busy" @click="run('open')">打开原生案件</button>
-      </template>
-    </UiPresentedError>
-    <NativeCaseGuide v-else-if="runtime && !opened" :disabled="busy" @open="run('open')" />
-    <UiCallout v-if="locked" tone="warn"
-      >原生案件已锁定。可查看任务与结果；请在案件运行态解锁后再修改。</UiCallout
-    >
+    <div v-bind="tabPanel('plugin', selection)">
+      <UiPresentedError
+        v-if="error || runtime?.state === 'error'"
+        :error="error || runtime?.error || '无法读取原生案件。'"
+      >
+        <template v-if="!opened" #actions>
+          <button class="button small" :disabled="busy" @click="run('open')">打开原生案件</button>
+        </template>
+      </UiPresentedError>
+      <NativeCaseGuide v-else-if="runtime && !opened" :disabled="busy" @open="run('open')" />
+      <UiCallout v-if="locked" tone="warn"
+        >原生案件已锁定。可查看任务与结果；请在案件运行态解锁后再修改。</UiCallout
+      >
 
-    <section v-if="selection === 'identify'" aria-label="系统识别">
-      <div class="analysis-toolbar">
-        <button class="button small primary" :disabled="busy" @click="run('evidence.detectOs')">
-          OS 识别
-        </button>
-        <button
-          class="button small"
-          :disabled="busy || locked"
-          @click="run('evidence.detectPlatform')"
-        >
-          平台识别
-        </button>
-        <span v-if="busy" role="status">正在读取…</span>
-      </div>
-      <template v-if="systems">
-        <p v-if="!systems.length" class="muted">固定引擎未识别出可用于分析的系统。</p>
-        <UiDisclosure v-for="s in systems" :key="s.id" :title="s.label" open>
+      <section v-if="selection === 'identify'" aria-label="系统识别">
+        <div class="analysis-toolbar">
+          <button class="button small primary" :disabled="busy" @click="run('evidence.detectOs')">
+            OS 识别
+          </button>
+          <button
+            class="button small"
+            :disabled="busy || locked"
+            @click="run('evidence.detectPlatform')"
+          >
+            平台识别
+          </button>
+          <span v-if="busy" role="status">正在读取…</span>
+        </div>
+        <template v-if="systems">
+          <p v-if="!systems.length" class="muted">固定引擎未识别出可用于分析的系统。</p>
+          <UiDisclosure v-for="s in systems" :key="s.id" :title="s.label" open>
+            <UiKeyValue
+              compact
+              :rows="[
+                { label: '版本', value: s.version ?? '未识别' },
+                { label: '系统卷', value: s.root },
+                ...s.mounts.map((m) => ({ label: '/' + m.path, value: m.root + ' · ' + m.source })),
+              ]"
+            />
+          </UiDisclosure>
+        </template>
+        <UiDisclosure v-if="os" title="操作系统识别报告">
           <UiKeyValue
-            compact
-            :rows="[
-              { label: '版本', value: s.version ?? '未识别' },
-              { label: '系统卷', value: s.root },
-              ...s.mounts.map((m) => ({ label: '/' + m.path, value: m.root + ' · ' + m.source })),
-            ]"
+            :rows="
+              os.partitions.flatMap((part) =>
+                part.detections.length
+                  ? part.detections.map((x) => ({
+                      label: part.partitionLabel,
+                      value: [x.productName, x.version].filter(Boolean).join(' '),
+                    }))
+                  : [{ label: part.partitionLabel, value: part.error ?? '未识别' }],
+              )
+            "
+            :raw="os"
           />
         </UiDisclosure>
-      </template>
-      <UiDisclosure v-if="os" title="操作系统识别报告">
-        <UiKeyValue
-          :rows="
-            os.partitions.flatMap((part) =>
-              part.detections.length
-                ? part.detections.map((x) => ({
-                    label: part.partitionLabel,
-                    value: [x.productName, x.version].filter(Boolean).join(' '),
-                  }))
-                : [{ label: part.partitionLabel, value: part.error ?? '未识别' }],
-            )
-          "
-          :raw="os"
-        />
-      </UiDisclosure>
-      <UiDisclosure
-        v-if="platform"
-        :title="'平台：' + (platform.displayPlatformName || platform.platform || '未识别')"
-        open
-      >
-        <UiKeyValue
-          :rows="
-            platform.partitions.map((p) => ({
-              label: p.label,
-              value:
-                [...p.nativeMarkers, ...p.goMarkers]
-                  .filter((m) => m.present)
-                  .map((m) => m.path)
-                  .filter((x, i, a) => a.indexOf(x) === i)
-                  .join('、') || '未命中标志路径',
-            }))
-          "
-          :raw="platform"
-          raw-label="平台识别原始报告"
-        />
-      </UiDisclosure>
-    </section>
+        <UiDisclosure
+          v-if="platform"
+          :title="'平台：' + (platform.displayPlatformName || platform.platform || '未识别')"
+          open
+        >
+          <UiKeyValue
+            :rows="
+              platform.partitions.map((p) => ({
+                label: p.label,
+                value:
+                  [...p.nativeMarkers, ...p.goMarkers]
+                    .filter((m) => m.present)
+                    .map((m) => m.path)
+                    .filter((x, i, a) => a.indexOf(x) === i)
+                    .join('、') || '未命中标志路径',
+              }))
+            "
+            :raw="platform"
+            raw-label="平台识别原始报告"
+          />
+        </UiDisclosure>
+      </section>
 
-    <PluginManagerSection
-      v-else-if="selection === 'plugins'"
-      :evidence-id="evidenceId"
-      :opened="opened"
-      :locked="locked"
-      :selected-file="selectedFile"
-    />
-    <AnalysisResultsSection v-else-if="opened" :evidence-id="evidenceId" />
+      <PluginManagerSection
+        v-else-if="selection === 'plugins'"
+        :evidence-id="evidenceId"
+        :opened="opened"
+        :locked="locked"
+        :selected-file="selectedFile"
+      />
+      <AnalysisResultsSection v-else-if="opened" :evidence-id="evidenceId" />
+    </div>
   </section>
 </template>
 

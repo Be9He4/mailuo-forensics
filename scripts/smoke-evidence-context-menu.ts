@@ -1,3 +1,4 @@
+import { dockTab, openDockTab, inspectorTab } from './workbench-navigation';
 /** Real Electron + LovelyCarve smoke test for split EvidenceBrowser, UiTabs dock, and context menus. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -70,23 +71,17 @@ try {
   await table.locator('tbody tr').first().waitFor();
 
   // 1. Verify UiTabs dock switching and collapse preserving native file pane controls.
-  const dockTabs = page.locator('.evidence-dock-header .ui-tabs');
-  await expect(dockTabs.locator('button', { hasText: '检材搜索' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  await dockTabs.locator('button', { hasText: '文件记录' }).click();
-  await expect(dockTabs.locator('button', { hasText: '文件记录' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  await dockTabs.locator('button', { hasText: '检材搜索' }).click();
+  const dockTabs = page.getByRole('tablist', { name: '检材工具领域' });
+  await expect(dockTab(page, '检材搜索')).toHaveAttribute('aria-selected', 'true');
+  await openDockTab(page, '文件记录');
+  await expect(dockTab(page, '文件记录')).toHaveAttribute('aria-selected', 'true');
+  await openDockTab(page, '检材搜索');
 
   await page.getByRole('button', { name: '收起工具面板', exact: true }).click();
   await expect(page.locator('.dock-collapsed-bar')).toBeVisible();
   await expect(page.getByRole('button', { name: '导出当前目录', exact: true })).toBeVisible();
   await expect(page.getByLabel('全选当前页文件', { exact: true })).toBeVisible();
-  await expect(page.getByText('已选 0 个文件', { exact: true })).toBeVisible();
+  await expect(page.locator('.batch-toolbar')).toHaveCount(0);
   await page.locator('.dock-collapsed-bar button').click();
   await expect(dockTabs).toBeVisible();
 
@@ -151,12 +146,12 @@ try {
   }
   await openMenu().locator('button', { hasText: '十六进制查看' }).click();
   await expect(page.locator('.preview-panel')).toBeVisible();
-  await expect(page.locator('.segmented button.active')).toHaveText('十六进制');
-  await expect(page.locator('.preview-panel > pre')).toContainText('00000000');
+  await expect(inspectorTab(page, '十六进制')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.plain-file-preview')).toContainText('00000000');
 
   await alphaRow.click({ button: 'right' });
   await openMenu().locator('button', { hasText: '查看文件属性' }).click();
-  await expect(page.locator('.segmented button.active')).toHaveText('属性');
+  await expect(inspectorTab(page, '属性与时间')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.preview-panel .ui-kv')).toContainText('alpha.txt');
 
   await alphaRow.click({ button: 'right' });
@@ -165,7 +160,7 @@ try {
 
   await alphaRow.click({ button: 'right' });
   await openMenu().locator('button', { hasText: '移出批量清单' }).click();
-  await expect(page.getByText('已选 0 个文件', { exact: true })).toBeVisible();
+  await expect(page.locator('.batch-toolbar')).toHaveCount(0);
 
   await alphaRow.click({ button: 'right' });
   await openMenu().locator('button', { hasText: '计算 SHA-256' }).click();

@@ -9,6 +9,7 @@ import ZipPreview from './ZipPreview.vue';
 import VimSwapPreview from './VimSwapPreview.vue';
 import SourceRefDetails from './SourceRefDetails.vue';
 import { usePreviewRead } from './usePreviewRead';
+import { binaryFormat } from './evidence/inspector-views';
 
 const props = defineProps<{ evidenceId: string; path: string; name: string; revision: number }>();
 const formats: Record<StructuredFormat, string> = {
@@ -17,17 +18,11 @@ const formats: Record<StructuredFormat, string> = {
   'files.zip': 'ZIP 归档',
   'files.vimSwap': 'Vim Swap',
 };
-function suggest(name: string): StructuredFormat {
-  if (/\.gguf$/i.test(name)) return 'files.gguf';
-  if (/\.zip$/i.test(name)) return 'files.zip';
-  if (/\.sw[a-p]$/i.test(name)) return 'files.vimSwap';
-  return 'files.binary';
-}
-const format = ref<StructuredFormat>(suggest(props.name));
+const format = ref<StructuredFormat>(binaryFormat(props.name));
 watch(
   () => [props.evidenceId, props.path, props.name, props.revision],
   () => {
-    format.value = suggest(props.name);
+    format.value = binaryFormat(props.name);
   },
   { flush: 'sync' },
 );

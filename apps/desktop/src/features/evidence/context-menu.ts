@@ -85,7 +85,7 @@ export function buildEvidenceMenuItems(
       {
         id: 'open-timeline',
         label: '打开 NTFS 时间线',
-        disabled: isReleased,
+        disabled: isDirSource || isReleased,
         dividerBefore: true,
       },
       {

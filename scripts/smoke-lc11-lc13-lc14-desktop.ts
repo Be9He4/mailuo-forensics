@@ -1,3 +1,4 @@
+import { openDockTab } from './workbench-navigation';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
@@ -72,7 +73,7 @@ try {
   await deleteSearch.getByRole('button', { name: '确认删除', exact: true }).click();
   await expect(search.getByText('当前检材没有原生搜索记录。')).toBeVisible();
 
-  await tab('坏区与镜像导出').click();
+  await openDockTab(page, '坏区与镜像导出');
   const rawPanel = page.getByRole('region', { name: '坏区与镜像导出' });
   await button('坏区清单').click();
   await expect(rawPanel.getByText('0 处坏区 · 补零 0 字节')).toBeVisible();
@@ -82,8 +83,8 @@ try {
   await button('导出 RAW 镜像').click();
   await expect(rawPanel.getByText(`SHA-256 ${imageHash}`)).toBeVisible();
   assert.equal(await sha256(raw), imageHash);
-  await tab('检材搜索').click();
-  await tab('坏区与镜像导出').click();
+  await openDockTab(page, '检材搜索');
+  await openDockTab(page, '坏区与镜像导出');
   await expect(rawPanel.getByText(`SHA-256 ${imageHash}`)).toBeVisible();
   await page.screenshot({ path: join(f.root, '02-raw.png') });
 
@@ -91,13 +92,13 @@ try {
   await button('坏区清单').click();
   await waitHeld(app);
   await button(basename(f.scanImage)).click();
-  await tab('坏区与镜像导出').click();
+  await openDockTab(page, '坏区与镜像导出');
   await release(app);
   await expect(rawPanel.getByText('0 处坏区 · 补零 0 字节')).toHaveCount(0);
   await button('坏区清单').click();
   await expect(rawPanel.getByText('0 处坏区 · 补零 0 字节')).toBeVisible();
 
-  await button('打开文件恢复').click();
+  await openDockTab(page, '文件恢复');
   const recovery = page.getByRole('region', { name: '文件恢复' });
   await recovery.getByRole('button', { name: '签名雕刻', exact: true }).click();
   await button('开始签名雕刻').click();

@@ -31,28 +31,31 @@ function select(next: string) {
 <template>
   <section class="inspect-panel" aria-label="检材与索引">
     <UiTabs
+      group="inspect"
       :tabs="[...tabs]"
       :model-value="current"
       aria-label="检材检视分类"
       @update:model-value="select"
     />
-    <EvidenceInspectSection
-      :key="
-        JSON.stringify([
-          current,
-          viewRevision,
-          ['tree', 'views'].includes(current) ? directoryPath : '',
-        ])
-      "
-      :section="current"
-      :source="source"
-      :directory-path="directoryPath"
-      :directory-label="directoryLabel"
-      :selected-file="selectedFile"
-      :selected-volume="selectedVolume"
-      :busy="busy"
-      @case-opened="emit('caseOpened')"
-    />
+    <div v-bind="tabPanel('inspect', current)">
+      <EvidenceInspectSection
+        :key="
+          JSON.stringify([
+            current,
+            viewRevision,
+            ['tree', 'views'].includes(current) ? directoryPath : '',
+          ])
+        "
+        :section="current"
+        :source="source"
+        :directory-path="directoryPath"
+        :directory-label="directoryLabel"
+        :selected-file="selectedFile"
+        :selected-volume="selectedVolume"
+        :busy="busy"
+        @case-opened="emit('caseOpened')"
+      />
+    </div>
   </section>
 </template>
 

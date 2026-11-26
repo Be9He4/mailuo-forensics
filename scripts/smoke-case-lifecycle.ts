@@ -1,3 +1,4 @@
+import { openInspectorTab } from './workbench-navigation';
 /** Production Electron + actual CLI; failure injection terminates only this app's own CLI child. */
 import { _electron as electron } from 'playwright';
 import { execFileSync } from 'node:child_process';
@@ -84,7 +85,7 @@ try {
   for (let n = 0; n < 3 && !(await page.locator('td[aria-label="known.txt"]').count()); n++)
     await page.locator('td[aria-label]').first().click();
   await page.locator('td[aria-label="known.txt"]').click();
-  await page.getByRole('button', { name: '原类型', exact: true }).click();
+  await openInspectorTab(page, '原类型');
   await observeReportIpc(app);
   await hold(app, 'files.richPrepare');
   await page

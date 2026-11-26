@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { EvidenceRecord } from '@contracts';
+import { tabPanel } from '../../ui/tab-panel';
 import UiTabs from '../../ui/UiTabs.vue';
 import RaidCryptoSection from './RaidCryptoSection.vue';
 
@@ -37,27 +38,25 @@ function change(volume: string | undefined, revision: number, key?: string) {
 <template>
   <section class="raid-crypto-panel" aria-label="派生镜像">
     <UiTabs
+      group="derived"
+      variant="subpill"
       :tabs="tabs"
       v-model="tab"
       aria-label="派生镜像分类"
       @update:model-value="recovery = undefined"
     />
-    <RaidCryptoSection
-      :key="JSON.stringify([source.id, tab, viewRevision, selectedNode])"
-      :source="source"
-      :category="tab"
-      :busy="busy"
-      @changed="(volume, key) => change(volume, viewRevision, key)"
-    />
-    <p v-if="visibleRecovery?.revision === viewRevision && !selectedNode" role="status">
-      本次恢复密钥：<code>{{ visibleRecovery.value }}</code>
-      <button class="button small" @click="recovery = undefined">清除</button>
-    </p>
+    <div v-bind="tabPanel('derived', tab)">
+      <RaidCryptoSection
+        :key="JSON.stringify([source.id, tab, viewRevision, selectedNode])"
+        :source="source"
+        :category="tab"
+        :busy="busy"
+        @changed="(volume, key) => change(volume, viewRevision, key)"
+      />
+      <p v-if="visibleRecovery?.revision === viewRevision && !selectedNode" role="status">
+        本次恢复密钥：<code>{{ visibleRecovery.value }}</code>
+        <button class="button small" @click="recovery = undefined">清除</button>
+      </p>
+    </div>
   </section>
 </template>
-
-<style scoped>
-.raid-crypto-panel {
-  padding: 10px 14px;
-}
-</style>

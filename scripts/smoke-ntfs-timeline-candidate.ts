@@ -1,3 +1,4 @@
+import { openDockTab } from './workbench-navigation';
 import assert from 'node:assert/strict';
 import { ntfsSmokeRuntime } from './local-ntfs-smoke';
 import { execFileSync } from 'node:child_process';
@@ -78,10 +79,10 @@ try {
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
   const sidebar = page.locator('.browser-sidebar .tree-item');
   await sidebar.filter({ hasText: 'populated.img' }).click();
-  await page.getByRole('button', { name: '打开 NTFS 时间线' }).click();
+  await openDockTab(page, 'NTFS 时间线');
   const panel = page.getByRole('region', { name: 'NTFS 时间线' });
   await panel.getByRole('button', { name: '建立时间线', exact: true }).click();
-  const types = panel.getByLabel('事件类型');
+  const types = panel.getByLabel('事件类型', { exact: true });
   await expect(types).toBeVisible({ timeout: 30_000 });
   await expect(panel.getByRole('button', { name: '下一页事件' })).toBeEnabled();
   await panel.getByRole('button', { name: '下一页事件' }).click();
@@ -118,18 +119,18 @@ try {
   await panel.getByRole('button', { name: '导出筛选结果' }).click();
   await expect(panel.getByRole('alert')).toBeVisible();
   assert.equal(await readFile(destination, 'utf8'), csv);
-  await panel.getByRole('button', { name: 'USN 日志', exact: true }).click();
+  await panel.getByRole('tab', { name: 'USN 日志', exact: true }).click();
   await panel.getByRole('button', { name: '读取 USN 日志' }).click();
   await expect(panel.getByText('总数 3 · 第 1 页')).toBeVisible();
   await expect(panel.getByText('已知.txt', { exact: false })).toBeVisible();
   await expect(panel.getByText(/USN 4096/)).toBeVisible();
   await expect(panel.getByRole('button', { name: '定位来源' })).toHaveCount(0);
   await sidebar.filter({ hasText: 'no-journal.img' }).click();
-  await panel.getByRole('button', { name: 'USN 日志', exact: true }).click();
+  await panel.getByRole('tab', { name: 'USN 日志', exact: true }).click();
   await panel.getByRole('button', { name: '读取 USN 日志' }).click();
   await expect(panel.getByText('此卷没有 $UsnJrnl 日志。')).toBeVisible();
   await sidebar.filter({ hasText: 'truncated-usn.img' }).click();
-  await panel.getByRole('button', { name: 'USN 日志', exact: true }).click();
+  await panel.getByRole('tab', { name: 'USN 日志', exact: true }).click();
   await panel.getByRole('button', { name: '读取 USN 日志' }).click();
   await expect(panel.getByText('读取窗口已截断，后续记录未读，总数未知。')).toBeVisible({
     timeout: 30_000,

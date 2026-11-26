@@ -1,3 +1,4 @@
+import { openInspectorTab } from './workbench-navigation';
 /** Production Electron native CSV view; timing shim delays real handler replies only. */
 import { _electron as electron } from 'playwright';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -49,7 +50,7 @@ try {
   }
   await page.locator('td[aria-label="main.csv"]').waitFor();
   await page.locator('td[aria-label="main.csv"]').click();
-  await page.getByRole('button', { name: 'CSV／TSV', exact: true }).click();
+  await openInspectorTab(page, 'CSV／TSV');
   const panel = page.locator('.csv-preview');
   const read = async () => {
     await panel.getByRole('button', { name: '读取CSV／TSV', exact: true }).click();

@@ -98,7 +98,7 @@ describe('evidence sidebar context menu', () => {
     expect(byId.get('open-recovery')?.disabled).toBe(true);
     // Released flag of ev-1 must not disable session actions on unselected ev-2.
     expect(byId.get('close')?.disabled).toBe(false);
-    expect(byId.get('open-timeline')?.disabled).toBe(false);
+    expect(byId.get('open-timeline')?.disabled).toBe(true);
   });
 
   it('omits native actions for logical directory evidence and disables release when active session is released', () => {

@@ -1,3 +1,4 @@
+import { openInspectorTab } from './workbench-navigation';
 /** Real production Electron Realm view over pinned official corpus, including late-response isolation. */
 import { _electron as electron } from 'playwright';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -44,7 +45,7 @@ try {
     );
   }
   await page.locator('td[aria-label="consistency_full_1.realm"]').click();
-  await page.getByRole('button', { name: 'Realm', exact: true }).click();
+  await openInspectorTab(page, 'Realm');
   const panel = page.locator('.realm-preview');
   await panel.getByRole('button', { name: '读取 Realm 结构', exact: true }).click();
   await panel.getByLabel('Realm 表', { exact: true }).waitFor();

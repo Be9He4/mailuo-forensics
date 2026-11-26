@@ -1,3 +1,4 @@
+import { openInspectorTab } from './workbench-navigation';
 /** Actual Electron isolated SDK renderer over known OOXML/PDF/WAV fixtures. */
 import { _electron as electron } from 'playwright';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import { resolve, join } from 'node:path';
 import assert from 'node:assert/strict';
 import { observeReportIpc, hold, waitHeld, release } from '../tests/report-ipc-timing';
 const version = JSON.parse(await readFile('package.json', 'utf8')).version,
-  meta = JSON.parse(await readFile(`artifacts/rich-${version}-native.json`, 'utf8'));
+  meta = JSON.parse(await readFile(join(process.env.MAILUO_PREVIEW_RECEIPT_DIR ?? 'artifacts', `rich-${version}-native.json`), 'utf8'));
 const env = { ...process.env, MAILUO_DATA_ROOT: join(meta.root, 'workspace') } as Record<
   string,
   string
@@ -68,7 +69,7 @@ try {
     ['known.zip', 'RICH_ZIP_ORACLE.txt'],
   ] as const) {
     await page.locator(`td[aria-label="${name}"]`).click();
-    await page.getByRole('button', { name: '原类型', exact: true }).click();
+    await openInspectorTab(page, '原类型');
     const panel = page.locator('.rich-preview');
     await panel.getByRole('button', { name: '准备原类型预览', exact: true }).click();
     await panel.locator('iframe').waitFor();
@@ -121,7 +122,7 @@ try {
     assert.equal(await panel.locator('iframe').count(), 0);
   }
   await page.locator('td[aria-label="known.png"]').click();
-  await page.getByRole('button', { name: '原类型', exact: true }).click();
+  await openInspectorTab(page, '原类型');
   const imagePanel = page.locator('.rich-preview');
   await imagePanel.getByRole('button', { name: '准备原类型预览', exact: true }).click();
   await imagePanel.locator('iframe').waitFor();
@@ -161,7 +162,7 @@ try {
   results.push({ name: 'known.png', decodedSize: '16x8', knownPixelsMatch: true });
   await imagePanel.getByRole('button', { name: '关闭原类型预览', exact: true }).click();
   await page.locator('td[aria-label="known.wav"]').click();
-  await page.getByRole('button', { name: '原类型', exact: true }).click();
+  await openInspectorTab(page, '原类型');
   const audioPanel = page.locator('.rich-preview');
   await audioPanel.getByRole('button', { name: '准备原类型预览', exact: true }).click();
   await audioPanel.locator('iframe').waitFor();
@@ -202,7 +203,7 @@ try {
   results.push({ name: 'known.wav', decodedDuration: audio.duration, playbackAdvanced: true });
   await audioPanel.getByRole('button', { name: '关闭原类型预览', exact: true }).click();
   await page.locator('td[aria-label="broken.docx"]').click();
-  await page.getByRole('button', { name: '原类型', exact: true }).click();
+  await openInspectorTab(page, '原类型');
   const brokenPanel = page.locator('.rich-preview');
   await brokenPanel.getByRole('button', { name: '准备原类型预览', exact: true }).click();
   await brokenPanel.locator('iframe').waitFor();
@@ -222,7 +223,7 @@ try {
   await observeReportIpc(app);
   for (const target of ['file', 'case']) {
     await page.locator('td[aria-label="known.docx"]').click();
-    await page.getByRole('button', { name: '原类型', exact: true }).click();
+    await openInspectorTab(page, '原类型');
     await hold(app, 'files.richPrepare');
     await page
       .locator('.rich-preview')
@@ -278,7 +279,7 @@ try {
     false,
   );
   await writeFile(
-    `artifacts/rich-${version}-desktop.json`,
+    join(process.env.MAILUO_PREVIEW_RECEIPT_DIR ?? 'artifacts', `rich-${version}-desktop.json`),
     JSON.stringify(
       {
         passed: true,

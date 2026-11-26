@@ -13,7 +13,8 @@ import type {
 import { bridge, invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
 import { useBatchSelection } from '../useBatchSelection';
-import type { DockTab } from './EvidenceDock.vue';
+import type { DockTab } from './dock-views';
+import { inspectorViewFor, structuredMode } from './inspector-views';
 
 export function useEvidenceWorkspace() {
   const store = useWorkspace();
@@ -22,9 +23,6 @@ export function useEvidenceWorkspace() {
   const dockTab = ref<DockTab>('search');
   const dockOpen = ref(true);
 
-  const showTimeline = ref(false);
-  const showRecovery = ref(false);
-  const recoveryOpened = ref(false);
   const released = ref(false);
   const viewRevision = ref(0);
   const selectedVolume = ref<string>();
@@ -37,6 +35,7 @@ export function useEvidenceWorkspace() {
   const path = ref('');
   const page = ref(0);
   const listing = ref<FilePage | null>(null);
+  const opened = ref<unknown>();
   const selected = ref<FileRecord | null>(null);
   const preview = ref<Preview | null>(null);
   const match = ref<{ offset: string; length: string } | null>(null);
@@ -61,6 +60,7 @@ export function useEvidenceWorkspace() {
   );
 
   let generation = 0;
+  let previewGeneration = 0;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   function flashNotice(message: string) {
@@ -273,22 +273,27 @@ export function useEvidenceWorkspace() {
     });
   }
 
-  async function exportFile(target?: FileRecord) {
+  async function exportFile(target?: FileRecord, pathOverride?: string) {
     const file = target ?? selected.value;
     const id = selectedEvidence.value;
     if (!file || !id) return;
     const current = generation;
     const reusePath = !target || file.path === selected.value?.path;
-    const destination =
-      (reusePath ? exportPath.value : '') || (await bridge.chooseExportFile(file.name));
-    if (!destination || current !== generation || id !== selectedEvidence.value) return;
-    if (reusePath) exportPath.value = destination;
-    await store.run({
-      operation: 'files.export',
-      evidenceId: id,
-      path: file.path,
-      destination,
-    });
+    try {
+      const destination =
+        (pathOverride ?? (reusePath ? exportPath.value : '')) ||
+        (await bridge.chooseExportFile(file.name));
+      if (!destination || current !== generation || id !== selectedEvidence.value) return;
+      if (reusePath) exportPath.value = destination;
+      await store.run({
+        operation: 'files.export',
+        evidenceId: id,
+        path: file.path,
+        destination,
+      });
+    } catch (reason) {
+      if (current === generation && id === selectedEvidence.value) error.value = String(reason);
+    }
   }
 
   async function bookmarkFile(item: FileRecord) {
@@ -380,6 +385,22 @@ export function useEvidenceWorkspace() {
   watch([() => store.activeCaseId, selectedEvidence, released, selectedVolume], resetTimezone, {
     flush: 'sync',
   });
+
+  // Directory/page loading clears the rows, not the opened image inventory.
+  watch(
+    [() => store.activeCaseId, selectedEvidence, released, selectedVolume, viewRevision],
+    () => {
+      opened.value = undefined;
+    },
+    { flush: 'sync' },
+  );
+  watch(
+    listing,
+    (value) => {
+      if (value) opened.value = value.engine?.opened;
+    },
+    { flush: 'sync' },
+  );
 
   function timezoneView() {
     return source.value?.kind === 'native' && !released.value
@@ -503,10 +524,47 @@ export function useEvidenceWorkspace() {
     }
   }
 
+  async function readInitialPreview(autoBinary = false) {
+    const item = selected.value;
+    if (!item || released.value) return;
+    const current = generation;
+    const ticket = ++previewGeneration;
+    const volume = selectedVolume.value;
+    const evidenceId = selectedEvidence.value;
+    const caseId = store.activeCaseId;
+    const isCurrent = () =>
+      ticket === previewGeneration &&
+      current === generation &&
+      evidenceId === selectedEvidence.value &&
+      caseId === store.activeCaseId &&
+      volume === selectedVolume.value &&
+      !released.value;
+    try {
+      const result = await invoke<Preview>({
+        operation: 'files.preview',
+        evidenceId,
+        path: item.path,
+        offset: '0',
+        length: 16384,
+      });
+      if (!isCurrent()) return;
+      preview.value = result;
+      if (autoBinary && (mode.value === 'text' || mode.value === 'hex'))
+        mode.value = result.binary ? 'hex' : 'text';
+    } catch (reason) {
+      if (isCurrent()) error.value = String(reason);
+    }
+  }
+
+  function selectMode(value: string) {
+    if (mode.value === value) return;
+    previewGeneration++;
+    mode.value = value;
+    if (!preview.value && ['text', 'hex', 'props'].includes(value)) void readInitialPreview();
+  }
+
   async function open(item: FileRecord, targetMode?: string) {
-    if (browseBusy.value) return;
-    match.value = null;
-    searchEncoding.value = null;
+    if (browseBusy.value || released.value) return;
     if (!item.readable) {
       error.value = '此对象不可读取，符号链接不会跟随';
       return;
@@ -519,47 +577,21 @@ export function useEvidenceWorkspace() {
       await load();
       return;
     }
-    if (targetMode && selected.value?.path === item.path && preview.value) {
-      mode.value = targetMode;
+    error.value = '';
+    if (selected.value?.path === item.path && !match.value && preview.value) {
+      if (targetMode) selectMode(targetMode);
       return;
     }
+    match.value = null;
+    searchEncoding.value = null;
     selected.value = item;
     preview.value = null;
+    exportPath.value = '';
+    generation++;
     if (targetMode) mode.value = targetMode;
-    const current = ++generation;
-    try {
-      const result = await invoke<Preview>({
-        operation: 'files.preview',
-        evidenceId: selectedEvidence.value,
-        path: item.path,
-        offset: '0',
-        length: 16384,
-      });
-      if (current === generation) {
-        preview.value = result;
-        if (targetMode) mode.value = targetMode;
-        else if (
-          ![
-            'sqlite',
-            'realm',
-            'rich',
-            'csv',
-            'structured',
-            'props',
-            'streams',
-            'identify',
-            'strings',
-            'multiHash',
-            'textPreview',
-            'contentStat',
-            'tags',
-          ].includes(mode.value)
-        )
-          mode.value = result.binary ? 'hex' : 'text';
-      }
-    } catch (reason) {
-      if (current === generation) error.value = String(reason);
-    }
+    else if (inspectorViewFor(mode.value) === 'structure')
+      mode.value = structuredMode(item.name) ?? mode.value;
+    await readInitialPreview(!targetMode);
   }
 
   function parent() {
@@ -664,34 +696,12 @@ export function useEvidenceWorkspace() {
     }
   }
 
-  function toggleTimeline() {
-    showTimeline.value = !showTimeline.value;
-    if (showTimeline.value) {
-      dockOpen.value = true;
-      dockTab.value = 'timeline';
-    } else if (dockTab.value === 'timeline') {
-      dockTab.value = 'search';
-    }
-  }
-
-  function toggleRecovery() {
-    recoveryOpened.value = true;
-    showRecovery.value = !showRecovery.value;
-    if (showRecovery.value) {
-      dockOpen.value = true;
-      dockTab.value = 'recovery';
-    } else if (dockTab.value === 'recovery') {
-      dockTab.value = 'search';
-    }
-  }
-
   async function openTimelineFor(id: string) {
     if (id !== selectedEvidence.value) {
       selectedEvidence.value = id;
       await nextTick();
       if (selectedEvidence.value !== id) return;
     }
-    showTimeline.value = true;
     dockOpen.value = true;
     dockTab.value = 'timeline';
   }
@@ -702,8 +712,6 @@ export function useEvidenceWorkspace() {
       await nextTick();
       if (selectedEvidence.value !== id) return;
     }
-    recoveryOpened.value = true;
-    showRecovery.value = true;
     dockOpen.value = true;
     dockTab.value = 'recovery';
   }
@@ -721,8 +729,6 @@ export function useEvidenceWorkspace() {
     () => store.activeCaseId,
     () => {
       detachTarget.value = '';
-      showTimeline.value = false;
-      showRecovery.value = false;
       dockTab.value = 'search';
       selectedEvidence.value = store.evidence[0]?.id ?? '';
       path.value = '';
@@ -751,10 +757,8 @@ export function useEvidenceWorkspace() {
     store.selectedEvidenceId = selectedEvidence.value;
     selectedVolume.value = undefined;
     released.value = false;
-    const isDirectory = source.value?.sourceFingerprint?.kind === 'directory';
-    const keepTimeline = dockTab.value === 'timeline' && showTimeline.value;
-    const keepRecovery = dockTab.value === 'recovery' && showRecovery.value && !isDirectory;
-    if (!keepTimeline && !keepRecovery) dockTab.value = 'search';
+    if (dockTab.value !== 'timeline' && dockTab.value !== 'recovery') dockTab.value = 'search';
+    mode.value = 'text';
     exportPath.value = '';
     notice.value = '';
     path.value = '';
@@ -807,9 +811,6 @@ export function useEvidenceWorkspace() {
     detachTarget,
     dockTab,
     dockOpen,
-    showTimeline,
-    showRecovery,
-    recoveryOpened,
     released,
     viewRevision,
     selectedVolume,
@@ -822,12 +823,14 @@ export function useEvidenceWorkspace() {
     path,
     page,
     listing,
+    opened,
     selected,
     preview,
     match,
     searchEncoding,
     filter,
     mode,
+    selectMode,
     busy,
     error,
     notice,
@@ -877,8 +880,6 @@ export function useEvidenceWorkspace() {
     onEvidenceAdded,
     closeNative,
     reopenNative,
-    toggleTimeline,
-    toggleRecovery,
     openTimelineFor,
     openRecoveryFor,
     onBcpToggled,

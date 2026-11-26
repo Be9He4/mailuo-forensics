@@ -1,3 +1,4 @@
+import { openDockTab } from './workbench-navigation';
 /** End-to-end replay against the exact extracted Windows x64 recovery trial. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -72,7 +73,7 @@ try {
   await page.reload();
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
   await page.locator('.browser-sidebar').getByRole('button', { name: 'deleted.img' }).click();
-  await page.getByRole('button', { name: '打开文件恢复' }).click();
+  await openDockTab(page, '文件恢复');
   const panel = page.getByRole('region', { name: '文件恢复' });
   const initial = await call<RecoveryOptions>({ operation: 'recovery.options', evidenceId });
   assert(initial.volumes.some((volume) => volume.kind.toLowerCase() === 'ntfs'));
