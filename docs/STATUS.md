@@ -1,5 +1,123 @@
 # 开发状态
 
+### E6-C：Windows 物理磁盘与只读挂载
+
+**2026-11-27 · 第 5 步。** LovelyCarve 台账接入 **153／153**（31 `both`、93 `linux`、29 `limited`）。本阶段九项均为 `limited`：桌面入口与受控契约已接通，提权和驱动成功态另验。
+
+| 编号 | 桌面入口 | 受控行为 |
+| --- | --- | --- |
+| LC-011 | 检材分析 → 添加检材 → 物理磁盘枚举 | 须显式确认；仅显示路径、型号、容量、扇区大小和可移动标志。结果不会自动成为检材。CLI 略过打不开的设备；空回包按枚举结果不确定处理。 |
+| LC-090～094 | 检材分析 → 案件检材 → 只读挂载与共享 | 打开分区或目录后可申请只读挂载。清单、卸载、共享与取消共享只作用于当前原生会话；敏感操作先确认。释放检材、关闭案件或退出时先尝试卸载（原生先取消关联 SMB）；失败原因写入工作区 `mount-cleanup.jsonl`，过期回包不更新界面。 |
+| LC-095～097 | 同面板 → 推荐盘符／列出可用盘符／使用文件夹挂载点 | 选用专用本地目录，在新子树中创建空挂载点；拒绝已登记证据根和工作区／程序／桌面配置目录，含重解析后的路径。创建文件夹不挂载、不共享。 |
+
+- **Vitest：** [定向 31 项全部通过](../.work/windows-lc-e6c-20261127/vitest-e6c.log)，覆盖九项请求和原生回执、u64/u32 十进制无损传输、原生错误码、挂载点边界、会话归属、过期回包、释放／关案／应用退出和清理失败记录。
+- **固定 Windows x64 Release CLI：** [差分回执](../.work/windows-lc-e6c-20261127/native-YYCvT2/result.json)核对第 3 步二进制 SHA-256，在非管理员进程下通过挂载列表、盘符推荐／列表、隔离文件夹创建及证据／工作区边界。不存在的目录和未登记共享 ID 分别返回原生 `notFound`；未知 ID 的原生卸载和取消共享返回 `null`（没有执行清理），应用明确拒绝非本会话 ID。固定 `disks list` 会尝试打开 `PhysicalDrive` 句柄取得几何信息，按宿主机零设备打开约束未运行；确认拒绝与传输契约使用无硬件夹具验证。
+- **生产 Electron 45.0.0：** [冒烟回执与截图](../.work/windows-lc-e6c-20261127/desktop-3kHiCw/)验证独立 profile、可见入口、二次确认、失败提示、能力矩阵和 960×720 布局，0 `pageErrors`。SMB／卸载按钮以测试夹具显示，确认后由真实应用拒绝未归属 ID；宿主机未执行实际挂载、共享或驱动操作。
+- **全量基线：** [`pnpm check`](../.work/windows-lc-e6c-20261127/pnpm-check.log)（含边界检查；582 项测试通过、3 项跳过）与 [`upstream_patches.py`](../.work/windows-lc-e6c-20261127/upstream-patches.log)均通过。本阶段未改动 `third-party/`、固定基线锁、子模块指针或 schema v10。
+- **待授权隔离 Windows VM：** 用专用授权设备验证普通与管理员令牌下的枚举、IOCTL 几何信息及只读设备读取；用 Dokany 验证盘符和 NTFS 空目录挂载、只读拒写与断开；用隔离 SMB 客户端核验访问权限、共享／取消共享，以及挂载仍在使用、驱动失效或权限不足时的清理和残留。当前不宣称通过这些场景。
+
+**2026-11-27 · 第 4B 步：Windows 核心回归与 Electron 125%／150% 缩放**
+
+Windows x64 共 **33/33 项通过：24 项通过，9 项修复后通过，0 项缺前置样本，0 项失败**。“修复后通过”指同一命令曾记录非零退出码，修正产品、测试或运行环境后通过。使用第 3 步的 [Release CLI](../.work/windows-lc-release-20261127/target/x86_64-pc-windows-msvc/release/lovelycarve-cli.exe)，通过 `MAILUO_LC_CLI` 传入，[实测 SHA-256 与 Electron 版本](../.work/windows-core-regress-20261127/environment.log)分别为 `ad766684f403923ab8521fa1d9a12c88d07e6fb97def47d5d227e61256a66e1a` 和 `45.0.0`。搜索完整性另外使用旧版 0.3.1 二进制作为反例对照；新版仍使用固定 Release。
+
+| 回归组 | 通过（省略 `pnpm test:`） | 修复后通过（省略 `pnpm test:`） |
+| --- | --- | --- |
+| 输出边界与案件生命周期（3） | — | `output-boundary`、`cases:native`、`cases:desktop` |
+| 搜索与身份校验（4） | `search`、`search:identity`、`search:desktop` | `search:completeness` |
+| 批量／目录导出与哈希（7） | `batch:desktop`、`directory`、`directory:desktop`、`source-hash`、`logical-hash`、`logical-hash:desktop` | `batch` |
+| 加密与备份（7） | `ios`、`ios:desktop`、`bitlocker`、`bitlocker:vhdx` | `ios:races`、`bitlocker:desktop`、`bitlocker:vhdx:desktop` |
+| 结构化与富文本预览（6） | `csv:native`、`csv:desktop`、`bcp:native`、`bcp:desktop`、`rich:native` | `rich:desktop` |
+| 报告、证据包、交付摘要（6） | `report`、`report:desktop`、`bundle`、`bundle:desktop`、`delivery`、`delivery:desktop` | — |
+
+[逐项终态与通过日志](../.work/windows-core-regress-20261127/outcomes.tsv) · [命令、尝试及退出码（NA 表示中断且未取得退出码）](../.work/windows-core-regress-20261127/results.tsv) · [隔离复验入口](../.work/windows-core-regress-20261127/run.ps1)。使用新建或已确认的合成夹具，VHDX 差分用现有 `libvhdi` Python 库；不依赖 `mkfs.ext4`，无 Realm／Media 外部夹具缺口。报告在 `MAILUO_REPORT_SYNTHETIC_ONLY=1` 下运行，未读取历史现场回执。未运行任何 `*:live`、宿主磁盘扫描、现场采集或处置；默认 Debug 探测、`baseline.lock.json`、子模块指针和 schema v10 保持本轮开始时的状态。
+
+**125%／150% 缩放。** Electron 实际分别带 `--force-device-scale-factor=1.25`／`1.5` 启动，实测 DPR 与参数一致，网页缩放均为 100%。每档尺寸实测暗、亮主题，合计 8 种设置、40 份截图与测量：原生检材浏览／检视器、展开停靠栏并检索和定位、案件概览、能力矩阵及滚动至筛选结果。各测点 `pageErrors=0`，测量区域均满足 `scrollWidth <= clientWidth`；样本正文首尾、检材操作、目录工具、检索框及命中操作、概览操作和矩阵筛选均实测未裁切。概览与矩阵保留正常纵向滚动。
+
+| 缩放 | 设定外窗（DIP） | 实测 CSS 视口 | 截图（物理像素） | 主区／检视器正文高度（CSS px） | 停靠栏展开后正文／停靠栏高度（CSS px） |
+| --- | --- | --- | --- | ---: | ---: |
+| 125% | 1440×900 | 1427×838 | 1784×1048 | 774／604 | 337／263 |
+| 125% | 1280×800 | 1267×738 | 1584×923 | 674／504 | 237／263 |
+| 150% | 1440×900 | 1429×843 | 2144×1265 | 779／609 | 343／263 |
+| 150% | 1280×800 | 1269×743 | 1904×1115 | 679／509 | 243／263 |
+
+两种主题上述高度相同。窗框的 Win32 像素取整使实际外窗与设定最多相差 2 DIP。正文高度为检视器正文区域的 `clientHeight`；合成正文完整放入，两种停靠栏状态均无纵向裁切。[原始 JSON](../.work/windows-core-regress-20261127/dpi-scaling/attempt-5/measurements.json) · [150% 亮色工作台](../.work/windows-core-regress-20261127/dpi-scaling/attempt-5/1.5-1280x800-light-workbench.png) · [125% 暗色停靠栏](../.work/windows-core-regress-20261127/dpi-scaling/attempt-5/1.25-1280x800-dark-dock-search.png) · [150% 能力筛选](../.work/windows-core-regress-20261127/dpi-scaling/attempt-5/1.5-1280x800-light-matrix-filter.png)。
+
+**修复与复验范围：**
+
+- `packages/adapters/src/native-evidence.ts`：Windows 原生文件任务对达到 Win32 路径上限的目标仅在 CLI 边界使用扩展路径；保持父目录身份、禁止覆盖的发布语义及界面／清单中的普通路径，Linux 不改。[`verify-batch-files.ts` 回归](../.work/windows-core-regress-20261127/batch.attempt-2.log)实际发布了 372 个 UTF-16 单元的路径，并独立核对字节和 SHA-256；[修复前 280 个单元的路径发布失败](../.work/windows-core-regress-20261127/batch.attempt-1.log)。
+- `scripts/synthetic-ios.ts`、`scripts/synthetic-bitlocker.py`、`scripts/synthetic-bitlocker-vhdx.py`、`scripts/smoke-bitlocker-desktop.ts`：延长 Windows 快速 Release 上合成解锁的可取消窗口（iOS 调整合成派生迭代数；BitLocker 桌面专用样本增加备用保护器，不改各保护器的固定 KDF），保留原生取消终态断言，并核对当前界面显示的精确检索卷编号。`scripts/smoke-rich-preview.ts` 从固定 150 ms 采样改成限时等待实际 WAV 播放时钟前进；仍断言时长、播放进度、无媒体错误。
+- `scripts/verify-report-browser.ts` 增加纯合成入口，仍检查分类计数、末行回读、5 个错误／2 个日志缺口、原始字节和重启留存。`scripts/smoke-windows-dpi.ts` 新增可重跑的整套 DPI 实测；本轮不需要修改界面样式。
+- `scripts/verify-{output-boundary,search,search-identity,search-completeness,ios-unlock,ios-unlock-races,bitlocker,bitlocker-vhdx,logical-hash}.ts` 中直接启动的新版 CLI 均接受 `MAILUO_LC_CLI`，保留未传入时的原探测路径。`scripts/smoke-{search-desktop,batch-desktop,directory-desktop,logical-hash-desktop,ios-desktop,bitlocker-desktop,csv,bcp,rich-preview,report-desktop,bundle-desktop,delivery-desktop}.ts` 显式设置隔离 Electron profile。复验入口补齐暂存目录配置与基线文件、清除空环境覆盖，并为搜索完整性的旧版 SQLite 对照缩短夹具根；保留 250001 条样本和全部断言。
+
+**最终检查：**
+
+- [`pnpm check`](../.work/windows-core-regress-20261127/check.attempt-2.log)：模块边界、类型、67 个测试文件（555 通过，3 个既有跳过）及生产构建均通过。
+- [`python scripts/upstream_patches.py`](../.work/windows-core-regress-20261127/upstream.attempt-1.log)：固定上游与锁定补丁核验通过。
+
+**2026-11-27 · 第 4A 步：E1–E5 与 LC08–LC20 Windows 复验**
+
+在 Windows x64 本机尝试全部 18 项：**6 项修复后通过，12 项缺外部夹具依赖**。通过 `MAILUO_LC_CLI` 指定第 3 步的 [Windows x64 Release CLI](../.work/windows-lc-release-20261127/target/x86_64-pc-windows-msvc/release/lovelycarve-cli.exe)，实测 SHA-256 为 `ad766684f403923ab8521fa1d9a12c88d07e6fb97def47d5d227e61256a66e1a`；桌面使用生产构建和 [Electron 45.0.0](../.work/windows-lc-e1-e5-20261127/electron-version.log)。工作区、原生登记簿、合成检材及桌面 profile 隔离；未访问用户现有证据、扫描宿主机磁盘或运行现场采集／处置。默认 Debug 探测、固定上游／子模块指针和 schema v10 未改。
+
+| 组别 | Windows 原生差分 | 生产 Electron 45.0.0 冒烟 | 范围或阻塞 |
+| --- | --- | --- | --- |
+| LC10 结构化预览 | [修复后通过](../.work/windows-lc-e1-e5-20261127/lc10-structured-native.attempt-2.log) | [修复后通过](../.work/windows-lc-e1-e5-20261127/lc10-structured-desktop.attempt-5.log) | 6 类预览、ZIP 成员原生差分及桌面交互 |
+| LC20 显示时区 | [修复后通过](../.work/windows-lc-e1-e5-20261127/lc20-timezones-native.attempt-2.log) | [修复后通过](../.work/windows-lc-e1-e5-20261127/lc20-timezones-desktop.attempt-2.log) | TZif、夏令时、显示精度、偏好重开与迟到回包 |
+| E1（LC11／LC13／LC14） | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc11-lc13-lc14-native.attempt-1.log) | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc11-lc13-lc14-desktop.attempt-1.log) | `mkfs.ext4` |
+| E2（LC08／LC12 浏览与时间线） | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc08-lc12-e2-native.attempt-2.log) | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc08-lc12-e2-desktop.attempt-2.log) | `mkfs.ext4` |
+| E3（LC08／LC14 案件事实与卷索引） | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc08-lc14-e3-native.attempt-1.log) | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc08-lc14-e3-desktop.attempt-1.log) | `mkfs.ext4` |
+| E4（检材检视） | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc-inspect-e4-native.attempt-2.log) | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc-inspect-e4-desktop.attempt-2.log) | `mkfs.ext4`；GBK 夹具已改用 Windows Python 生成 |
+| E5（RAID 与加密视图） | [修复后通过](../.work/windows-lc-e1-e5-20261127/lc-raid-crypto-e5-native.attempt-2.log) | [修复后通过](../.work/windows-lc-e1-e5-20261127/lc-raid-crypto-e5-desktop.attempt-2.log) | RAID、加密／快照派生视图；桌面验证 BitLocker 明文导出 |
+| LC08／LC12 文件系统取证（ADS／ext4 jbd2） | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc08-lc12-fs-forensics-native.attempt-3.log) | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc08-lc12-fs-forensics-desktop.attempt-3.log) | 先缺 `mkfs.ext4`；jbd2 造样还需 `debugfs`，本机同样缺失 |
+| LC16／LC17 插件与分析 | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc16-lc17-plugins-native.attempt-2.log) | [缺外部夹具依赖](../.work/windows-lc-e1-e5-20261127/lc16-lc17-plugins-desktop.attempt-2.log) | `mkfs.ext4`；已生成 Windows 插件宿主、DLL 和合成包，未运行插件工作流 |
+
+- **修复文件：** `apps/desktop/src/features/ZipPreview.vue` 收紧 ZIP 成员表的单元格内边距、允许大小表头换行，保持数值不折行；Windows 默认检视器宽度原断言不变，[原失败](../.work/windows-lc-e1-e5-20261127/lc10-structured-desktop.attempt-4.log)和[修复后截图](../.work/windows-lc-e1-e5-20261127/receipts/lc10-desktop/zip-list.png)均保留。四个 `smoke-*-desktop.ts`（LC10、LC20、文件系统取证、LC16／LC17）补齐独立 profile 或显式禁用开发页。
+- **夹具文件：** `scripts/fixture-python.ts` 统一选择 Windows `python`／Linux `python3`，支持 `MAILUO_FIXTURE_PYTHON`；接入 LC10、LC20、E2、E4、E5、文件系统取证和 LC16／LC17 的生成器。LC20 用 Windows Python `tzdata` 复制实际 TZif，并按 NTFS 的 100 ns 精度断言；Linux 保留系统 TZif 与原纳秒值。E4 的 Windows GBK 夹具由 Python 编码。E2、文件系统取证和 LC16／LC17 的生成器在 Windows 查找本机造样命令，保留 Linux 路径；LC16／LC17 按平台选择插件宿主及库文件名。
+- **缺依赖的范围：** 六组均在生成完整夹具前停止，未跳过断言，未把已生成的 NTFS 子样本或插件包计为通过。现有合成样本不覆盖这些脚本要求的完整夹具；[本机环境探测](../.work/windows-lc-e1-e5-20261127/environment.log)未找到 `mkfs.ext4` 或 `debugfs`，[也未装 WSL](../.work/windows-lc-e1-e5-20261127/wsl-list.log)。备齐 e2fsprogs 造样工具后，只重跑这六组的原生和桌面两项；E5 已用 Python `cryptography` 造样，不依赖 `mdadm` 或 `cryptsetup`。
+- **最终检查：** [`pnpm check`](../.work/windows-lc-e1-e5-20261127/pnpm-check.log)通过（67 个测试文件、555 项通过、3 项既有跳过，生产构建通过）；[`python scripts/upstream_patches.py`](../.work/windows-lc-e1-e5-20261127/upstream-patches.log)通过（两处固定提交、22 份锁定补丁）。[全部尝试和退出码](../.work/windows-lc-e1-e5-20261127/suite-results.tsv) · [通过项 JSON 回执及桌面截图](../.work/windows-lc-e1-e5-20261127/receipts/) · [复验入口](../.work/windows-lc-e1-e5-20261127/run-suites.ps1)。
+
+**2026-11-27 · 第 3 步：LovelyCarve Windows x64 Release 与首批 Windows 复验**
+
+- **构建与选用：** Rust 1.99.1 / MSVC x64 按上游 `just build-cli` 配方。原 [17 补丁产物与身份记录](../.work/windows-lc-release-20261127/baseline-17-identity.json)保留；工作区隔离修复后的 [Release CLI](../.work/windows-lc-release-20261127/target/x86_64-pc-windows-msvc/release/lovelycarve-cli.exe) 为 48,694,272 字节、PE x64、`--version` 为 `1.2.0`，SHA-256 `ad766684f403923ab8521fa1d9a12c88d07e6fb97def47d5d227e61256a66e1a`。两版均为 181 条命令（174 上游＋7 本地），`qrcode / ocr / ocrCuda` 均为 `false`。[产物与 DLL 核验](../.work/windows-lc-release-20261127/scoped-release-identity.json) · [应用通过 MAILUO_LC_CLI 实际选用](../.work/windows-lc-release-20261127/cli-resolution.log)；默认 Debug 探测路径未改。
+- **Windows 隔离修复：** Windows 的 Known Folder API 不读取 `XDG_DATA_HOME`，旧 CLI 的案件登记簿不在该工作区内。保留原 17 份补丁并追加 [CLI 数据目录补丁](../third-party/patches/lovelycarve-windows-cli-data-home.patch)；应用为会话和探针传入工作区目录，不向缺少隔离能力的旧 Windows CLI 发送登记簿命令。Linux 保留 `XDG_DATA_HOME`；固定提交、Cargo.lock、子模块指针及工作区 schema v10 不变。原 17 补丁产物只做不启动后端的版本和命令探测；下表使用修复后的 Release。
+
+| 范围 | Windows 原生差分 | 生产 Electron 45.0.0 |
+| --- | --- | --- |
+| 核心链路 | [通过](../.work/windows-lc-release-20261127/core-native.log)：真实握手、目录枚举、字节范围回读 | [通过](../.work/windows-lc-release-20261127/core-desktop.log)：原生打开、预览、哈希、导出与重开，0 个渲染错误 |
+| E6-A | [通过](../.work/windows-lc-release-20261127/e6a-native.log)：案件登记、会话与路径边界；无桌面调用时 LC-137 返回 `REVEAL_UNSUPPORTED` | [通过](../.work/windows-lc-release-20261127/e6a-desktop.log)：登记、取消、确认移除与迟到回包；LC-137 提交定位后，独立核验 [Explorer 窗口](../.work/windows-lc-release-20261127/lc137-explorer.log)实际打开合成工作区 |
+| E6-B | [通过](../.work/windows-lc-release-20261127/e6b-native.log)：4 GiB 以上字节偏移、EWF 故障拒绝、844 字节 WAV 媒体租约；首轮仅脚本断言误用 POSIX 分隔符，[原失败日志](../.work/windows-lc-release-20261127/e6b-native.attempt-1.log)保留 | [通过](../.work/windows-lc-release-20261127/e6b-desktop.log)：范围读取、租约释放、迟到回包及 QR/OCR 禁用错误；未测启用态 |
+| U6 P1 · SQLite | [通过](../.work/windows-lc-release-20261127/sqlite-native.log)：WAL 125 行、精确整数、源文件未变 | [通过](../.work/windows-lc-release-20261127/sqlite-desktop.log)：普通／非 SQLite 与 SQLCipher 错误区分、分页、密钥重试 |
+| U6 P1 · 检索 | — | [通过](../.work/windows-lc-release-20261127/ui-u6.log)：保留目录、选中项、两项勾选和 `+05:45`；定位及迟到回包行为通过 |
+
+- **基线与下一批：** [构建前](../.work/windows-lc-release-20261127/upstream-before.log) 21 份补丁（LC 17）通过；修复后 [upstream_patches.py](../.work/windows-lc-release-20261127/upstream-patches.log)和[干净 CRLF 重放](../.work/windows-lc-release-20261127/patch-replay.log)通过，共 22 份补丁／90 个不同文件。[pnpm check](../.work/windows-lc-release-20261127/pnpm-check.log)通过：67 个测试文件、555 通过、3 跳过，生产构建通过。本轮全用隔离合成样本，不扫描宿主机磁盘或执行现场采集／处置。下一批复验 E1–E5、U1–U5 和剩余 9 项 Windows 专属能力；物理磁盘、挂载和 SMB 另用授权的隔离样本及权限环境。
+
+**2026-11-27 · WI W1 / 2B：Win32 路径预检与真实 Windows 机制验证**
+
+- **实现与打包：** `WinInspectWorker` 在 Windows 默认通过固定的 3 KiB x64 Console 辅助程序调用 `GetFileAttributesW`，按根及相对组件逐级拒绝重解析点或属性读取失败，统一报 `WI_WORKER_PATH`。使用 UTF-16LE 扩展路径、无 shell；保留非 Windows 校验、测试覆盖钩子和现有日志分页行为。[构建、路径和 SHA-256 锁](acceptance/WI-W1-WORKER-PROTOCOL.md#windows-x64-属性辅助程序) · [重建](../.work/wi-w1-2b/helper-build.log) · [PE 导入](../.work/wi-w1-2b/helper-pe.log)。Windows x64 构建验证后把辅助程序放进 `dist/native/win32-x64/`。[Electron 45.0.0 普通包布局实测](../.work/wi-w1-2b/electron45.log)通过：从独立工作目录启动，中文路径通过，Junction 和被改动的辅助程序分别因属性和摘要被拒绝。
+- **Windows 机制实测：** [IPC 日志](../.work/wi-w1-2b/worker-ipc.log)中 84 项全通过，含 9 项 Windows x64 实测。根、中间 Junction 及经 Junction 的报告／诊断／附件按 `WI_WORKER_PATH` 拒绝；适配器用例确认零导入。中文加空格及超过 260 个 UTF-16 单元的路径通过；缺失路径属性失败。2A 固定 Worker 真实 `--describe` 返回 Wire 1.0.0、10 个阶段、无处置能力；错摘要在启动前拒绝。真实 `taskkill /T /F` 终止受控父子进程并取消、零导入；竞态用例先观察测试进程退出，再用无效 PID 取得系统真实退出码 128，避免误杀被复用的 PID。
+- **回归：** [`pnpm check`](../.work/wi-w1-2b/pnpm-check.log)通过模块边界、类型、67 个测试文件（553 通过、4 个既有平台跳过）及生产构建；[`python scripts/upstream_patches.py`](../.work/wi-w1-2b/upstream-patches.log)通过，固定上游、21 份补丁和 89 个文件不变。
+- **默认与切换条件：** 默认仍是 `WindowsCollector`（`LovelyWinInspect.exe --json`），契约及 schema v10 不变。宿主机未执行真实采集、全盘扫描或处置。切换前须授权隔离 Windows x64 场景，复验真实 `collect` 对旧 `--json` 的输出差异、权限／空源、标准流、原子发布、报告和附件导入、回滚入口，并在最终交付包中验证路径及完整性；如采用 ASAR，须验证解包布局。
+
+**2026-11-27 · WI W1 / 2A：独立 Windows x64 Console Worker**
+
+- **锁定补丁：** [`wininspect-console-worker.patch`](../third-party/patches/wininspect-console-worker.patch)，SHA-256 `7f0ef4b6c696c6e496cc59da986c3e4125d63f20cf6c355291c2099c836367bc`。固定提交 `525087c48a96967705936ed2de3c736385e69931`、Cargo.lock 和既有补丁不变；默认 `gui` 仍构建 `LovelyWinInspect`，主应用仍使用原锁定的 `LovelyWinInspect.exe --json`。
+- **Release：** 用 Rust/MSVC 1.99.1，`cargo build --release --locked --no-default-features --bin LovelyWinInspectWorker`。构建产物 [`LovelyWinInspectWorker.exe`](../.work/wi-w1-2a/target/release/LovelyWinInspectWorker.exe)，SHA-256 `ff7f0fb612423f9c2bf8a6d360c8ee6116f434b4736052cefb03b44d9b43bb84`。[PE](../.work/wi-w1-2a/worker-pe.log) 为 x64、Windows CUI（3），导入表无 DXGI/D3D11/DComp/DWrite，[依赖图](../.work/wi-w1-2a/worker-cargo-tree.log) 无 GPUI。原默认 GUI [单独构建](../.work/wi-w1-2a/legacy-build.log) 通过，PE 仍为 Windows GUI（2）并保留资源节，未覆盖默认采集器。
+- **协议与数据：** 真实 [`--describe`](../.work/wi-w1-2a/worker-describe.json) 退出 0，单行严格 UTF-8，由 TypeScript schema 验证：Wire 1.0.0、`win32`、10 个阶段、`responseActions: false`。8 项非法参数均退出 2、stdout 无输出；两端合法天数在缺失运行目录时都在采集前退出 1，发布合法的 `started → failed`。[握手及退出记录](../.work/wi-w1-2a/worker-handshake.log)
+- **Rust 单测：** [Worker](../.work/wi-w1-2a/worker-test.log) 8 通过，含 4 项新增协议、参数、诊断和原子发布用例；[旧 GUI／CLI](../.work/wi-w1-2a/legacy-test.log) 29 通过、5 项过滤（DXGI 探测、本机模块枚举和处置相关）。既有 PE 解析单测仅读取本机系统 DLL 字节；Worker 协议单测只使用合成输入。
+- **采集边界：** 结果写入 `runDir/worker-output`，JSON 报告沿用 `ScanReport`，诊断与报告同目录同步后原子发布，附件复用报告字节、HTML、CSV 和显式请求的 EVTX。事件查询诊断保留缺通道、权限、迭代、解析及达到上限等观测；旧接口不能逐源证明的结果保留为 `unsupported` / `partial`，不将空数组冒充正常。Worker 不调用会在运行目录之外写日志的 `secedit`，不复制旧处置日志或现场文本／任务 XML；逐源补齐与现场附件扩展分别留在 W2/W3。未启动现场采集、全盘扫描或处置。
+- **回归与后续：** [上游只读核验](../.work/wi-w1-2a/upstream-patches.log)和[干净 CRLF 基线逐阶段回放](../.work/wi-w1-2a/patch-replay.log)均通过（21 份补丁、89 个文件）；Windows [`pnpm check`](../.work/wi-w1-2a/pnpm-check.log)完整通过（67 个测试文件，544 项通过、4 项既有平台跳过）。2B 在隔离 Windows 接入 Node 侧 `GetFileAttributesW`，核验真实重解析点、标准流、进程树取消、生产打包与适配器导入，再决定是否切换默认采集器。真实来源及权限矩阵另行验收。
+
+**2026-11-27 · Windows x64 自有代码检查恢复通过**
+
+- **链接拒绝：** 新增 `tests/fixtures/file-link.ts`，先创建真实文件符号链接，仅在 Windows 返回 `EPERM` 时改用真实目录 junction；不跳过用例。`tests/native-media-optional-e6b.test.ts` 验证拒绝媒体副本并保留目标字节；`tests/wininspect-worker-ipc.test.ts` 与 `tests/fixtures/wininspect-worker-peer.mjs` 验证报告和诊断终态有效但链接引用拒绝且零导入，日志替换拒绝且分页不调用 `checkReparsePoints`。本次使用 junction；支持文件符号链接的环境继续覆盖原有用例。生产路径校验未改，Win32 属性钩子仍待接入。
+- **退出语义：** 合成 peer 自发 `SIGTERM` 在 Windows 记录退出码 1、无 signal，没有终态时报 `WI_WORKER_PROTOCOL`；POSIX 收到实际信号仍要求 `WI_WORKER_EXIT`。两种断言均禁止导入，原有非零退出且带有效终态的规则未改。未在 Linux 重跑。
+- **Windows 实测：** [`pnpm check`](../.work/windows-test-fix-20261127-114332/pnpm-check.log) 完整通过：模块边界、类型、67 个测试文件（544 通过、0 失败、4 个既有平台跳过）及生产构建。[`upstream_patches.py`](../.work/windows-test-fix-20261127-114332/upstream-patches.log) 通过，两处固定提交与 20 份补丁、77 个文件保持不变。
+
+**2026-11-27 · Windows x64 本机基线对齐（`8d4562c`）**
+
+- LovelyCarve 从已核对的 11 份旧补丁还原到固定提交，再按锁定顺序应用 17 份补丁；LovelyWinInspect 保持原 3 份补丁。`scripts/upstream_patches.py` 只读核验通过：两处固定提交、20 份补丁及 77 个不同文件的最终 LF SHA-256 匹配。
+- [`pnpm check`](../.work/windows-baseline-20261127-113427/pnpm-check.log) 的模块边界及类型检查通过；67 个测试文件中 65 个通过、2 个失败，548 项中 539 通过、5 失败、4 跳过。此前在 Linux 跳过的 4 项 Windows 采集器夹具测试均通过。失败涉及 4 项文件符号链接夹具（本机创建返回 `EPERM`，其中 2 项子进程协议未完成）及 1 项 Worker 崩溃夹具（Windows 上 Node 自发 `SIGTERM` 表现为退出码 1、无 signal，实际报 `WI_WORKER_PROTOCOL`，断言期望 `WI_WORKER_EXIT`）。主命令未进入构建阶段；[单独执行 `pnpm build`](../.work/windows-baseline-20261127-113427/pnpm-build.log) 通过。
+- 默认路径仅有旧 LovelyCarve Debug CLI，未找到匹配 17 份补丁的 Windows Release CLI；后续用固定上游的 `just build-cli` 构建 Release。`scripts/build-native-windows.ps1` 只构建并探测 Debug CLI。现有 LovelyWinInspect Release 可执行文件未改动，不因这 6 份 LovelyCarve 补丁要求重建。未运行原生编译、全盘扫描、现场采集或处置。
+
 **2026-11-27 · WI W1（Linux 前置部分）：Console Worker 协议与 P1～P3 审查收口**
 
 - **路径与停止：** 移除 PowerShell 重解析点检查。目录和产物保留逐级 `lstat`、`realpath` 边界与回读身份核验，并可注入 `checkReparsePoints`；日志分页不调用该钩子，非 Windows 拒绝跟随链接。取消时仅豁免已观察到子进程退出的 `taskkill` 128 竞态；无法确认停止报 `WI_WORKER_STOP`、任务失败且零导入。无 PID 的启动错误不等待可能缺失的 `close`。
@@ -18,7 +136,7 @@
 - **原生差分：** [合成样本及回执](../.work/lc-e6b-native-I3ABHG/result.json)。在偏移 `4294967431` 读取与已知字节一致；跨 EOF 的 64 KiB 请求返回 26 字节，恰好 EOF 返回 0 字节。损坏的合成 EWF 和直接 CLI 均返回 `readFaultsDetected`，不发布补零字节。844 字节 WAV 副本与源文件、直接 CLI 逐字节及 SHA-256 一致；验证共享副本最后一次释放删除、会话／案件／应用退出清理。合成源 SHA-256 前后一致。
 - **可选构建：** 默认固定 Linux CLI 报告 `qrcode=false`、`ocr=false`、`ocrCuda=false`。二维码和 OCR 均实测原生 `internal` 错误与指引，未返回命中列表。二维码完整构建缺系统 OpenCV contrib（`wechat_qrcode`）；Python 合成夹具依赖不等于 C++ 构建依赖。OCR CPU 管线无需 OpenCV，固定 PP-OCRv6 检测／识别模型及词典均在库；[隔离离线构建](../.work/lc-e6b-ocr-cli/build.log)先被未缓存的锁定依赖 `ab_glyph 0.2.32` 阻塞。未覆盖启用态真实识别；依赖就绪后，用 `MAILUO_LC_CLI=<隔离构建的 CLI> MAILUO_FIXTURE_PYTHON=<带 OpenCV 的夹具 Python> node --import tsx scripts/verify-lc-media-optional-e6b.ts --optional-build` 单列运行。
 - **生产桌面与回归：** [WSLg Electron 45 截图与结果](../.work/lc-e6b-desktop-9mjdlK/)验证有界续读、租约准备／释放、显式识别、切文件／释放会话丢弃迟到回包，0 `pageErrors`，源 SHA-256 前后一致。[`pnpm check` 日志](../.work/lc-e6b-regress-jkh64W/check.log)通过（65 个测试文件，443 项通过，4 项跳过）；[`smoke-rich-preview`、`smoke-media-archive`、`smoke-ui-u4`、`smoke-desktop`](../.work/lc-e6b-regress-jkh64W/smokes.tsv)全部通过。Windows x64 Release CLI／生产桌面待复验。
-- **153 项台账：** 144 项已有接入路径（31 `both`、93 `linux`、20 `limited`，含替代流程），剩余 9 项待 Windows：LC-011 物理磁盘枚举；LC-090 只读挂载、091 卸载、092 列表、093 SMB 共享、094 取消共享、095 推荐挂载点、096 枚举挂载点、097 创建文件夹挂载点。固定基线、子模块指针及工作区 schema v10 不变。
+- **阶段结束时的台账：** E6-B 完成后为 144／153 项（含替代流程）；其余 9 项见 E6-C。
 
 **2026-11-26 · 阶段 E6-A：原生案件登记簿、会话检材与受控路径**
 
@@ -117,8 +235,9 @@
 | limited | 001 002 088 | BCP／CSV 已接入原生预览；[Windows 结构化预览](acceptance/STRUCTURED-PREVIEW-GATE-0.10.0.md)覆盖所列样本。 |
 | limited | 098 099 100 103 132 138 139 140 141 144 145 152 | BitLocker／iOS 后台解锁、任务取消、逐检材原生案件／索引准备；[逐入口证据](acceptance/LC-ENTRY-EVIDENCE-0.10.0.md)、[核心与自动索引](acceptance/LC-CORE-REVIEW-0.10.0.md)记录各自的验证范围。 |
 | limited | 057 | 递归目录导出走应用任务与原生读端口，不调用 files directories export，见 0.7.1 与阶段 1.3。 |
+| limited | 011 090 091 092 093 094 095 096 097 | E6-C：检材分析 → 添加检材 → 物理磁盘枚举；案件检材 → 只读挂载与共享。真实驱动和提权边界需隔离 Windows 验证。 |
 
-其余编号仍为已盘点（待 Windows）：LC-011、LC-090～097。台账共接入 144／153 项（含替代流程及 limited 项）；接入不等于完整平台或构建验收。
+台账共接入 153／153 项（31 `both`、93 `linux`、29 `limited`，含替代流程）；接入不等于完整平台或构建验收。
 
 **2026-11-24 · 阶段 U1：桌面无障碍与组件收口**
 
