@@ -60,4 +60,4 @@ LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应
 
 6. `wininspect-w3-offline-analysis-export.patch`（WI W3）：独立 `analyze` / `export` 读取不超过 32 MiB 的 `ScanReport`。规则版本 `1.0.0` 使用原报告时钟；重导出只渲染快照，发布 13 张 CSV、独立 HTML、规范 JSON 和 SHA-256 清单。拒绝重解析点和覆盖；没有现场附件或处置入口。SHA-256：`6909723e15b9515ad6a03cfe0540931dacf274c5abd53f9f582e6087c344bc20`；10 个阶段文件的 LF 哈希及桌面所用 Worker 的路径与摘要见 `baseline.lock.json`。固定提交、前 23 份补丁和 Cargo.lock 不变。
 
-当前两上游合计 24 份锁定补丁／105 个不同文件。
+7. `wininspect-w1-switch-fixes.patch`（VM-1B）：补齐现场文本及非 Microsoft 任务原始 XML；普通权限下通过任务计划程序只读发现已可见任务，单文件读取失败进入旁车和导出警告。附件写失败保留权威报告，发出 `partial / BUNDLE_WRITE`、stderr 和非零退出。EVTX 仅在 Worker 使用 Win32 扩展目标路径和不覆盖写入，清单仍用相对路径。SHA-256：`862457a9c79d35b8bdc9f04856a9c073bece77344f213ad93f114c6d2eb9d87e`；7 个阶段文件见 `baseline.lock.json`。两上游合计 25 份锁定补丁／106 个不同文件，固定提交、前 24 份补丁和 Cargo.lock 不变。

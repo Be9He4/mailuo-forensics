@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { EngineStatus } from '@contracts';
+import { readWinInspectArtifact } from './wininspect-installation';
 const execute = promisify(execFile);
 export async function probeCollector(
   repoRoot: string,
@@ -20,10 +20,8 @@ export async function probeCollector(
       detail: '现场采集已接入；当前平台不支持 Windows 采集程序',
     };
   try {
-    const baseline = JSON.parse(await readFile(resolve(repoRoot, 'baseline.lock.json'), 'utf8'));
-    const artifact = baseline.collectorArtifact;
-    if (!artifact) throw new Error('缺少固定采集器记录');
-    const exe = resolve(repoRoot, artifact.path),
+    const artifact = await readWinInspectArtifact(repoRoot, 'collectorArtifact');
+    const exe = artifact.path,
       bytes = await readFile(exe);
     if (createHash('sha256').update(bytes).digest('hex') !== artifact.sha256)
       throw new Error('固定采集器 SHA-256 不匹配');

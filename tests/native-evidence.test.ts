@@ -152,12 +152,14 @@ describe('application native routing with synthetic protocol peer and real SQLit
       path: 'opaque:a.txt',
     });
     const task = data<{ id: string }>(response);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(
-      data<Workspace>(await app.invoke({ operation: 'workspace.get' })).tasks.find(
-        (item) => item.id === task.id,
-      ),
-    ).toMatchObject({ state: 'failed' });
+    await expect
+      .poll(
+        async () =>
+          data<Workspace>(await app.invoke({ operation: 'workspace.get' })).tasks.find(
+            (item) => item.id === task.id,
+          )?.state,
+      )
+      .toBe('failed');
   });
   it('does not register failed opens and coalesces concurrent session startup', async () => {
     const bad = join(root, 'bad.img');

@@ -56,8 +56,7 @@ import { EvidenceService } from '@modules/evidence/src/service';
 import { BundleImportService } from '@modules/acquisition/src/bundle';
 import { NativeBundleAdapter } from '@adapters/native-bundle';
 import { CollectionService } from '@modules/acquisition/src/collection';
-import { WindowsCollector } from '@adapters/collector';
-import { probeCollector } from '@adapters/collector-probe';
+import { createWindowsCollection } from '@adapters/wininspect-collection';
 import { AcquisitionService } from '@modules/acquisition/src/service';
 import { OfflineReportService } from '@modules/acquisition/src/offline';
 import { TaskService } from '@modules/tasks/src/service';
@@ -261,9 +260,18 @@ export async function createApplication(options: {
     randomUUID,
     now,
   );
+  const baseline = JSON.parse(
+    await readFile(join(options.repoRoot, 'baseline.lock.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  const collector = createWindowsCollection({
+    dataRoot,
+    repoRoot: options.repoRoot,
+    baseline,
+    sources: () => repository.listEvidence(),
+  });
   const collections = new CollectionService(
     repository,
-    new WindowsCollector(dataRoot, options.repoRoot, () => repository.listEvidence()),
+    collector.port,
     acquisition,
     bundles,
     randomUUID,
@@ -274,9 +282,6 @@ export async function createApplication(options: {
   const capabilities = JSON.parse(
     await readFile(join(options.repoRoot, 'docs/generated/capabilities.json'), 'utf8'),
   ) as Capability[];
-  const baseline = JSON.parse(
-    await readFile(join(options.repoRoot, 'baseline.lock.json'), 'utf8'),
-  ) as Record<string, unknown>;
   const fileOperations = new FileOperationService(evidence, repository, native, now, baseline);
   const appPackage = JSON.parse(await readFile(join(options.repoRoot, 'package.json'), 'utf8'));
   const richPreview = new RichPreviewService(
@@ -391,15 +396,10 @@ export async function createApplication(options: {
       state: 'unavailable',
       detail: '尚未探测原生二进制；源码和插件已固定',
     },
-    {
-      id: 'wininspect',
-      name: 'Windows 现场采集',
-      state: process.platform === 'win32' ? 'unavailable' : 'unsupported',
-      detail: '现场采集 worker 已接入；固定程序尚未探测，处置尚未接入',
-    },
+    collector.initial,
   ];
   async function probe(): Promise<EngineStatus[]> {
-    engines[2] = await probeCollector(options.repoRoot);
+    engines[2] = await collector.probe();
     try {
       await access(cliPath, constants.X_OK);
       const session = new LovelyCarveSession(cliPath, {

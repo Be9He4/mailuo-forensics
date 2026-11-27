@@ -204,7 +204,8 @@ function turn(delta: number) {
           {{ job.days }} 天 · {{ job.attachments ? '附件包' : '仅 JSON' }}
         </span>
         <small class="muted">
-          阶段完成提示 {{ job.completedStages.length }} / 10 · {{ job.stage }}
+          {{ job.worker ? '未报受限的阶段' : '阶段完成提示' }}
+          {{ job.completedStages.length }} / 10 · {{ job.stage }}
         </small>
       </button>
     </div>

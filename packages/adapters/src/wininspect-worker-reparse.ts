@@ -33,6 +33,10 @@ function nativeAssetPath() {
   return fileURLToPath(new URL('../' + win32AttributesAsset, import.meta.url));
 }
 
+export async function verifyInstalledWin32Attributes() {
+  return verifiedWin32AttributesAsset(nativeAssetPath());
+}
+
 function request(root: string, parts: readonly string[]) {
   const windowsRoot = root.replaceAll('/', '\\');
   invariant(

@@ -318,7 +318,8 @@ def package_ntfs_trial(build_receipt, timeline=False, archive_cases=False, recov
     pnpm, node = shutil.which('pnpm'), shutil.which('node')
     assert pnpm and node
     env = os.environ.copy()
-    for key in ('MAILUO_DEV_URL', 'MAILUO_REPO_ROOT', 'MAILUO_DATA_ROOT', 'MAILUO_LC_CLI', 'ELECTRON_RUN_AS_NODE'):
+    for key in ('MAILUO_DEV_URL', 'MAILUO_REPO_ROOT', 'MAILUO_DATA_ROOT', 'MAILUO_LC_CLI', 'ELECTRON_RUN_AS_NODE',
+                'MAILUO_WI_COLLECTOR', 'MAILUO_WI_REQUIRE_NATIVE', 'MAILUO_WI_WORKER_ARTIFACT', 'MAILUO_WI_LEGACY_ARTIFACT'):
         env.pop(key, None)
     run(work, 'pnpm-offline', [pnpm, 'install', '--offline', '--frozen-lockfile', '--ignore-scripts'], unpacked, env)
     run(work, 'build', [pnpm, 'build'], unpacked, env)

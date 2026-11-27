@@ -1,0 +1,568 @@
+diff --git a/src/collect/eventlog.rs b/src/collect/eventlog.rs
+index fab2940..2055b1f 100644
+--- a/src/collect/eventlog.rs
++++ b/src/collect/eventlog.rs
+@@ -876,16 +876,26 @@ pub fn export_evtx(channel: &str, target: &std::path::Path) -> Result<(), String
+ }
+ 
+ pub fn export_evtx_result(channel: &str, target: &std::path::Path) -> windows::core::Result<()> {
++    export_evtx_path(channel, target, true)
++}
++
++pub(crate) fn export_evtx_new(channel: &str, target: &std::path::Path) -> windows::core::Result<()> {
++    export_evtx_path(channel, target, false)
++}
++
++fn export_evtx_path(channel: &str, target: &std::path::Path, overwrite: bool) -> windows::core::Result<()> {
++    use std::os::windows::ffi::OsStrExt;
+     let wc = wide(channel);
+     let wq = wide("*");
+-    let wt = wide(&target.display().to_string());
++    let wt = target.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
++    let flags = EvtExportLogChannelPath.0 | if overwrite { EvtExportLogOverwrite.0 } else { 0 };
+     unsafe {
+         EvtExportLog(
+             None,
+             PCWSTR(wc.as_ptr()),
+             PCWSTR(wq.as_ptr()),
+             PCWSTR(wt.as_ptr()),
+-            EvtExportLogChannelPath.0 | EvtExportLogOverwrite.0,
++            flags,
+         )
+     }
+ }
+diff --git a/src/report.rs b/src/report.rs
+index eda5d96..afb4108 100644
+--- a/src/report.rs
++++ b/src/report.rs
+@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
+ 
+ use crate::collect::{eventlog, files, util};
+ use crate::model::*;
+-use crate::report_snapshot::{csv_tables, fmt, with_bom};
++use crate::report_snapshot::{csv_tables, with_bom};
+ pub use crate::report_snapshot::{html, noteworthy_persist};
+ 
+ #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+@@ -121,26 +121,9 @@ pub fn export(r: &ScanReport, opts: ExportOptions, root: Option<&Path>) -> Resul
+                 let _ = std::fs::copy(&src, task_dir.join(flat));
+             }
+         }
+-        let mut net = String::from("协议\t本地地址\t远程地址\t状态\tPID\t进程\t路径\n");
+-        for c in &r.connections {
+-            let _ = writeln!(net, "{}\t{}:{}\t{}:{}\t{}\t{}\t{}\t{}", c.proto, c.local_addr, c.local_port, c.remote_addr, c.remote_port, c.state, c.pid, c.process, c.path);
++        for (name, bytes) in crate::report_snapshot::evidence_text_tables(r) {
++            let _ = std::fs::write(ev.join(name), bytes);
+         }
+-        let _ = std::fs::write(ev.join("netstat.txt"), with_bom(&net));
+-        let mut dns = String::from("域名\t类型\t解析结果\tTTL\n");
+-        for d in &r.dns_cache {
+-            let _ = writeln!(dns, "{}\t{}\t{}\t{}", d.name, d.rtype, d.data, d.ttl);
+-        }
+-        let _ = std::fs::write(ev.join("dnscache.txt"), with_bom(&dns));
+-        let mut arp = String::from("IP 地址\tMAC 地址\t接口\t状态\t网关\n");
+-        for n in &r.neighbors {
+-            let _ = writeln!(arp, "{}\t{}\t{}\t{}\t{}", n.ip, n.mac, n.interface, n.state, if n.is_gateway { "是" } else { "" });
+-        }
+-        let _ = std::fs::write(ev.join("arp.txt"), with_bom(&arp));
+-        let mut ps = String::from("PID\tPPID\t进程\t用户\t启动时间\t签名\t路径\t命令行\n");
+-        for p in &r.processes {
+-            let _ = writeln!(ps, "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", p.pid, p.ppid, p.name, p.user, fmt(p.start_time), p.sign.label(), p.path, p.cmdline);
+-        }
+-        let _ = std::fs::write(ev.join("processes.txt"), with_bom(&ps));
+     }
+ 
+     write_export_warnings(&dir, &warnings)?;
+diff --git a/src/report_snapshot.rs b/src/report_snapshot.rs
+index 28cdc09..3b5b7df 100644
+--- a/src/report_snapshot.rs
++++ b/src/report_snapshot.rs
+@@ -17,6 +17,31 @@ pub(crate) fn fmt(t: Option<Time>) -> String {
+     t.map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_default()
+ }
+ 
++pub(crate) fn evidence_text_tables(r: &ScanReport) -> [(&'static str, Vec<u8>); 4] {
++    let mut net = String::from("协议\t本地地址\t远程地址\t状态\tPID\t进程\t路径\n");
++    for c in &r.connections {
++        let _ = writeln!(net, "{}\t{}:{}\t{}:{}\t{}\t{}\t{}\t{}", c.proto, c.local_addr, c.local_port, c.remote_addr, c.remote_port, c.state, c.pid, c.process, c.path);
++    }
++    let mut dns = String::from("域名\t类型\t解析结果\tTTL\n");
++    for d in &r.dns_cache {
++        let _ = writeln!(dns, "{}\t{}\t{}\t{}", d.name, d.rtype, d.data, d.ttl);
++    }
++    let mut arp = String::from("IP 地址\tMAC 地址\t接口\t状态\t网关\n");
++    for n in &r.neighbors {
++        let _ = writeln!(arp, "{}\t{}\t{}\t{}\t{}", n.ip, n.mac, n.interface, n.state, if n.is_gateway { "是" } else { "" });
++    }
++    let mut ps = String::from("PID\tPPID\t进程\t用户\t启动时间\t签名\t路径\t命令行\n");
++    for p in &r.processes {
++        let _ = writeln!(ps, "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", p.pid, p.ppid, p.name, p.user, fmt(p.start_time), p.sign.label(), p.path, p.cmdline);
++    }
++    [
++        ("netstat.txt", with_bom(&net)),
++        ("dnscache.txt", with_bom(&dns)),
++        ("arp.txt", with_bom(&arp)),
++        ("processes.txt", with_bom(&ps)),
++    ]
++}
++
+ // ---------------------------------------------------------------- CSV
+ 
+ fn csv_line(fields: &[String]) -> String {
+diff --git a/src/worker/mod.rs b/src/worker/mod.rs
+index ce2f12a..0dbdf23 100644
+--- a/src/worker/mod.rs
++++ b/src/worker/mod.rs
+@@ -397,7 +397,7 @@ fn run<W: Write>(
+         stage_frame(&mut wire, options, step, &summary, issues(rows))?;
+     }
+     let (terminal, code) = match published {
+-        Ok(terminal) => (terminal, 0),
++        Ok(published) => published,
+         Err(error) => {
+             eprintln!("Worker artifact publication: {error}");
+             (
+@@ -417,22 +417,29 @@ fn publish(
+     report: &ScanReport,
+     sources: &mut Vec<Value>,
+     bundle: impl FnOnce(&Path, &ScanReport, &[u8], bool, &mut Vec<Value>) -> io::Result<()>,
+-) -> io::Result<Value> {
++) -> io::Result<(Value, u8)> {
+     let bytes = serde_json::to_vec_pretty(report)?;
+     let mut terminal = json!({
+         "kind": "terminal",
+         "report": output::publish_ref(root, "collection.json", &bytes)?,
+     });
++    let mut exit = 0;
+     if opts.attachments {
+         match bundle(root, report, &bytes, opts.evtx, sources) {
+             Ok(()) => terminal["bundle"] = json!({"relativePath": "worker-output/bundle"}),
+-            Err(e) => sources.push(source(
+-                Stage::Analysis,
+-                "bundle",
+-                "附件包",
+-                "error",
+-                Some(&e.to_string()),
+-            )),
++            Err(e) => {
++                let detail = short(&format!("附件包发布失败：{e}"));
++                eprintln!("Worker attachment publication: {detail}");
++                sources.push(diagnostic_value(Stage::Analysis, collect::diagnostics::Source {
++                    id: "bundle".into(), label: "附件包".into(), count: None,
++                    issue: Some(collect::diagnostics::Issue::io(&e, "写入附件包")),
++                }));
++                // Here access denial concerns the destination, not a restricted source.
++                sources.last_mut().unwrap()["status"] = json!("error");
++                terminal["errorCode"] = json!("BUNDLE_WRITE");
++                terminal["errorMessage"] = json!(detail);
++                exit = 1;
++            }
+         }
+     }
+     let diagnostics = serde_json::to_vec(&json!({
+@@ -445,7 +452,7 @@ fn publish(
+     if partial {
+         terminal["summary"] = json!("部分来源不可读、受限或未能确认完整性；见诊断旁车与报告。");
+     }
+-    Ok(terminal)
++    Ok((terminal, exit))
+ }
+ 
+ pub fn main() -> ExitCode {
+diff --git a/src/worker/output.rs b/src/worker/output.rs
+index 446e379..19120c9 100644
+--- a/src/worker/output.rs
++++ b/src/worker/output.rs
+@@ -16,6 +16,8 @@ use crate::collect::eventlog;
+ use crate::model::{ScanReport, Stage};
+ use crate::report_snapshot;
+ 
++mod evidence;
++
+ const OUTPUT: &str = "worker-output";
+ const CHANNELS: &[&str] = &[
+     "Security",
+@@ -132,6 +134,17 @@ pub(super) fn bundle(
+     bytes: &[u8],
+     evtx: bool,
+     sources: &mut Vec<Value>,
++) -> io::Result<()> {
++    bundle_with(root, report, bytes, evtx, sources, evidence::live)
++}
++
++pub(super) fn bundle_with(
++    root: &Path,
++    report: &ScanReport,
++    bytes: &[u8],
++    evtx: bool,
++    sources: &mut Vec<Value>,
++    live: impl FnOnce(&Path, &ScanReport, &mut String, &mut Vec<String>, &mut Vec<Value>) -> io::Result<()>,
+ ) -> io::Result<()> {
+     let staging = root.join("bundle.tmp");
+     fs::create_dir(&staging)?;
+@@ -148,12 +161,18 @@ pub(super) fn bundle(
+         bundle_bytes(&staging, &format!("csv/{name}"), &bytes, &mut manifest)?;
+     }
+     let mut warnings = Vec::new();
++    live(&staging, report, &mut manifest, &mut warnings, sources)?;
+     if evtx {
+-        fs::create_dir(staging.join("evtx"))?;
++        let evtx_dir = staging.join("evtx");
++        fs::create_dir(&evtx_dir)?;
++        // std filesystem APIs already add the verbatim prefix where necessary. EvtExportLog
++        // takes the target string directly and otherwise fails at MAX_PATH.
++        let verbatim_dir = fs::canonicalize(&evtx_dir)?;
+         for (index, channel) in CHANNELS.iter().enumerate() {
+             let name = format!("evtx/{}.evtx", channel.replace(['/', ' '], "_"));
+             let path = staging.join(&name);
+-            match eventlog::export_evtx_result(channel, &path) {
++            let target = verbatim_dir.join(path.file_name().unwrap());
++            match eventlog::export_evtx_new(channel, &target) {
+                 Ok(()) => {
+                     OpenOptions::new().write(true).open(&path)?.sync_all()?;
+                     let (size, hash) = file_digest(&path)?;
+@@ -168,6 +187,9 @@ pub(super) fn bundle(
+                 }
+                 Err(e) => {
+                     let issue = eventlog::windows_issue(&e, "EvtExportLog");
++                    if matches!(issue.code.as_deref(), Some("2" | "3" | "19" | "39" | "80" | "112" | "123" | "183" | "206" | "1816")) {
++                        return Err(io::Error::other(format!("{name}: {}", issue.detail)));
++                    }
+                     if path.is_file() {
+                         fs::remove_file(&path)?;
+                     }
+diff --git a/src/worker/output/evidence.rs b/src/worker/output/evidence.rs
+new file mode 100644
+index 0000000..b92fef2
+--- /dev/null
++++ b/src/worker/output/evidence.rs
+@@ -0,0 +1,284 @@
++use std::fs::{self, File, OpenOptions};
++use std::io::{self, Read, Write};
++use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
++use std::os::windows::process::CommandExt;
++use std::path::{Path, PathBuf};
++use std::process::Command;
++
++use serde::Deserialize;
++use serde_json::Value;
++use sha2::{Digest, Sha256};
++use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT};
++
++use super::{bundle_bytes, manifest_record};
++use crate::collect::diagnostics::{Issue, Source};
++use crate::collect::util::{system_root, user_profiles};
++use crate::model::{PersistKind, ScanReport, Stage};
++use crate::report_snapshot;
++
++struct Inventory<'a> {
++    manifest: &'a mut String,
++    warnings: &'a mut Vec<String>,
++    sources: &'a mut Vec<Value>,
++}
++
++impl Inventory<'_> {
++    fn record(&mut self, name: &str, count: Option<usize>, issue: Option<Issue>) {
++        if let Some(issue) = &issue {
++            self.warnings.push(format!("{name}: {}", issue.detail));
++        }
++        self.sources.push(super::super::diagnostic_value(Stage::Analysis, Source {
++            id: format!("attachment/{name}"), label: name.into(), count, issue,
++        }));
++    }
++
++    fn copy(&mut self, staging: &Path, name: &str, input: &Path, optional: bool) -> io::Result<()> {
++        let source_result = open_source(input);
++        let mut source = match source_result {
++            Ok(file) => file,
++            Err(e) => {
++                if optional && e.kind() == io::ErrorKind::NotFound {
++                    self.record(name, Some(0), None);
++                } else {
++                    self.record(name, None, Some(Issue::io(&e, "打开现场证据")));
++                }
++                return Ok(());
++            }
++        };
++        let target = staging.join(name);
++        let mut dest = OpenOptions::new().write(true).create_new(true).open(&target)?;
++        let mut size = 0u64;
++        let mut hash = Sha256::new();
++        let mut bytes = [0; 32 * 1024];
++        loop {
++            let n = match source.read(&mut bytes) {
++                Ok(0) => break,
++                Ok(n) => n,
++                Err(e) => {
++                    drop(dest);
++                    fs::remove_file(&target)?;
++                    self.record(name, None, Some(Issue::io(&e, "读取现场证据")));
++                    return Ok(());
++                }
++            };
++            dest.write_all(&bytes[..n])?;
++            hash.update(&bytes[..n]);
++            size += n as u64;
++        }
++        dest.sync_all()?;
++        manifest_record(self.manifest, name, size, &format!("{:x}", hash.finalize()));
++        self.record(name, Some(1), None);
++        Ok(())
++    }
++}
++
++fn reparse(meta: &fs::Metadata) -> bool {
++    meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
++}
++
++fn open_source(source: &Path) -> io::Result<File> {
++    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "证据路径包含重解析点或不是普通文件");
++    if !source.is_absolute() {
++        return Err(invalid());
++    }
++    for path in source.ancestors().skip(1).collect::<Vec<_>>().into_iter().rev() {
++        let m = fs::symlink_metadata(path)?;
++        if reparse(&m) || !m.is_dir() {
++            return Err(invalid());
++        }
++    }
++    let file = OpenOptions::new().read(true)
++        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
++        .open(source)?;
++    let m = file.metadata()?;
++    if reparse(&m) || !m.is_file() {
++        return Err(invalid());
++    }
++    Ok(file)
++}
++
++fn valid_part(part: &str) -> bool {
++    !part.is_empty() && !part.ends_with(['.', ' '])
++        && !part.chars().any(|c| c.is_control() || "\\/:<>\"|?*".contains(c))
++}
++
++fn task_path(task_root: &Path, name: &str) -> Option<(String, PathBuf)> {
++    let rel = name.strip_prefix('\\')?;
++    let parts: Vec<_> = rel.split('\\').collect();
++    if !parts.iter().all(|part| valid_part(part)) {
++        return None;
++    }
++    let path = parts.iter().fold(task_root.to_path_buf(), |p, part| p.join(part));
++    Some((parts.join("_") + ".xml", path))
++}
++
++#[derive(Default, Deserialize)]
++struct TaskInventory {
++    paths: Vec<String>,
++    failures: Vec<TaskFault>,
++}
++
++#[derive(Deserialize)]
++struct TaskFault {
++    scope: String,
++    hresult: i32,
++}
++
++fn visible_tasks(win: &Path) -> io::Result<TaskInventory> {
++    // Ordinary callers can ask the scheduler for their visible tasks even when the
++    // filesystem denies listing System32\Tasks. Query only; export the actual file bytes below.
++    const SCRIPT: &str = r#"
++[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
++$ErrorActionPreference = 'Stop'
++$paths = [Collections.Generic.List[string]]::new()
++$failures = [Collections.Generic.List[object]]::new()
++function Note-Failure($scope, $exception) {
++    $failures.Add(@{scope = $scope; hresult = $exception.GetBaseException().HResult})
++}
++function Read-Folder($folder, $depth) {
++    try { foreach ($task in $folder.GetTasks(1)) { $paths.Add($task.Path) } }
++    catch { Note-Failure $folder.Path $_.Exception }
++    try {
++        foreach ($child in $folder.GetFolders(0)) {
++            if ($child.Path -ieq '\Microsoft') { continue }
++            if ($depth -eq 8) { $failures.Add(@{scope = $child.Path; hresult = 0}); continue }
++            Read-Folder $child ($depth + 1)
++        }
++    } catch { Note-Failure $folder.Path $_.Exception }
++}
++try {
++    $service = New-Object -ComObject Schedule.Service
++    $service.Connect()
++    Read-Folder ($service.GetFolder('\')) 0
++} catch { Note-Failure '\' $_.Exception }
++ConvertTo-Json -Compress -Depth 4 -InputObject @{paths = @($paths.ToArray()); failures = @($failures.ToArray())}
++"#;
++    let output = Command::new(win.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
++        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", SCRIPT])
++        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
++        .output()?;
++    if !output.status.success() {
++        return Err(io::Error::other(format!("读取任务计划程序失败（退出码 {}）", output.status)));
++    }
++    serde_json::from_slice(&output.stdout).map_err(io::Error::other)
++}
++
++pub(super) fn live(
++    staging: &Path, report: &ScanReport, manifest: &mut String,
++    warnings: &mut Vec<String>, sources: &mut Vec<Value>,
++) -> io::Result<()> {
++    let win = PathBuf::from(system_root());
++    let mut inventory = Inventory { manifest, warnings, sources };
++    let tasks = match visible_tasks(&win) {
++        Ok(tasks) => {
++            for fault in tasks.failures {
++                let status = if fault.hresult == 0 {
++                    Issue::new("truncated", format!("超过任务目录深度限制：{}", fault.scope))
++                } else {
++                    Issue::windows(&windows::core::Error::from_hresult(windows::core::HRESULT(fault.hresult)),
++                        &format!("枚举任务计划程序：{}", fault.scope))
++                };
++                inventory.record(&format!("task-inventory/{}", fault.scope), None, Some(status));
++            }
++            tasks.paths
++        }
++        Err(e) => {
++            inventory.record("task-inventory", None, Some(Issue::io(&e, "枚举任务计划程序")));
++            vec![]
++        }
++    };
++    export(staging, report, inventory, &win, user_profiles(), tasks)
++}
++
++fn export(
++    staging: &Path, report: &ScanReport, mut inventory: Inventory<'_>,
++    win: &Path, profiles: Vec<PathBuf>, visible: Vec<String>,
++) -> io::Result<()> {
++    let evidence = staging.join("evidence");
++    fs::create_dir(&evidence)?;
++    for (file, bytes) in report_snapshot::evidence_text_tables(report) {
++        let name = format!("evidence/{file}");
++        bundle_bytes(staging, &name, &bytes, inventory.manifest)?;
++        inventory.record(&name, Some(1), None);
++    }
++    inventory.copy(staging, "evidence/hosts.txt", &win.join(r"System32\drivers\etc\hosts"), false)?;
++    for profile in profiles {
++        let Some(user) = profile.file_name().and_then(|name| name.to_str()).filter(|n| valid_part(n)) else {
++            inventory.record("PowerShell history", None, Some(Issue::new("error", "无效的用户配置目录名称")));
++            continue;
++        };
++        let path = profile.join(r"AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt");
++        inventory.copy(staging, &format!("evidence/PSHistory_{user}.txt"), &path, true)?;
++    }
++    let task_root = win.join(r"System32\Tasks");
++    let mut task_dir = false;
++    let mut task_names = std::collections::HashSet::new();
++    let mut seen = std::collections::HashSet::new();
++    let projected = report.persistence.iter().filter(|item| item.kind == PersistKind::ScheduledTask)
++        .map(|item| item.name.as_str());
++    for (index, task) in projected.chain(visible.iter().map(String::as_str)).enumerate() {
++        let key = task.to_lowercase();
++        if key.starts_with("\\microsoft\\") || !seen.insert(key) {
++            continue;
++        }
++        let Some((mut name, input)) = task_path(&task_root, task) else {
++            inventory.record(&format!("task/{index}"), None,
++                Some(Issue::new("error", format!("无效的计划任务路径：{task}"))));
++            continue;
++        };
++        if !task_dir {
++            fs::create_dir(evidence.join("tasks"))?;
++            task_dir = true;
++        }
++        while !task_names.insert(name.to_lowercase()) {
++            name = format!("{index}-{name}");
++        }
++        inventory.copy(staging, &format!("evidence/tasks/{name}"), &input, false)?;
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::model::PersistItem;
++
++    #[test]
++    fn exports_exact_task_and_text_bytes_and_accounts_for_missing_source() {
++        let temp = super::super::super::tests::Temp::new();
++        let windows = temp.0.join("windows");
++        let staging = temp.0.join("stage");
++        fs::create_dir(&staging).unwrap();
++        let hosts = windows.join(r"System32\drivers\etc");
++        let tasks = windows.join(r"System32\Tasks\Fixture");
++        fs::create_dir_all(&hosts).unwrap();
++        fs::create_dir_all(&tasks).unwrap();
++        fs::write(hosts.join("hosts"), b"127.0.0.1 localhost\r\n").unwrap();
++        let xml = b"\xff\xfe<\0T\0a\0s\0k\0/\0>\0";
++        fs::write(tasks.join("Example"), xml).unwrap();
++        let profiles = [temp.0.join("account"), temp.0.join("no-history")];
++        let history = profiles[0].join(r"AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine");
++        fs::create_dir_all(&history).unwrap();
++        fs::create_dir(&profiles[1]).unwrap();
++        fs::write(history.join("ConsoleHost_history.txt"), b"fixture-history").unwrap();
++        let mut report = ScanReport::default();
++        for name in [r"\Fixture\Example", r"\Fixture\Missing", r"\..\escape", r"\Microsoft\Skip"] {
++            report.persistence.push(PersistItem {
++                kind: PersistKind::ScheduledTask, name: name.into(), location: String::new(),
++                command: String::new(), image: String::new(), sign: crate::model::SignState::NotChecked,
++                enabled: false, extra: String::new(), time: None, risk: crate::model::Severity::Info, reasons: vec![],
++            });
++        }
++        let (mut manifest, mut warnings, mut sources) = (String::new(), Vec::new(), Vec::new());
++        export(&staging, &report, Inventory { manifest: &mut manifest, warnings: &mut warnings, sources: &mut sources },
++            &windows, profiles.to_vec(), vec![r"\Fixture\Example".into()]).unwrap();
++        let relative = "evidence/tasks/Fixture_Example.xml";
++        assert_eq!(fs::read(staging.join(relative)).unwrap(), xml);
++        assert!(manifest.contains(&format!("{relative}\t{}\t{:x}", xml.len(), Sha256::digest(xml))));
++        assert!(manifest.contains("evidence/PSHistory_account.txt"));
++        assert!(!manifest.contains("Missing"));
++        assert_eq!(warnings.len(), 2);
++        assert!(sources.iter().any(|s| s["sourceId"] == "attachment/evidence/tasks/Fixture_Missing.xml" && s["status"] == "error"));
++        assert!(sources.iter().any(|s| s["sourceId"] == "attachment/evidence/PSHistory_no-history.txt" && s["status"] == "empty"));
++    }
++}
+diff --git a/src/worker/tests.rs b/src/worker/tests.rs
+index d5cb387..643b6c6 100644
+--- a/src/worker/tests.rs
++++ b/src/worker/tests.rs
+@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
+ 
+ const ID: &str = "11223344-1234-4567-8123-112233445566";
+ 
+-struct Temp(PathBuf);
++pub(super) struct Temp(pub(super) PathBuf);
+ impl Temp {
+-    fn new() -> Self {
++    pub(super) fn new() -> Self {
+         static COUNTER: AtomicU32 = AtomicU32::new(0);
+         let root = std::env::temp_dir().join(format!(
+             "lwi-worker-{}-{}-测试",
+@@ -161,7 +161,7 @@ fn publishes_synthetic_snapshot_and_diagnostics_after_ordered_frames() {
+             }
+             "合成阶段".into()
+         },
+-        output::bundle,
++        |root, report, bytes, evtx, sources| output::bundle_with(root, report, bytes, evtx, sources, |_, _, _, _, _| Ok(())),
+     )
+     .unwrap();
+     assert_eq!(code, 0);
+@@ -323,7 +323,7 @@ fn stage_counts_include_late_evtx_and_bundle_issues_and_terminal_stays_truthful(
+                 }
+                 Ok(())
+             },
+-        ).unwrap(), 0);
++        ).unwrap(), if include_failure { 1 } else { 0 });
+         let frames: Vec<Value> = std::str::from_utf8(&bytes).unwrap().lines()
+             .map(|line| serde_json::from_str(line).unwrap()).collect();
+         let terminal = frames.last().unwrap();
+@@ -339,5 +339,10 @@ fn stage_counts_include_late_evtx_and_bundle_issues_and_terminal_stays_truthful(
+         assert_eq!(rows[1]["status"], "empty");
+         assert_eq!(rows[1]["recordCount"], "0");
+         assert_eq!(terminal["outcome"], if include_failure || only_truncation { "partial" } else { "complete" });
++        if include_failure {
++            assert_eq!(terminal["errorCode"], "BUNDLE_WRITE");
++            assert!(terminal["report"].is_object() && terminal.get("bundle").is_none());
++            assert!(rows.iter().any(|row| row["sourceId"] == "bundle" && row["status"] == "error"));
++        }
+     }
+ }

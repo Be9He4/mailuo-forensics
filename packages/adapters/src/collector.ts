@@ -1,12 +1,13 @@
 import { spawn, execFile } from 'node:child_process';
 import { mkdir, readFile, copyFile, open, readdir, realpath, lstat } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import type { CollectionJob, EvidenceRecord } from '@contracts';
 import type { CollectorPort } from '@domain/ports';
 import { invariant } from '@domain/errors';
 import { checkedOutputPath } from './output-path';
+import { readWinInspectArtifact } from './wininspect-installation';
 export class WindowsCollector implements CollectorPort {
   constructor(
     private dataRoot: string,
@@ -16,10 +17,8 @@ export class WindowsCollector implements CollectorPort {
   ) {}
   async execute(job: CollectionJob, signal: AbortSignal, publish: (j: CollectionJob) => void) {
     invariant(process.platform === 'win32', 'COLLECTOR_PLATFORM', '现场采集需要 Windows');
-    const baseline = JSON.parse(await readFile(join(this.repoRoot, 'baseline.lock.json'), 'utf8')),
-      artifact = baseline.collectorArtifact;
-    invariant(artifact, 'COLLECTOR_BUILD', '缺少固定采集器构建记录');
-    const exe = resolve(this.repoRoot, artifact.path),
+    const artifact = await readWinInspectArtifact(this.repoRoot, 'collectorArtifact');
+    const exe = artifact.path,
       bytes = await readFile(exe),
       hash = createHash('sha256').update(bytes).digest('hex');
     invariant(hash === artifact.sha256, 'COLLECTOR_CHANGED', '采集器哈希不匹配');

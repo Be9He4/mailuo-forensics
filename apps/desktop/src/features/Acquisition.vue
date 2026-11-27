@@ -13,6 +13,9 @@ import UiDialog from '../ui/UiDialog.vue';
 
 const store = useWorkspace();
 const isWindows = computed(() => store.workspace?.environment.platform === 'win32');
+const collector = computed(() =>
+  store.workspace?.engines.find(({ id }) => id === 'wininspect-worker' || id === 'wininspect'),
+);
 const dialogOpener = shallowRef<HTMLElement>();
 const importOpen = ref(false);
 const sourcePath = ref('');
@@ -94,11 +97,11 @@ function open(id: string) {
     <div v-if="isWindows" class="acquisition-banner panel">
       <div class="acquisition-icon"><MonitorDown :size="22" :stroke-width="1.5" /></div>
       <div>
-        <h2>Windows 现场采集器（LovelyWinInspect）</h2>
-        <p>本机只读状态与报告采集已接入，处置接口尚未接入。</p>
-        <code class="mono">LovelyWinInspect.exe --json result.json --days 1</code>
+        <h2>Windows 现场采集器</h2>
+        <p>{{ collector?.name }} · 使用当前权限读取现场，不执行处置。</p>
       </div>
-      <UiStatus tone="ok">可用</UiStatus>
+      <UiStatus v-if="collector?.state === 'available'" tone="ok">探测通过</UiStatus>
+      <UiStatus v-else-if="collector?.state === 'unsupported'">当前架构不支持</UiStatus>
     </div>
 
     <Collector

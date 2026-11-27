@@ -690,6 +690,34 @@
           "sha256Lf": "74ee87ec8528b543569ecd59e6917050da7738758290fe9e6c99202b1077840e"
         }
       }
+    },
+    {
+      "source": "LovelyWinInspect",
+      "path": "third-party/patches/wininspect-w1-switch-fixes.patch",
+      "sha256": "862457a9c79d35b8bdc9f04856a9c073bece77344f213ad93f114c6d2eb9d87e",
+      "files": {
+        "src/collect/eventlog.rs": {
+          "sha256Lf": "e29917575d8c69d43470db5f20c0bd819ca0d81b84d97ec8afcc027b38d6d6a9"
+        },
+        "src/report.rs": {
+          "sha256Lf": "f788d4e879796d337ce77a31b17e2f32f1e28fcaa6ab5bce6ef1d7fa5476f9ac"
+        },
+        "src/report_snapshot.rs": {
+          "sha256Lf": "ff9d2538839f56a66e3e309a8c5318e8d2970469af89da284a13c891ccc8c8b3"
+        },
+        "src/worker/mod.rs": {
+          "sha256Lf": "c308d943d2475232250765f5a694d2ca4b3a28cbcb9a08d0e6be1a0b44c53509"
+        },
+        "src/worker/output.rs": {
+          "sha256Lf": "f3708f5d3b4a7589905f426973784f3854b84665a5f27ef54037d3db9388337b"
+        },
+        "src/worker/output/evidence.rs": {
+          "sha256Lf": "140315105cdcf10374736439d21e126312ba169d975e1802a8fea55fd10ecc7f"
+        },
+        "src/worker/tests.rs": {
+          "sha256Lf": "417e2d480c88c44fe81674fd21fb273be176a81977dcf78aa0fced7e39c2e469"
+        }
+      }
     }
   ],
   "counts": {
@@ -720,7 +748,7 @@
     "sha256": "79f55ea3339afbb23d909f4fb9e8d4e17e377812e403b112583c037e47b48c2f"
   },
   "offlineWorkerArtifact": {
-    "path": ".work/wi-w3-offline-20261127/target/release/LovelyWinInspectWorker.exe",
-    "sha256": "a7f8253ba7b03de2a36fe9ec0459fc0e49843dd1ea6be9da95f1327dd5092a41"
+    "path": ".work/vm-wi-w1b-switch-20261127/target/release/LovelyWinInspectWorker.exe",
+    "sha256": "a90273472c6865937e83e1bdd01aa9d1f48c8fc59743b7e83b785531608d2553"
   }
 }

@@ -1,5 +1,66 @@
 # 开发状态
 
+### 第 4A 补验：Windows x64 预置 ext4 与生产 Electron 45.0.0
+
+**2026-11-27 · 16／16 项通过（8 项直接通过、8 项修复后通过）。** `main` 快进至 `df61cef`，补齐早先因 `mkfs.ext4`／`debugfs` 受阻的 12 项，再核验 U1–U4。所有脚本通过 `MAILUO_PREBUILT_EXT4_DIR` 使用 [预置目录](../.work/prebuilt-ext4-fixtures/) 的独立副本，并通过 `MAILUO_LC_CLI` 使用第 3 步固定 [Windows x64 Release CLI](../.work/windows-lc-release-20261127/target/x86_64-pc-windows-msvc/release/lovelycarve-cli.exe)，实测 SHA-256 为 `ad766684f403923ab8521fa1d9a12c88d07e6fb97def47d5d227e61256a66e1a`。[环境记录](../.work/windows-ext4-16-20261127/environment.log) · [逐项退出码、终态及原始失败日志索引](../.work/windows-ext4-16-20261127/results.tsv)。
+
+| 组别 | 脚本 | 结果 | 覆盖或修复原因 |
+| --- | --- | --- | --- |
+| E1 | `scripts/verify-lc11-lc13-lc14.ts` | [通过](../.work/windows-ext4-16-20261127/verify-lc11-lc13-lc14.attempt-1.log) | 搜索、CSV、RAW、恢复与原生差分 |
+| E1 | `scripts/smoke-lc11-lc13-lc14-desktop.ts` | [修复后通过](../.work/windows-ext4-16-20261127/smoke-lc11-lc13-lc14-desktop.attempt-2.log) | Windows Release 扫描完成过快；延长合成 RAW 的近似签名段，仍核对 51 个候选及真实暂停／继续 |
+| E2 | `scripts/verify-lc08-lc12-e2.ts` | [通过](../.work/windows-ext4-16-20261127/verify-lc08-lc12-e2.attempt-1.log) | 浏览与时间线原生差分 |
+| E2 | `scripts/smoke-lc08-lc12-e2-desktop.ts` | [通过](../.work/windows-ext4-16-20261127/smoke-lc08-lc12-e2-desktop.attempt-1.log) | 浏览、筛选、导出与迟到回包 |
+| E3 | `scripts/verify-lc08-lc14-e3.ts` | [通过](../.work/windows-ext4-16-20261127/verify-lc08-lc14-e3.attempt-1.log) | 案件事实、卷索引与原生差分 |
+| E3 | `scripts/smoke-lc08-lc14-e3-desktop.ts` | [修复后通过](../.work/windows-ext4-16-20261127/smoke-lc08-lc14-e3-desktop.attempt-6.log) | 原生案件打开后会重载目录；等待新视图再导航 |
+| E4 | `scripts/verify-lc-inspect-e4.ts` | [通过](../.work/windows-ext4-16-20261127/verify-lc-inspect-e4.attempt-1.log) | 检材检视原生差分 |
+| E4 | `scripts/smoke-lc-inspect-e4-desktop.ts` | [通过](../.work/windows-ext4-16-20261127/smoke-lc-inspect-e4-desktop.attempt-5.log) | 检材检视及预览，溯源栏调整后回归 |
+| LC08／LC12 | `scripts/verify-lc08-lc12-fs-forensics.ts` | [通过](../.work/windows-ext4-16-20261127/verify-lc08-lc12-fs-forensics.attempt-1.log) | ADS、目录统计、ext4 jbd2 与原生差分 |
+| LC08／LC12 | `scripts/smoke-lc08-lc12-fs-forensics-desktop.ts` | [修复后通过](../.work/windows-ext4-16-20261127/smoke-lc08-lc12-fs-forensics-desktop.attempt-2.log) | 将同名入口定位限定在已打开的添加检材菜单内 |
+| LC16／LC17 | `scripts/verify-lc16-lc17-plugins.ts` | [通过](../.work/windows-ext4-16-20261127/verify-lc16-lc17-plugins.attempt-1.log) | 构建并实跑 Windows 插件宿主及 DLL，核对 18 项 CLI 入口与任务列表／详情 |
+| LC16／LC17 | `scripts/smoke-lc16-lc17-plugins-desktop.ts` | [修复后通过](../.work/windows-ext4-16-20261127/smoke-lc16-lc17-plugins-desktop.attempt-2.log) | 修复同名入口定位；实际安装、调度、查询、审计和卸载 |
+| U1 | `scripts/smoke-ui-u1.ts` | [修复后通过](../.work/windows-ext4-16-20261127/smoke-ui-u1.attempt-3.log) | 恢复审计依赖；按平台核对采集入口，并断言未发出采集请求 |
+| U2 | `scripts/smoke-ui-u2.ts` | [修复后通过](../.work/windows-ext4-16-20261127/smoke-ui-u2.attempt-2.log) | 恢复审计依赖；原断言通过 |
+| U3 | `scripts/smoke-ui-u3.ts` | [修复后通过](../.work/windows-ext4-16-20261127/smoke-ui-u3.attempt-3.log) | 恢复审计依赖；固定 Windows CSS 视口，保留精确尺寸断言 |
+| U4 | `scripts/smoke-ui-u4.ts` | [修复后通过](../.work/windows-ext4-16-20261127/smoke-ui-u4.attempt-4.log) | 恢复审计依赖；固定 Windows CSS 视口，修复溯源栏时间戳裁切 |
+
+- **生产样式：** `apps/desktop/src/styles/evidence.css` 仅收紧溯源摘要间距，解决 Windows 默认 390 px 检视器中时间戳裁切（实测溢出 5 px → 0 px）。[前](../.work/ui-u4-desktop-6gi7EE/failure.png) · [后](../.work/ui-u4-desktop-Js9oL8/1440-provenance-collapsed.png)。[U4 回执](../.work/ui-u4-desktop-Js9oL8/result.json)：1440×900 文件表 12 行、时间线 5 行、搜索 5 行；三视口双主题共 14 个 CDP 状态无告警、`pageErrors: []`，窄屏预览正文可见高度 482–530 px。
+- **脚本：** `scripts/lc11-lc13-lc14-fixtures.ts` 与 `scripts/smoke-lc11-lc13-lc14-desktop.ts` 仅扩展 Windows 桌面测试自建的 RAW 近似签名段，保留原生差分和 Linux 夹具的原尺寸；`scripts/workbench-navigation.ts` 将添加入口限定到侧栏弹层；`scripts/smoke-lc08-lc14-e3-desktop.ts` 等待案件切换后的视图就绪；`scripts/smoke-ui-u1.ts` 验证 Windows 展开且可用、非 Windows 披露后仍禁用，不触发采集；`scripts/electron-smoke-viewport.ts`、`scripts/smoke-ui-u3.ts` 和 `scripts/smoke-ui-u4.ts` 在 Windows 固定渲染器 CSS 视口，不放宽实际测量阈值。U1–U4 经 `MAILUO_UI_DETECTOR` 启用 [Impeccable Windows x64 0.1.27](https://github.com/pbakaus/impeccable/releases/tag/engine-v0.1.27)，按仓库历史 `b9d9a10` 的校验值验证，[探针回执](../.work/windows-ext4-16-20261127/detector.log)。[U1](../.work/ui-u1-desktop-YYKnzd/result.json)／[U2](../.work/ui-u2-desktop-IFndyQ/result.json) 保留非阻断的字号层级建议。
+- **夹具完整性：** ZIP SHA-256 为 `baf372f588c4585f39bcba57ae0a61eab4be0cd2de72bfa9b79c443beb235831`。运行前 13 个条目逐一匹配 `manifest.json` 的路径、字节数和 SHA-256；运行后这 13 个条目与 `manifest.json` 共 14 个文件前后一致。[前](../.work/windows-ext4-16-20261127/fixtures-before.tsv) · [后](../.work/windows-ext4-16-20261127/fixtures-after.tsv) · [核验结果](../.work/windows-ext4-16-20261127/fixture-integrity.log)。
+- **最终检查：** [`pnpm check`](../.work/windows-ext4-16-20261127/pnpm-check-final.log) 通过模块边界、类型、70 个测试文件（595 项通过，3 项跳过）及生产构建；[`python scripts/upstream_patches.py`](../.work/windows-ext4-16-20261127/upstream-patches.log) 通过。未扫描宿主磁盘、访问用户现有检材或执行现场采集／处置；`.work/` 产物未纳入 Git，`third-party/`、固定基线锁、子模块指针与 schema v10 未改。
+
+### WI VM-1B：三个阻断项已修复，Windows 默认切换为 Worker
+
+**2026-11-27 · Windows x64 快照 VM、Medium 普通权限。** 第 25 份锁定补丁 [`wininspect-w1-switch-fixes.patch`](../third-party/patches/wininspect-w1-switch-fixes.patch) SHA-256 `862457a9c79d35b8bdc9f04856a9c073bece77344f213ad93f114c6d2eb9d87e`；[新版 Release Worker](../.work/vm-wi-w1b-switch-20261127/target/release/LovelyWinInspectWorker.exe) SHA-256 `a90273472c6865937e83e1bdd01aa9d1f48c8fc59743b7e83b785531608d2553`。Rust/MSVC 1.99.1；[Worker PE](../.work/vm-wi-w1b-switch-20261127/worker-pe.log) 为 x64 Console，无 DXGI、D3D11、DComp、DWrite 导入，[依赖树](../.work/vm-wi-w1b-switch-20261127/worker-cargo-tree.log) 无 GPUI。旧 GUI Release [重新编译](../.work/vm-wi-w1b-switch-20261127/legacy-build-final.log)通过；生产回滚和现场对照继续使用旧锁定二进制。
+
+| 复验 | 结果 |
+| --- | --- |
+| [两版真实 `--days 1` 对照](../.work/vm-wi-w1b-switch-20261127/comparison.json) | 退出码均 0、报告顶层字段一致。账户 7、基线 102、文件 11、注册表 1354 逐条相同；进程、连接和 PowerShell 事件等顺序实采差异逐字段登记。Wire 1.0.0 的 14 帧及 10 个阶段与诊断一致；Security 5 次查询与 EVTX 导出均为 `access-denied / 5`，终态 `partial`。 |
+| 现场文本与任务 XML | 两版共有 6 个文本证据、9 个 EVTX。普通令牌不能枚举 `System32\Tasks`，旧版未导出任务 XML；Worker 通过任务计划程序只读发现可见任务，导出 4 份原始 XML，禁用、无触发器的自有夹具与源文件字节相同。两个不可读配置文件的历史各记 `access-denied / 5` 和导出警告。所有已发布附件清单、大小、SHA-256 均匹配；[EVTX 回读](../.work/vm-wi-w1b-switch-20261127/evtx-readback.json)确认 7 个通道含一日窗之外记录。自有任务夹具已清理。 |
+| 附件写失败 | 真实附件暂存写冲突返回 1、stderr 非空；终态 `partial / BUNDLE_WRITE`，旁车有 `bundle:error`，报告和旁车摘要匹配，不引用未发布的包。[回执](../.work/vm-wi-w1b-switch-20261127/write-collision-bundle/result.json)。ACL、Junction、报告写冲突分别仍失败并非零退出。 |
+| EVTX 长路径和取消 | 命令行复验中 260、263、283、287 UTF-16 单元的 4 个目标全部成功；默认桌面布局中 264–294 单元的 6 个目标全部成功，均无 Windows 错误 3。真实 AbortSignal 经 `taskkill /T /F` 终止 Worker 和已观察到的子进程，无存活；报告、包、附件各导入 0 项。[取消回执](../.work/vm-wi-w1b-switch-20261127/cancel/result.json)。 |
+| Electron 45.0.0 普通目录生产布局 | 默认启动真实单天采集，显示逐源诊断，打开本次报告并完成 W3 派生研判、16 文件重导出；原报告 SHA-256 不变、`pageErrors: 0`。清单已验证，33 个产物通过大小/摘要核对，另有 1 个控制清单；部分状态来自来源拒读而非文件核验失败。[回执](../.work/vm-wi-w1b-switch-20261127/desktop-final/result.json) · [逐源诊断](../.work/vm-wi-w1b-switch-20261127/desktop-final/diagnostics.png) · [派生研判](../.work/vm-wi-w1b-switch-20261127/desktop-final/derived-analysis.png) · [重导出](../.work/vm-wi-w1b-switch-20261127/desktop-final/snapshot-export.png)。 |
+
+**显式回滚：** 关闭应用，在启动应用的 PowerShell 设置 `$env:MAILUO_WI_COLLECTOR='legacy'` 后重启；移除变量并重启恢复 Worker。旧版 [生产布局探针实测](../.work/vm-wi-w1b-switch-20261127/desktop/rollback.json)通过，不自动回退；W3 离线能力继续用锁定 Worker。[发布构建与原生程序布置](acceptance/WI-W1-WORKER-PROTOCOL.md#windows-生产构建与回滚)。
+
+**最终检查：** [`pnpm check`](../.work/vm-wi-w1b-switch-20261127/pnpm-check.log) 通过（71 个测试文件、598 通过、3 跳过；强制原生校验生产构建通过）；[Worker Rust 17 项](../.work/vm-wi-w1b-switch-20261127/worker-test.log)通过；[`upstream_patches.py`](../.work/vm-wi-w1b-switch-20261127/upstream-patches.log) 和 [`verify-patches.py`](../.work/vm-wi-w1b-switch-20261127/patch-replay.log) 验证 25 份补丁、106 个文件和干净 CRLF 基线逐阶段回放。前 24 份补丁、Cargo.lock、固定提交、子模块指针和 schema v10 不变。未运行管理员矩阵、原生交互 GUI 采集、WI14 或全盘扫描。
+
+### WI VM-1：受控单天采集对照，生产暂不切换
+
+**2026-11-27 · VMware Windows x64 快照 VM，普通权限（Medium；Administrators 为 deny-only）。** 新旧产物均匹配指定 SHA-256；本轮只运行受控 `--days 1` 采集，未运行提升令牌矩阵、原生交互 GUI 采集、WI14 或全盘扫描。[结构化对照与回执索引](../.work/vm-wi-w1-switch-20261127/comparison.json)。
+
+| 验收项 | 真实结果 |
+| --- | --- |
+| 新旧报告 | 两者退出 0，顶层字段一致。账户 7、基线 102、文件 11、注册表 1354 条逐条相同；持久化均 375（372 条相同）；事件均 12、研判均 14、时间线均 18，不同的事件及派生条目对应两次现场快照中不同的 PowerShell 4104 记录。主机标识一致，启动时刻估计值和已运行秒数有差别；进程数 192→191、连接 205→187、DNS 39→36，不能将顺序实采当成同一快照回放。 |
+| W1/W2 标准流及逐源诊断 | Wire 1.0.0 共 14 帧，序号和运行 ID 连续一致，10 个阶段的受限计数与旁车吻合，报告及旁车长度和 SHA-256 匹配；常规运行 stderr 为空。128 个源结果：49 已读、21 可读无命中、12 拒绝、1 通道缺失、45 未确认或不适用。Security 5 次查询及 1 次 EVTX 导出全部为 `access-denied / 5`，终态为 `partial`。 |
+| W3 现场附件与 EVTX | 短输出路径下，两版的 10 个通道均为 9 个 EVTX 加 1 条 Security 导出警告；两包清单覆盖完整，逐文件大小和 SHA-256 匹配，包内报告与对应独立报告字节相同。保存的 EVTX 每版 8 个可读有记录、1 个可读为空；每版有 7 个含一日窗之前的记录，`--days 1` 不截断整通道导出。[EVTX 回读](../.work/vm-wi-w1-switch-20261127/evtx-readback.json)。旧版有 6 个文本证据文件，Worker 全部缺失；两版此次均未产出任务 XML，而锁定 Worker 源码没有任务 XML 导出路径。 |
+| AbortSignal 取消 | [真实 Worker 回执](../.work/vm-wi-w1-switch-20261127/cancel/result.json)：采集已发阶段帧时触发取消，实际 `stopWindowsWorker` / `taskkill /T /F` 停止 Worker 和已观测到的 `conhost.exe`，无已观测进程存活；SQLite 报告、附件包和附件均为 0。 |
+| 写失败和越界 | ACL 拒绝创建目录与 Junction 分别报 `RUN_DIRECTORY`、退出 1，Junction 指向目录为空；报告临时文件冲突报 `ARTIFACT_WRITE`、退出 1，均有 stderr、不发布成功引用。**附件暂存写冲突未通过：**旁车记录 `bundle:error`、无附件引用、终态 `partial`，但退出 **0** 且 stderr 为空，不满足本次写失败必须非零退出的要求。[附件冲突回执](../.work/vm-wi-w1-switch-20261127/write-collision-bundle/result.json)。 |
+| Electron 45.0.0 候选闭环 | 隔离普通目录生产构建中，锁定 Worker 与 `file-attributes.exe` 的部署路径和完整性校验通过；同一真实采集任务完成报告及附件包关联入库，重开隔离工作区后查看逐源诊断和本次报告，使用其 `finished` 完成离线派生研判，发布并逐项核对 16 个只读重导出文件，原入库报告 SHA-256 不变，0 `pageErrors`。[回执](../.work/vm-wi-w1-switch-20261127/desktop/result.json) · [逐源诊断](../.work/vm-wi-w1-switch-20261127/desktop/diagnostics.png) · [研判](../.work/vm-wi-w1-switch-20261127/desktop/derived-analysis.png) · [重导出](../.work/vm-wi-w1-switch-20261127/desktop/snapshot-export.png)。**桌面附件仍受阻：** 目标路径长 260–287 个 UTF-16 单元的 4 个 EVTX 返回 Windows 错误 3；相同通道在短输出路径下成功。此闭环仅验收隔离候选布局，不等于正式包验收；候选 UI 仍展示旧版命令提示。 |
+
+**切换决定：** 生产继续使用锁定的 `WindowsCollector` / `LovelyWinInspect.exe --json`，无需回滚，未新增生产开关。下一版 Worker 须补齐受控文本／任务 XML 附件、区分来源拒读与附件持久化失败（保留可信报告并返回非零）、修正实际桌面布局中的 EVTX 长路径处理；以新锁定产物复验后，再验收显式旧版回滚、界面实际采集器标识和最终包的原生程序位置。
+
+**最终基线检查：** [`pnpm check`](../.work/vm-wi-w1-switch-20261127/pnpm-check.log) 通过模块边界、类型、70 个测试文件（595 通过、3 跳过）及生产构建；[`python scripts/upstream_patches.py`](../.work/vm-wi-w1-switch-20261127/upstream-patches.log) 通过。固定上游提交、子模块指针、24 份锁定补丁和 schema v10 未改。
+
 ### WI W3：离线派生研判与只读重导出
 
 **2026-11-27 · Windows x64 合成验收通过。** 在「现场采集 → 报告浏览」打开已导入报告：

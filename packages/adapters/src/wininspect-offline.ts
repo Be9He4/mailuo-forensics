@@ -11,7 +11,6 @@ import {
   wiOfflineManifest,
   wiOfflineReceipt,
   wiWorkerRelativePathSchema,
-  wiWorkerSha256Schema,
   type WiOfflineAction,
   type WiOfflineReceipt,
   type WiOfflineResult,
@@ -19,7 +18,8 @@ import {
 import type { ReportOfflinePort } from '@domain/ports';
 import { AppError, errorMessage, invariant } from '@domain/errors';
 import { checkedWorkerDirectory, verifyWorkerFile } from './wininspect-worker-artifacts';
-import { probeWinInspectWorker, type WinInspectWorkerArtifact } from './wininspect-worker-probe';
+import { probeWinInspectWorker } from './wininspect-worker-probe';
+import { readWinInspectArtifact } from './wininspect-installation';
 import { checkWin32ReparsePoints } from './wininspect-worker-reparse';
 import { parseLosslessJson } from '@domain/json';
 
@@ -93,26 +93,17 @@ export async function checkedSnapshotDestination(path: string, protectedRoots: r
 
 type Peer = (args: string[]) => Promise<string>;
 
-async function configuredWorker(repoRoot: string): Promise<WinInspectWorkerArtifact> {
-  const lock = JSON.parse(await readFile(join(repoRoot, 'baseline.lock.json'), 'utf8'));
-  const artifact = lock.offlineWorkerArtifact;
-  invariant(
-    artifact &&
-      typeof artifact.path === 'string' &&
-      wiWorkerSha256Schema.safeParse(artifact.sha256).success,
-    'WI_OFFLINE_UNAVAILABLE',
-    '缺少锁定的离线 Worker；请构建并安装 WI W3 产物',
-  );
-  return { path: resolve(repoRoot, artifact.path), sha256: artifact.sha256 };
-}
-
 async function launch(repoRoot: string, args: string[]) {
   invariant(
     process.platform === 'win32' && process.arch === 'x64',
     'WI_OFFLINE_UNAVAILABLE',
     '离线 Worker 需要 Windows x64',
   );
-  const artifact = await configuredWorker(repoRoot);
+  const artifact = await readWinInspectArtifact(repoRoot, 'offlineWorkerArtifact').catch((error) => {
+    if (error instanceof AppError && error.code === 'WI_WORKER_BUILD')
+      throw new AppError('WI_OFFLINE_UNAVAILABLE', error.message);
+    throw error;
+  });
   const result = await probeWinInspectWorker(artifact);
   invariant(
     result.descriptor?.capabilities.offlineSnapshot &&

@@ -1,7 +1,7 @@
 import { access, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { probeCollector } from '@adapters/collector-probe';
+import { createWindowsCollection } from '@adapters/wininspect-collection';
 const baseline = JSON.parse(await readFile('baseline.lock.json', 'utf8'));
 console.log('脉络智证环境检查');
 console.log(
@@ -36,4 +36,10 @@ try {
 } catch {
   console.log('CLI binary: unavailable');
 }
-console.log(JSON.stringify(await probeCollector(resolve('.')), null, 2));
+const collector = createWindowsCollection({
+  repoRoot: resolve('.'),
+  dataRoot: resolve('.'),
+  baseline,
+  sources: () => [],
+});
+console.log(JSON.stringify(await collector.probe(), null, 2));

@@ -1,6 +1,6 @@
 # LovelyWinInspect Console Worker · Wire Spec 1.0.0
 
-只有以 `complete` 或 `partial` 结束的采集，才可导入**通过回读核验的报告文件**。stdout 只传进度和终态引用，stderr 只留诊断。Linux 前置实现已可用合成子进程验证这一接口；默认生产仍使用固定的 `LovelyWinInspect.exe --json`。
+只有以 `complete` 或 `partial` 结束的采集，才可导入**通过回读核验的报告文件**。stdout 只传进度和终态引用，stderr 只留诊断。VM-1B 后，Windows 生产桌面默认使用固定 Console Worker；旧版 `LovelyWinInspect.exe --json` 通过显式回滚设置保留。
 
 运行时 schema 和阶段键以 [wininspect-worker.ts](../../packages/contracts/src/wininspect-worker.ts) 为准。以下命令、字段和退出规则用于实现独立 Windows console binary。
 
@@ -95,12 +95,20 @@ W2 的事件源按通道及查询区分。条数是该查询成功解析的事�
 
 已请求附件但未发布可用附件包，或附件清单/包内报告不匹配时，已验证的权威报告仍保留为 `partial`。取消在报告入库前生效：一旦进入提交，任务不再接受取消，等待关联附件核验完成。
 
+附件来源拒读或缺失按项写入旁车及导出警告，从清单中排除未成功发布的文件；不把来源受限当成持久化失败。附件暂存/发布失败时，仍核验并发布权威报告与旁车，输出 `partial / BUNDLE_WRITE`，stderr 保留原因，进程退出 1，且终态不引用未发布的包。EVTX 走整通道导出，独立于 `--days` 查询窗口；仅传入 Windows API 的目标使用扩展绝对路径，清单仍用普通相对路径。
+
 ## Windows x64 对接清单
 
 1. 在固定源码上拆出可选 GUI Cargo feature 和 console binary；复用采集、模型、研判和导出逻辑，不链接 GPUI，不串入更新、DXGI、GUI 设置或处置。保留原 GUI / `--json` Release 构建。
 2. 构建 Windows x64 console Release，核对 PE 子系统和依赖，锁定独立二进制 SHA-256。主应用组合时把可信绝对路径和摘要交给 `WinInspectWorker` / `probeWinInspectWorker`；现有 `collectorArtifact` 和默认入口保持原样，直到切换验收。
 3. **2B 已验证：** [Win32 属性辅助程序](#windows-x64-属性辅助程序)接入默认 Worker 路径检查。Windows x64 用 Junction 和合成标准流／产物验证拒绝、非 ASCII 与长路径、适配器导入和零导入、真实 `taskkill /T /F` 自有进程树停止，以 2A 固定产物只跑真实 `--describe`。
 4. **切换前：** 在明确授权的隔离 Windows x64 环境，用同一可控场景对比原 GUI、原 `--json` 与 console `collect` 的输出、退出码和回滚入口；覆盖空源、权限缺失、原子发布、实际标准流与附件导入。核验最终生产包的辅助程序与 Worker 完整性及执行路径；通过后再切换默认采集器。
+
+### Windows 生产构建与回滚
+
+Windows x64 发布构建先设 `$env:MAILUO_WI_REQUIRE_NATIVE='1'` 再运行 `pnpm build`。构建从锁定路径取 Worker 和旧版 EXE；打包机也可用 `MAILUO_WI_WORKER_ARTIFACT`、`MAILUO_WI_LEGACY_ARTIFACT` 提供这两个**完全相同的锁定产物**。构建校验摘要后将两者和 `file-attributes.exe` 放进 `dist/native/win32-x64/`。仅源码的开发构建可以缺 EXE，但不能实采。若使用 ASAR，三个 EXE 都须解包到对应的 `app.asar.unpacked/dist/native/win32-x64/`。
+
+需要回滚现场采集时，关闭应用，在启动应用的同一 PowerShell 设置 `$env:MAILUO_WI_COLLECTOR='legacy'` 后重启。移除此环境变量并重启即可恢复 Worker 默认路径。回滚只影响现场采集；离线派生研判和重导出仍使用固定 Worker。缺失文件、摘要错误和探针失败不会触发自动回滚。
 
 ### Windows x64 属性辅助程序
 
