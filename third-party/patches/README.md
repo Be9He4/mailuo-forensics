@@ -1,6 +1,6 @@
 # 固定上游的本地补丁
 
-LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应用下列 17 份补丁。baseline.lock.json 记录补丁及 75 份不同文件的逐阶段／最终 LF SHA-256，bootstrap 和盘点脚本会核验；重叠文件按最后生效阶段核验工作树。
+LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应用下列 18 份补丁。baseline.lock.json 记录补丁及 76 份不同文件的逐阶段／最终 LF SHA-256，bootstrap 和盘点脚本会核验；重叠文件按最后生效阶段核验工作树。
 
 1. lovelycarve-folder-boundary.patch：0.1.4 的目录、实际根身份和 iOS blob 读取修复，0.2.1 未修改。SHA-256：22a6f7afe566d34b58403a89ac307b91b03dc35016c9376521cfb201576ddae2。
 2. lovelycarve-file-jobs.patch：原生单文件后台任务；0.2.1 在 export 模式增加 expectedParent（path、device、fileId），创建暂存前核对并固定 Windows 目录路径至发布结束。SHA-256：776fecbf6c25cf5e3e4ad9c35c3b90f219e8aca2ea8f87f0ae26a780ff5a81b5。
@@ -42,6 +42,8 @@ LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应
 
 第 12–17 份与验收登记使用的候选原件逐字节相同，原件保留在 `third-party/candidate-patches/`。新阶段不增加 CLI 命令；当前仍为 181 条（174 条上游命令和 7 条本地扩展）。
 
+18. `lovelycarve-windows-cli-data-home.patch`：Windows 的系统 Known Folder 查询忽略 `XDG_DATA_HOME`。独立 CLI 显式接受绝对目录 `LOVELYCARVE_CLI_DATA_HOME`，让应用把案件登记簿和已安装插件放在工作区；给出非绝对目录时不回落到系统目录。未指定时保留上游默认行为，Linux 和 Tauri 桌面宿主不变。新能力通过 `system get` 宣告，不增加命令。前 17 份补丁、固定提交和 Cargo.lock 不变。
+
 ## LovelyWinInspect
 
 固定提交 525087c48a96967705936ed2de3c736385e69931；一项独立补丁 wininspect-headless-exit-code.patch。0.8.0 仅修复 JSON 序列化／写入失败的进程退出码，主程序区分未选 headless、成功和失败，保留原采集流程／格式和原生 0.1.1。三个合成单测、真实 Release 写入失败退出 1、当前权限一天采集及报告导入通过。SHA-256：2170b14288ac883c586a28084cb7be6d4f1e63a104bcb41548fcbf3f32f6d798。详见 baseline.lock.json、IMPLEMENTATION-0.8.0.md；多来源重放独立核验 WI 与 LC，不修改 LC 既有十一补丁。
@@ -52,4 +54,6 @@ LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应
 
 0.9.0 追加第三项 WI 补丁 wininspect-export-root.patch：headless --export-root 接受显式绝对目录且必须伴随 --export，参数错误在采集前返回非零；未传时保持原 CLI 默认目录行为。应用始终传自有目录，避免回退桌面。新增参数单测，原生版本仍 0.1.1。0.9.0 当时合计十四补丁／三十三文件，阶段哈希见 baseline.lock.json（0.9.0 当时 LC 十一补丁与二进制不变）。
 
-当前两上游合计 20 份锁定补丁／77 个不同文件。
+4. `wininspect-console-worker.patch`（WI W1 / 2A）：保留默认 `gui` 与 `LovelyWinInspect --json`，新增可用 `--no-default-features --bin LovelyWinInspectWorker` 构建的独立 Windows x64 Console 入口。复用固定报告模型、采集及渲染，新增 Wire Spec 1.0.0、事件查询诊断、受控目录内原子发布和只读附件；不链接 GPUI、DXGI、更新、GUI 配置或处置。仍不能逐源确认的旧采集结果标为部分完成。固定提交、Cargo.lock、原三个 WI 补丁及生产默认采集器均不变。SHA-256：`7f0ef4b6c696c6e496cc59da986c3e4125d63f20cf6c355291c2099c836367bc`；涉及 14 个文件，阶段与最终 LF 哈希见 `baseline.lock.json`。
+
+当前两上游合计 22 份锁定补丁／90 个不同文件。

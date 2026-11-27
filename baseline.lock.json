@@ -499,6 +499,19 @@
       }
     },
     {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-windows-cli-data-home.patch",
+      "sha256": "d1e6f9a0e175e97e034ffea6839df59d4cff766f6d0b79200f89b64da9ea06e7",
+      "files": {
+        "src-tauri/src/cli/native.rs": {
+          "sha256Lf": "814d0cbff42bc3a98efa2c65f241e662102863ebadd8bc6af98ac5feedc6cbf1"
+        },
+        "src-tauri/src/host.rs": {
+          "sha256Lf": "2e348ad6be768cfafae280b4d83cae878cc11872c85e43997032887c5866bd3d"
+        }
+      }
+    },
+    {
       "source": "LovelyWinInspect",
       "path": "third-party/patches/wininspect-headless-exit-code.patch",
       "sha256": "2170b14288ac883c586a28084cb7be6d4f1e63a104bcb41548fcbf3f32f6d798",
@@ -528,6 +541,55 @@
       "files": {
         "src/main.rs": {
           "sha256Lf": "77e929cb58ea4e832d16cdba6b6c1c9c50123fc1cdbfdec2af8d6409d81e6f9b"
+        }
+      }
+    },
+    {
+      "source": "LovelyWinInspect",
+      "path": "third-party/patches/wininspect-console-worker.patch",
+      "sha256": "7f0ef4b6c696c6e496cc59da986c3e4125d63f20cf6c355291c2099c836367bc",
+      "files": {
+        "Cargo.toml": {
+          "sha256Lf": "eade943f91c4e5714e10a6f82104d9e30d72847f1c14f1faa5820ed2b6d0bc04"
+        },
+        "build.rs": {
+          "sha256Lf": "bfce74e3320745635f3e4f838b4bd0503b6a3cf45ea4372794c866017fa5337c"
+        },
+        "src/assets.rs": {
+          "sha256Lf": "30cfb1474bd041845fce1d7e44cd4604e6c6b24073b23f2e1ec48ae4f70938b1"
+        },
+        "src/collect/baseline.rs": {
+          "sha256Lf": "00a6bf80699695d858b05bad91b7a8107ddd34fbc08afffea5a9370dfe5fb4d4"
+        },
+        "src/collect/eventlog.rs": {
+          "sha256Lf": "501a51ba1a1f7136e702c4a45f1af5e236b5ce3f9ddada30eab2dc70e8f0fb8a"
+        },
+        "src/collect/mod.rs": {
+          "sha256Lf": "7ee35141a5933157fa404a1b4c1b3c6a5952b37b687d497779679c7ee055122c"
+        },
+        "src/collect/util.rs": {
+          "sha256Lf": "b1a26d9a63406560deee519efbc3436a3499d75ca70a1314478b5c3994ecadaf"
+        },
+        "src/main.rs": {
+          "sha256Lf": "7625d0ede96a5a2cde2ff31fff5e1a1f24c2c0c381b7d8aa0f9e3e7a59055c3a"
+        },
+        "src/report.rs": {
+          "sha256Lf": "82bed6e3ed8e9d0f5a7fa18170586d1e52841e02b288d32fcad36b9510a3a5a8"
+        },
+        "src/report_snapshot.rs": {
+          "sha256Lf": "ba64c4e878d0418bcb0adcc18beb64202350be4cf89bc411e2cf34a29f6d0269"
+        },
+        "src/worker/mod.rs": {
+          "sha256Lf": "62f4b2f7f30401332827c19ebff47f5095ddce5498a0c499159d17df06167f0d"
+        },
+        "src/worker/output.rs": {
+          "sha256Lf": "40a2e2f928a182479a22cd0b0f4f5e953252d628e4ceaac54fa8f9ce645e20d0"
+        },
+        "src/worker/tests.rs": {
+          "sha256Lf": "3a47f00fa48a48a6046bfd30c2d49cc4c50ac3fd4cf8a05143226926cbc34532"
+        },
+        "src/worker_main.rs": {
+          "sha256Lf": "97386ddb5f725d14fb54b29ea8a0b1cf6e00dd4ded30f86a43d56e505f26572c"
         }
       }
     }

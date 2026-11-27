@@ -22,27 +22,34 @@ def wrap(key, nonce, data):
     return nonce + cipher.digest() + encrypted
 
 
-def encrypted_ntfs(plain, number, method=0x8002, sector_size=512, metadata_copies=1):
+def encrypted_ntfs(plain, number, method=0x8002, sector_size=512, metadata_copies=1, extra_protectors=0):
     assert len(plain) % sector_size == 0
     salt, vmk, fvek = bytes([0x37 + number]) * 16, bytes([0x46 + number]) * 32, bytes([0x13 + number]) * 16
     if method in (0x8004, 0x8005):
         from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
         key_size = 32 if method == 0x8004 else 64
         fvek = hashlib.sha512(b'mailuo-independent-xts-' + bytes([number])).digest()[:key_size]
-    group = 111111 * number
-    initial = hashlib.sha256(struct.pack('<8H', *([group // 11] * 8))).digest()
-    last = bytes(32)
-    for counter in range(0x100000):
-        last = hashlib.sha256(last + initial + salt + struct.pack('<Q', counter)).digest()
     metadata = len(plain)
     relocated = metadata + 65536 * metadata_copies
     length = relocated + sector_size
-    protector = bytes([number]) * 16 + bytes(10) + struct.pack('<H', 0x0800)
-    protector += entry(0, 3, (struct.pack('<I', 0x1000) if metadata_copies > 1 else bytes(4)) + salt)
     vmk_data = entry(0, 1, struct.pack('<I', 0x2000) + vmk) if metadata_copies > 1 else bytes(12) + vmk
-    protector += entry(0, 5, wrap(last, bytes([0x57 + number]) * 12, vmk_data))
+
+    def recovery_protector(group, identifier, key_salt, nonce):
+        initial = hashlib.sha256(struct.pack('<8H', *([group // 11] * 8))).digest()
+        last = bytes(32)
+        for counter in range(0x100000):
+            last = hashlib.sha256(last + initial + key_salt + struct.pack('<Q', counter)).digest()
+        protector = bytes([identifier]) * 16 + bytes(10) + struct.pack('<H', 0x0800)
+        protector += entry(0, 3, (struct.pack('<I', 0x1000) if metadata_copies > 1 else bytes(4)) + key_salt)
+        protector += entry(0, 5, wrap(last, bytes([nonce]) * 12, vmk_data))
+        return entry(2, 8, protector)
+
     entries = entry(15, 15, struct.pack('<QQ', relocated, sector_size))
-    entries += entry(2, 8, protector)
+    # Alternate valid protectors precede the tested password so the actual
+    # native KDF remains in flight long enough to exercise the cancel button.
+    for i in range(extra_protectors):
+        entries += recovery_protector(444444, 0x70 + i, bytes([0x80 + i]) * 16, 0x90 + i)
+    entries += recovery_protector(111111 * number, number, salt, 0x57 + number)
     key_data = bytes(12) + fvek + bytes(16) if method == 0x8002 else entry(0, 1, struct.pack('<I', method) + fvek)
     if metadata_copies > 1:
         key_data = entry(0, 1, struct.pack('<I', method) + fvek)
@@ -147,7 +154,8 @@ def main():
         (output / 'matrix.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
         print(output / 'three-bitlocker.img')
         return
-    volumes = [encrypted_ntfs(plain, 1), encrypted_ntfs(plain, 2)]
+    extra_protectors = 4 if '--extra-recovery-protectors' in sys.argv[2:] else 0
+    volumes = [encrypted_ntfs(plain, 1, extra_protectors=extra_protectors), encrypted_ntfs(plain, 2)]
     # Plain FAT12 comes from the existing first-party builder at verification time.
     disk = mbr(volumes)
     (output / 'two-bitlocker.img').write_bytes(disk)

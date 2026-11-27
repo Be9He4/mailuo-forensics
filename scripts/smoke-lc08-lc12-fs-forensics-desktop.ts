@@ -1,4 +1,9 @@
-import { chooseEvidenceEntry, dockTab, openDockTab, openInspectorTab } from './workbench-navigation';
+import {
+  chooseEvidenceEntry,
+  dockTab,
+  openDockTab,
+  openInspectorTab,
+} from './workbench-navigation';
 /** Exercise the workbench against the production Electron and the pinned native CLI. */
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
@@ -12,7 +17,11 @@ console.log(f.root);
 const before = await sourceHashes(f.sources);
 const env = { ...process.env, MAILUO_DATA_ROOT: f.workspace } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({ args: [resolve('.')], env });
+delete env.MAILUO_DEV_URL;
+const app = await electron.launch({
+  args: [resolve('.'), `--user-data-dir=${join(f.root, 'profile')}`],
+  env,
+});
 const page = await app.firstWindow();
 page.setDefaultTimeout(25_000);
 const pageErrors: string[] = [];

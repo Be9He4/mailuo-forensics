@@ -81,9 +81,9 @@ const uuidSegment = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export async function caseRegistry(root: string, session: Send) {
   invariant(
-    process.platform === 'linux',
+    process.platform === 'linux' || process.platform === 'win32',
     'CASE_REGISTRY_UNSUPPORTED',
-    '仅 Linux 已验证原生登记簿的工作区隔离方式',
+    '此平台未验证原生登记簿的工作区隔离方式',
   );
   const path = await workspacePath(
     root,
@@ -150,7 +150,7 @@ export async function runNativeSystem(
   invariant(
     desktopReveal && process.platform === 'win32',
     'REVEAL_UNSUPPORTED',
-    '此环境无法确认文件管理器定位；请复制工作区路径。Windows 桌面入口待复验。',
+    '此环境无法确认文件管理器定位；请复制工作区路径。',
   );
   try {
     await session.request('system paths reveal', { path, select: false });

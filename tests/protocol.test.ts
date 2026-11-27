@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { LovelyCarveSession } from '@adapters/lovelycarve';
 
 const sessions: LovelyCarveSession[] = [];
-function session(timeoutMs = 2000, version?: number) {
+function session(timeoutMs = 2000, version?: number, requireScopedCaseHome = false) {
   const instance = new LovelyCarveSession(process.execPath, {
     prefixArgs: [
       resolve('tests/fixtures/protocol-peer.mjs'),
@@ -11,6 +11,7 @@ function session(timeoutMs = 2000, version?: number) {
     ],
     timeoutMs,
     requireV3: version !== undefined,
+    requireScopedCaseHome,
   });
   sessions.push(instance);
   return instance;
@@ -57,6 +58,20 @@ describe('CLI v3 adapter using an explicitly synthetic test peer', () => {
     const peer = session(2000, 2);
     await expect(peer.request('one')).rejects.toMatchObject({ code: 'ENGINE_PROTOCOL_VERSION' });
     await expect(peer.request('history')).rejects.toMatchObject({ code: 'ENGINE_SESSION_CLOSED' });
+  });
+  it('keeps registry commands off the wire when the CLI cannot isolate its data home', async () => {
+    const peer = session(2000, 3, true);
+    for (const command of [
+      'cases create',
+      'cases open',
+      'cases list',
+      'cases edit',
+      'cases delete',
+    ])
+      await expect(peer.request(command)).rejects.toMatchObject({
+        code: 'CASE_REGISTRY_UNSUPPORTED',
+      });
+    await expect(peer.request('history')).resolves.toEqual(['system get', 'history']);
   });
   it('rejects a forged correlation ID and retires the session', async () => {
     const peer = session(2000, 3);

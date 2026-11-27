@@ -74,10 +74,10 @@ def ext4_fixture():
     for path, extra in [(image, ['-d', str(tree), '-N', '24000']), (no_journal, ['-O', '^has_journal'])]:
         with path.open('wb') as disk:
             disk.truncate(40 * 1024 * 1024)
-        subprocess.run(['/usr/sbin/mkfs.ext4', '-q', '-F', '-b', '1024', '-E', 'lazy_itable_init=0,lazy_journal_init=0', *extra, str(path)], check=True)
+        subprocess.run(['mkfs.ext4.exe' if sys.platform == 'win32' else '/usr/sbin/mkfs.ext4', '-q', '-F', '-b', '1024', '-E', 'lazy_itable_init=0,lazy_journal_init=0', *extra, str(path)], check=True)
 
     def physical(logical):
-        value = subprocess.check_output(['/usr/sbin/debugfs', '-R', f'bmap <8> {logical}', str(image)], text=True, stderr=subprocess.DEVNULL)
+        value = subprocess.check_output(['debugfs.exe' if sys.platform == 'win32' else '/usr/sbin/debugfs', '-R', f'bmap <8> {logical}', str(image)], text=True, stderr=subprocess.DEVNULL)
         assert re.fullmatch(r'[1-9][0-9]*\n', value)
         return int(value)
 

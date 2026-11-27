@@ -20,6 +20,7 @@ execFileSync('python', [
   resolve(vhdx ? 'scripts/synthetic-bitlocker-vhdx.py' : 'scripts/synthetic-bitlocker.py'),
   join(root, 'fixture'),
   ...(matrix ? ['--matrix'] : []),
+  ...(process.platform === 'win32' && !matrix ? ['--extra-recovery-protectors'] : []),
 ]);
 await cp(
   join(
@@ -60,7 +61,7 @@ async function terminal(predicate: (t: any) => boolean) {
   throw new Error('desktop task deadline');
 }
 async function launch() {
-  app = await electron.launch({ args: [resolve('.')], cwd: resolve('.'), env });
+  app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], cwd: resolve('.'), env });
   page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
 }
@@ -193,7 +194,8 @@ try {
   assert.equal(await page!.getByLabel('当前分区').inputValue(), second);
   await page!
     .getByRole('region', { name: '原生检材搜索' })
-    .getByText('分区 part:' + second, { exact: false })
+    .locator('.search-scope')
+    .filter({ hasText: ` · 卷 part:${second} · ` })
     .waitFor();
   await page!.getByRole('button', { name: '重新打开', exact: true }).click();
   await page!.getByLabel('当前分区').selectOption(first);

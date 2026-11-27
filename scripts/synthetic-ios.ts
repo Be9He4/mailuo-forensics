@@ -9,9 +9,11 @@ export function mintSlowIos(source: string) {
     'python',
     [
       '-c',
-      "import sys,pathlib; p=sys.argv[1]; out=sys.argv[2]; s=pathlib.Path(p).read_text(encoding='utf-8').replace('DPIC = 1_000','DPIC = 2_000_000'); sys.argv=[p,out]; exec(compile(s,p,'exec'),{'__name__':'__main__','print':lambda *a,**k:None})",
+      "import sys,pathlib; p,out,dpic=sys.argv[1:]; s=pathlib.Path(p).read_text(encoding='utf-8').replace('DPIC = 1_000','DPIC = '+dpic); sys.argv=[p,out]; exec(compile(s,p,'exec'),{'__name__':'__main__','print':lambda *a,**k:None})",
       generator,
       source,
+      // A fast Windows Release job can finish the smaller fixture before the UI sends cancellation.
+      process.platform === 'win32' ? '12_000_000' : '2_000_000',
     ],
     { encoding: 'utf8' },
   );

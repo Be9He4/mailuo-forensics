@@ -25,8 +25,14 @@ const env = { ...process.env, MAILUO_DATA_ROOT: join(meta.root, 'workspace') } a
   string
 >;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({ args: [resolve('.')], env });
+delete env.MAILUO_DEV_URL;
+const app = await electron.launch({
+  args: [resolve('.'), `--user-data-dir=${join(meta.root, 'electron-profile')}`],
+  env,
+});
 try {
+  const electronVersion = await app.evaluate(() => process.versions.electron);
+  assert.match(electronVersion, /^45\./);
   const page = await app.firstWindow(),
     errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

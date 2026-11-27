@@ -25,9 +25,14 @@ const pluginInstallRoot = (dataRoot: string) =>
   join(pluginDataHome(dataRoot), 'app.lovelycarve', 'plugins');
 
 export function pluginSessionEnv(dataRoot: string): NodeJS.ProcessEnv {
-  // The pinned Linux CLI derives its install root from XDG_DATA_HOME, not
-  // LOVELYCARVE_PLUGIN_DIR (which only adds a discovery root).
-  return { ...process.env, XDG_DATA_HOME: pluginDataHome(dataRoot) };
+  const home = pluginDataHome(dataRoot);
+  // Windows Known Folders ignore XDG_DATA_HOME; the patched standalone CLI
+  // accepts an explicit data home for both the case registry and plugins.
+  return {
+    ...process.env,
+    XDG_DATA_HOME: home,
+    ...(process.platform === 'win32' ? { LOVELYCARVE_CLI_DATA_HOME: home } : {}),
+  };
 }
 
 export const needsPluginCase = (operation: PluginAnalysisRequest['operation']) =>

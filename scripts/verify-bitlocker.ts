@@ -25,7 +25,7 @@ const source = join(root, 'mixed.img');
 await writeFile(source, mixed);
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 const before = sha(mixed),
-  cli = resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe');
+  cli = resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe');
 const work = join(root, 'workspace');
 let app = await createApplication({ dataRoot: work, repoRoot: resolve('.') });
 const data = (r: any): any => {

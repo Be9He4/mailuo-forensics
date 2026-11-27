@@ -22,6 +22,7 @@ const env = {
   LOVELYCARVE_PLUGIN_HOST: f.host,
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
+delete env.MAILUO_DEV_URL;
 env.LOVELYCARVE_PLUGIN_DIR = f.discovery;
 const app = await electron.launch({
   args: [resolve('.'), `--user-data-dir=${join(f.root, 'profile')}`],

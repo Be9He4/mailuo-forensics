@@ -1,4 +1,4 @@
-/** Production Electron 45 / fixed Linux CLI. Only isolated synthetic fixture bytes. */
+/** Production Electron 45 / fixed CLI. Only isolated synthetic fixture bytes. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import type { AppRequest, CaseRecord, TimezoneState } from '@contracts';
 import { hold, observeReportIpc, release, requests, waitHeld } from '../tests/report-ipc-timing';
 import { openDockTab } from './workbench-navigation';
 
-assert(process.platform === 'linux' && process.env.MAILUO_LC_CLI, 'Set the fixed Linux CLI');
+assert(process.env.MAILUO_LC_CLI, 'Set the fixed CLI via MAILUO_LC_CLI');
 const out = process.env.MAILUO_SMOKE_OUTPUT_DIR ?? (await mkdtemp(resolve('.work/ui-u6-p1-')));
 const root = await mkdtemp(join(out, 'search-'));
 const source = join(root, 'source'),

@@ -1,4 +1,4 @@
-/** Production Electron 45 and fixed Linux CLI; exercise real IPC with two synthetic mirrors. */
+/** Production Electron 45 and fixed native CLI; exercise real IPC with two synthetic mirrors. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -68,6 +68,7 @@ const pendingOps = [
   'evidence.nativeImages',
   'cases.nativeEvidenceList',
   'evidence.closeNative',
+  'system.pathsReveal',
 ];
 const registry = page.locator('.native-case-registry');
 const images = registry.getByRole('list', { name: '已加载检材', exact: true });
@@ -192,11 +193,21 @@ try {
   await paths.getByRole('button', { name: '查询路径' }).click();
   await expect(paths.getByRole('status')).toContainText('路径不存在');
   await paths.getByRole('button', { name: '定位工作区目录' }).click();
-  await expect(paths.getByRole('alert')).toContainText('REVEAL_UNSUPPORTED');
-  await page.screenshot({ path: join(root, '03-controlled-paths.png'), fullPage: true });
-  checks.push(
-    'controlled path metadata works; Linux reveal reports its actual capability boundary',
+  if (process.platform === 'win32') {
+    await expect(paths.getByRole('status').filter({ hasText: '定位请求' })).toContainText(
+      '已向系统文件管理器提交定位请求。',
+    );
+    checks.push('LC-137: Windows CLI submitted Explorer reveal for the synthetic workspace only');
+  } else {
+    await expect(paths.getByRole('alert')).toContainText('REVEAL_UNSUPPORTED');
+    checks.push('LC-137: Linux reveal reports its capability boundary without launching a shell');
+  }
+  assert.deepEqual(
+    (await requests(app)).filter((request) => request.operation === 'system.pathsReveal'),
+    [{ operation: 'system.pathsReveal', target: 'workspace' }],
   );
+  await page.screenshot({ path: join(root, '03-controlled-paths.png'), fullPage: true });
+  checks.push('controlled path metadata works');
 
   assert.deepEqual(await hashes(), before);
   assert.deepEqual(pageErrors, []);

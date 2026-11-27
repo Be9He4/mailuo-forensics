@@ -1,4 +1,4 @@
-/** Real application/SQLite verification, reuses an existing report without new collection. */
+/** Real application/SQLite verification. Supports an entirely synthetic run. */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -125,17 +125,32 @@ try {
   checks.push(
     '20 categories, filter-before-pagination, original row identity, exact BOM raw, legacy get and case isolation',
   );
-  const live = JSON.parse(await readFile('artifacts/wininspect-0.8.0-live.json', 'utf8'));
-  const privateRoot = resolve('.work', live.privateRunId);
-  assert(privateRoot.startsWith(resolve('.work') + '\\'));
-  const liveBytes = await readFile(join(privateRoot, 'report.json')),
-    hash = createHash('sha256').update(liveBytes).digest('hex');
-  assert.equal(hash, '55e5e838a18681d595313ae2f0cec53c12eb1bd6e976fd431655bbab21542465');
-  const source = parseLosslessJson(liveBytes.toString('utf8')) as any;
+  const syntheticOnly = process.env.MAILUO_REPORT_SYNTHETIC_ONLY === '1';
+  let reportPath: string, expectedHash: string;
+  if (syntheticOnly) {
+    reportPath = join(root, 'synthetic-roundtrip.json');
+    const report = syntheticReport();
+    report.host.hostname = 'SYNTHETIC-ROUNDTRIP';
+    report.errors = Array.from({ length: 5 }, (_, i) => `SYNTHETIC ERROR ${i}`);
+    report.log_gaps = ['SYNTHETIC GAP 0', 'SYNTHETIC GAP 1'];
+    const bytes = Buffer.from(JSON.stringify(report, null, 2));
+    expectedHash = createHash('sha256').update(bytes).digest('hex');
+    await writeFile(reportPath, bytes);
+  } else {
+    const live = JSON.parse(await readFile('artifacts/wininspect-0.8.0-live.json', 'utf8'));
+    const privateRoot = resolve('.work', live.privateRunId);
+    assert(privateRoot.startsWith(resolve('.work') + '\\'));
+    reportPath = join(privateRoot, 'report.json');
+    expectedHash = '55e5e838a18681d595313ae2f0cec53c12eb1bd6e976fd431655bbab21542465';
+  }
+  const reportBytes = await readFile(reportPath);
+  const hash = createHash('sha256').update(reportBytes).digest('hex');
+  assert.equal(hash, expectedHash);
+  const source = parseLosslessJson(reportBytes.toString('utf8')) as any;
   const actual = await invoke({
     operation: 'acquisition.import',
     caseId,
-    path: join(privateRoot, 'report.json'),
+    path: reportPath,
   });
   const identity = { caseId, reportId: actual.id };
   const s = await invoke({ operation: 'acquisition.summary', ...identity });
@@ -157,7 +172,7 @@ try {
   }
   assert.equal(
     (await invoke({ operation: 'acquisition.raw', ...identity })).raw,
-    liveBytes.toString('utf8'),
+    reportBytes.toString('utf8'),
   );
   await app.close();
   app = await createApplication({ dataRoot: join(root, 'workspace'), repoRoot: resolve('.') });
@@ -167,12 +182,12 @@ try {
   );
   assert.equal(
     createHash('sha256')
-      .update(await readFile(join(privateRoot, 'report.json')))
+      .update(await readFile(reportPath))
       .digest('hex'),
     hash,
   );
   checks.push(
-    'existing real report SHA unchanged, every category count and last row independently compared, 5 native errors and 2 gaps preserved, restart',
+    `${syntheticOnly ? 'generated synthetic' : 'existing real'} report SHA unchanged, every category count and last row compared, 5 errors and 2 gaps preserved, restart`,
   );
   await writeFile(
     `artifacts/report-${version}-api.json`,
@@ -182,7 +197,7 @@ try {
         executed: true,
         checks,
         reportSha256: hash,
-        captureVersion: '0.8.0',
+        ...(syntheticOnly ? { syntheticOnly: true } : { captureVersion: '0.8.0' }),
         privateWorkspace: root.split(/[\\/]/).at(-1),
         hostCollectionExecuted: false,
         schema: 10,

@@ -15,7 +15,7 @@ import type {
   TimezoneState,
   TaskRecord,
 } from '@contracts';
-import { makeTimezoneFixtures } from './lc20-timezone-fixtures';
+import { makeTimezoneFixtures, timezoneFixtureFraction } from './lc20-timezone-fixtures';
 import { waitFileTask } from './verify-file-operations';
 
 const cli = process.env.MAILUO_LC_CLI;
@@ -162,8 +162,8 @@ try {
   assert.match(initial.effective.zone, /^TZif:sha256:[0-9a-f]{64}$/);
   assert.equal(initial.candidates[0].configuration, 'root/etc/localtime');
   const dst = {
-    'winter.txt': '2023-12-31T19:00:00.123456789-05:00',
-    'summer.txt': '2024-06-30T20:00:00.123456789-04:00',
+    'winter.txt': `2023-12-31T19:00:00.${timezoneFixtureFraction}-05:00`,
+    'summer.txt': `2024-06-30T20:00:00.${timezoneFixtureFraction}-04:00`,
   };
   const first = await compareFiles(e, imageId, dst);
   const file = first['winter.txt'];
@@ -177,8 +177,8 @@ try {
   for (const [zone, expected] of [
     ['evidence', dst],
     ['America/New_York', dst],
-    ['+05:45', { 'winter.txt': '2024-01-01T05:45:00.123456789+05:45' }],
-    ['UTC', { 'winter.txt': '2024-01-01T00:00:00.123456789+00:00' }],
+    ['+05:45', { 'winter.txt': `2024-01-01T05:45:00.${timezoneFixtureFraction}+05:45` }],
+    ['UTC', { 'winter.txt': `2024-01-01T00:00:00.${timezoneFixtureFraction}+00:00` }],
     ['auto', dst],
   ] as const) {
     assert.deepEqual(
@@ -254,7 +254,9 @@ try {
   await persist('Asia/Shanghai', 'image');
   await reopen();
   assert.equal((await compareState(e, imageId)).effective.source, 'imageSetting');
-  await compareFiles(e, imageId, { 'winter.txt': '2024-01-01T08:00:00.123456789+08:00' });
+  await compareFiles(e, imageId, {
+    'winter.txt': `2024-01-01T08:00:00.${timezoneFixtureFraction}+08:00`,
+  });
   await persist('auto', 'image');
   await reopen();
   assert.equal((await compareState(e, imageId)).effective.source, 'caseSetting');
@@ -298,7 +300,10 @@ try {
       if (path === f.conflict) assert.deepEqual(state.unresolvedVolumes, ['root']);
     }
     await compareFiles(other, otherImage, {
-      'winter.txt': source === 'fallback' ? file.modifiedAt : '2024-01-01T08:00:00.123456789+08:00',
+      'winter.txt':
+        source === 'fallback'
+          ? file.modifiedAt
+          : `2024-01-01T08:00:00.${timezoneFixtureFraction}+08:00`,
     });
     reports.push({ sample: relative(f.sources, path), state });
     await call({ operation: 'evidence.closeNative', evidenceId: other.id });

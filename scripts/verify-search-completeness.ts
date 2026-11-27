@@ -17,7 +17,7 @@ const made = spawnSync('python', ['-c', py, join(source, 'synthetic.ab')], { enc
 assert.equal(made.status, 0, made.stderr);
 console.log(made.stdout.trim());
 
-const exe = resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe');
+const exe = resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe');
 const oldExe = resolve(process.env.MAILUO_PREVIOUS_LC_CLI ?? 'artifacts/cli-0.3.1/lovelycarve-cli.exe');
 let live: LovelyCarveSession | undefined;
 const application = (path: string) =>

@@ -138,7 +138,8 @@ try {
   await query.fill('LC-082');
   await expect(page.getByText('双平台已验', { exact: true })).toBeVisible();
   await query.fill('LC-011');
-  await expect(page.getByText('已盘点（待接入）', { exact: true })).toBeVisible();
+  await expect(page.getByText('153/153 项已接入', { exact: true })).toBeVisible();
+  await expect(page.getByText(/limited · 已有端到端入口/)).toBeVisible();
   await query.clear();
   const modules = page.getByRole('region', { name: '引擎功能模块' });
   await expect(modules.getByText('提供案件列表、创建与删除的 IPC 接口。')).toBeVisible();

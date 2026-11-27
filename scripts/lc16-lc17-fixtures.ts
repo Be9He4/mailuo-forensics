@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, cp, mkdir, mkdtemp, truncate, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fixturePython } from './fixture-python';
 
 export const linuxinfoId = 'org.lovelycarve.linuxinfo';
 export const linuxAnalyzer = `${linuxinfoId}/linuxbaseinfo`;
@@ -37,12 +38,14 @@ export async function makePluginFixture(label: string) {
       stdio: 'inherit',
     },
   );
-  const host = join(target, 'debug/lc-plugin-host');
+  const windows = process.platform === 'win32';
+  const host = join(target, 'debug', windows ? 'lc-plugin-host.exe' : 'lc-plugin-host');
+  const libraryName = windows ? 'linuxinfo.dll' : 'liblinuxinfo.so';
   await access(host, constants.X_OK);
   const pkg = join(root, 'package');
   await mkdir(pkg);
-  const library = join(pkg, 'liblinuxinfo.so');
-  await cp(join(target, 'debug/liblinuxinfo.so'), library);
+  const library = join(pkg, libraryName);
+  await cp(join(target, 'debug', libraryName), library);
   await cp(join(upstream, 'linuxinfo/plugin.toml'), join(pkg, 'plugin.toml'));
   await cp(join(upstream, 'linuxinfo/locales'), join(pkg, 'locales'), { recursive: true });
   await writeFile(
@@ -51,8 +54,8 @@ export async function makePluginFixture(label: string) {
   );
   const archive = join(root, 'linuxinfo.lcpkg');
   execFileSync(
-    'python3',
-    ['-m', 'zipfile', '-c', archive, 'plugin.toml', 'schema.json', 'locales', 'liblinuxinfo.so'],
+    fixturePython(),
+    ['-m', 'zipfile', '-c', archive, 'plugin.toml', 'schema.json', 'locales', libraryName],
     { cwd: pkg },
   );
   const broken = join(root, 'broken.lcpkg');
@@ -65,7 +68,15 @@ export async function makePluginFixture(label: string) {
   const image = join(root, 'synthetic-linux.img');
   await writeFile(image, '');
   await truncate(image, 32 * 1024 * 1024);
-  execFileSync('/usr/sbin/mkfs.ext4', ['-q', '-F', '-L', 'lc17fs', '-d', files, image]);
+  execFileSync(windows ? 'mkfs.ext4' : '/usr/sbin/mkfs.ext4', [
+    '-q',
+    '-F',
+    '-L',
+    'lc17fs',
+    '-d',
+    files,
+    image,
+  ]);
   const direct = join(root, 'direct');
   await mkdir(direct);
   const discovery = join(root, 'discovery');

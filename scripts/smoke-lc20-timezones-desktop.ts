@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { observeReportIpc, hold, waitHeld, release } from '../tests/report-ipc-timing';
-import { makeTimezoneFixtures } from './lc20-timezone-fixtures';
+import { makeTimezoneFixtures, timezoneFixtureFraction } from './lc20-timezone-fixtures';
 
 assert(process.env.MAILUO_LC_CLI, 'Set MAILUO_LC_CLI to the fixed LovelyCarve CLI');
 const f = await makeTimezoneFixtures('desktop');
@@ -15,7 +15,11 @@ const env = { ...process.env, TZ: 'Pacific/Honolulu', MAILUO_DATA_ROOT: f.worksp
   string
 >;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({ args: [resolve('.')], env });
+delete env.MAILUO_DEV_URL;
+const app = await electron.launch({
+  args: [resolve('.'), `--user-data-dir=${join(f.root, 'profile')}`],
+  env,
+});
 const page = await app.firstWindow();
 page.setDefaultTimeout(12_000);
 const pageErrors: string[] = [];
@@ -27,7 +31,7 @@ const inspector = page.locator('.inspector-pane');
 const input = panel.getByLabel('时区或策略', { exact: true });
 const scope = panel.getByLabel('作用域', { exact: true });
 const save = panel.getByRole('button', { name: '保存时区', exact: true });
-const original = '2024-01-01T00:00:00.123456789+00:00';
+const original = `2024-01-01T00:00:00.${timezoneFixtureFraction}+00:00`;
 
 async function openFixtureDirectory() {
   // Logical sources can be listed either directly or under a native volume node.
@@ -79,8 +83,8 @@ try {
   await openInspectorTab(page, '属性与时间');
 
   for (const [zone, display] of [
-    ['Asia/Shanghai', '2024-01-01T08:00:00.123456789+08:00'],
-    ['+05:45', '2024-01-01T05:45:00.123456789+05:45'],
+    ['Asia/Shanghai', `2024-01-01T08:00:00.${timezoneFixtureFraction}+08:00`],
+    ['+05:45', `2024-01-01T05:45:00.${timezoneFixtureFraction}+05:45`],
     ['UTC', original],
   ]) {
     await apply(zone);
@@ -95,7 +99,7 @@ try {
     await props.getByText(display, { exact: true }).first().waitFor();
     assert.match(
       await props.innerText(),
-      /源修改时间（原始值）\s*2024-01-01T00:00:00.123456789\+00:00/,
+      new RegExp(`源修改时间（原始值）\\s*${original.replace('.', '\\.').replace('+', '\\+')}`),
     );
     await openInspectorTab(page, '文本');
     const provenance = inspector.locator('.preview-meta-bar');
@@ -122,7 +126,7 @@ try {
     .getByText('summer.txt', { exact: true })
     .waitFor();
   await apply('auto');
-  await listTime('winter.txt', '2023-12-31T19:00:00.123456789-05:00');
+  await listTime('winter.txt', `2023-12-31T19:00:00.${timezoneFixtureFraction}-05:00`);
 
   await apply('Asia/Shanghai', 'image');
   await panel
@@ -134,7 +138,7 @@ try {
   await page.keyboard.press('Escape');
   await openFixtureDirectory();
   await apply('Asia/Shanghai', 'image');
-  await listTime('winter.txt', '2024-01-01T08:00:00.123456789+08:00');
+  await listTime('winter.txt', `2024-01-01T08:00:00.${timezoneFixtureFraction}+08:00`);
   await summary.filter({ hasText: /Asia\/Shanghai · 检材设置/ }).waitFor();
 
   await observeReportIpc(app);
@@ -151,7 +155,7 @@ try {
   await page.getByRole('button', { name: '重新打开', exact: true }).click();
   await openFixtureDirectory();
   await summary.filter({ hasText: /Asia\/Shanghai · 检材设置/ }).waitFor();
-  await listTime('winter.txt', '2024-01-01T08:00:00.123456789+08:00');
+  await listTime('winter.txt', `2024-01-01T08:00:00.${timezoneFixtureFraction}+08:00`);
 
   // A held GET from this generation must not reopen or update a released panel.
   await hold(app, 'timezones.get');

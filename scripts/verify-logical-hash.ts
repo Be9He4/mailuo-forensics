@@ -154,7 +154,7 @@ try {
   await mkdir(raceRoot);
   const native = new NativeEvidenceAdapter(
     raceRoot,
-    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+    resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
   );
   try {
     await native.open(big);
@@ -187,7 +187,7 @@ try {
   );
   // Real protocol ordering: an immediately queried task exists and terminal success already contains its result.
   const cli = new LovelyCarveSession(
-    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+    resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
     { cwd: root, timeoutMs: 15_000 },
   );
   try {
@@ -221,7 +221,7 @@ try {
   const auditSource = join(root, 'audit.img');
   await writeFile(auditSource, data);
   const auditCli = new LovelyCarveSession(
-    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+    resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
     { cwd: root, timeoutMs: 15_000 },
   );
   let auditSnapshot: any;

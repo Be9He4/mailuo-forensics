@@ -16,7 +16,7 @@ const destination = join(root, 'desktop-output');
 await mkdir(destination, { recursive: true });
 const env = { ...process.env, MAILUO_DATA_ROOT: join(root, 'workspace') } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({ args: [resolve('.')], env });
+const app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env });
 const page = await app.firstWindow(),
   errors: string[] = [];
 const call = async (operation: string, args: any = {}): Promise<any> => {

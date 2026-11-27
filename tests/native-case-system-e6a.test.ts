@@ -229,7 +229,7 @@ describe('controlled paths and session scope', () => {
     expect(await sourceState(join(work, 'escape'), [entry])).toBe('unverified');
   });
 
-  it.runIf(process.platform === 'linux')(
+  it.runIf(process.platform === 'linux' || process.platform === 'win32')(
     'rejects a corrupt registry instead of accepting upstream empty output',
     async () => {
       const root = await fixture();

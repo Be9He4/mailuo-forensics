@@ -47,18 +47,24 @@ try {
     [3, 3, 2, 1],
   );
   checks.push('real disappeared file fails individually; later file succeeds; duplicate removed');
+  const longOutput = process.platform === 'win32' ? join(root, 'output-'.repeat(13)) : root;
+  if (longOutput !== root) await mkdir(longOutput);
   const exported = await waitFileTask(
     app,
     (
       await invoke('files.batchExport', {
         evidenceId: e.id,
         paths: nodes.map((n) => n.path),
-        destinationRoot: root,
+        destinationRoot: longOutput,
       })
     ).id,
   );
   assert.equal(exported.state, 'succeeded', JSON.stringify(exported));
   const manifest = JSON.parse(await readFile(exported.batch!.manifest!, 'utf8'));
+  if (process.platform === 'win32') {
+    assert(manifest.items.some((item: any) => item.operation.destination.length >= 260));
+    assert(manifest.items.every((item: any) => !item.operation.destination.startsWith('\\\\?\\')));
+  }
   for (const item of manifest.items) {
     assert.equal(item.historySaved, true);
     const record = item.operation;

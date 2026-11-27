@@ -27,7 +27,7 @@ const options: { cwd: string; timeoutMs: number }[] = [];
 const live: LovelyCarveSession[] = [];
 const native = new NativeEvidenceAdapter(
   work,
-  resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
   (exe, cwd) => {
     const opt = { cwd, timeoutMs: 60000 };
     options.push(opt);

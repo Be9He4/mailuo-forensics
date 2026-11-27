@@ -1,0 +1,28 @@
+diff --git a/src-tauri/src/cli/native.rs b/src-tauri/src/cli/native.rs
+--- a/src-tauri/src/cli/native.rs
++++ b/src-tauri/src/cli/native.rs
+@@ -85,6 +85,7 @@
+         "version": catalog.version,
+         "platform": std::env::consts::OS,
+         "standalone": !cfg!(feature = "desktop"),
++        "cliDataHomeOverride": cfg!(target_os = "windows"),
+         "timestampDisplay": {"option": "--timezone", "default": "auto", "commands": ["files list", "files get", "files tree list"],
+             "settings": "timezones set <zone> --scope session|case|image", "inspect": "timezones get",
+             "originalField": "timestampsOriginal", "originalsOnlyWhenDifferent": true, "provenanceField": "timestampDisplay", "provenanceScope": "response",
+diff --git a/src-tauri/src/host.rs b/src-tauri/src/host.rs
+--- a/src-tauri/src/host.rs
++++ b/src-tauri/src/host.rs
+@@ -110,6 +110,13 @@
+ /// directory joined with the bundle identifier, matching Tauri's
+ /// `app_data_dir()` for this application.
+ pub fn default_app_data_dir() -> Option<PathBuf> {
++    // Known Folder lookup on Windows ignores XDG_DATA_HOME. Embedded CLI
++    // clients can opt into their own registry and plugin data directory.
++    #[cfg(target_os = "windows")]
++    if let Some(home) = std::env::var_os("LOVELYCARVE_CLI_DATA_HOME") {
++        let home = PathBuf::from(home);
++        return home.is_absolute().then(|| home.join(APP_IDENTIFIER));
++    }
+     dirs::data_dir().map(|directory| directory.join(APP_IDENTIFIER))
+ }
+ 

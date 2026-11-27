@@ -3,11 +3,12 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fixturePython } from './fixture-python';
 
 export async function makeFilesystemFixtures(label: string) {
   await mkdir('.work', { recursive: true });
   const root = await mkdtemp(resolve('.work', `lc08-lc12-${label}-`));
-  execFileSync('python3', [resolve('scripts/make-lc08-lc12-fixtures.py'), root], {
+  execFileSync(fixturePython(), [resolve('scripts/make-lc08-lc12-fixtures.py'), root], {
     stdio: 'inherit',
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
   });

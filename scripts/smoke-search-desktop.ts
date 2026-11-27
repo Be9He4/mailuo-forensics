@@ -26,7 +26,7 @@ delete env.ELECTRON_RUN_AS_NODE;
 let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
 const errors: string[] = [];
 try {
-  app = await electron.launch({ args: [resolve('.')], env });
+  app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env });
   let page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.getByRole('button', { name: '创建案件', exact: true }).first().click();
@@ -127,7 +127,7 @@ try {
   await openInspectorTab(page, '十六进制');
   await expect(preview.locator('mark')).toHaveCount(6);
   await app.close();
-  app = await electron.launch({ args: [resolve('.')], env });
+  app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env });
   page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.getByRole('button', { name: '检材分析', exact: true }).click();

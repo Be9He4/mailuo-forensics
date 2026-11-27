@@ -12,7 +12,11 @@ const f = await makeStructuredFixtures('desktop');
 console.log(f.root);
 const env = { ...process.env, MAILUO_DATA_ROOT: f.workspace } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({ args: [resolve('.')], env });
+delete env.MAILUO_DEV_URL;
+const app = await electron.launch({
+  args: [resolve('.'), `--user-data-dir=${join(f.root, 'profile')}`],
+  env,
+});
 const page = await app.firstWindow();
 const pageErrors: string[] = [];
 page.on('pageerror', (error) => pageErrors.push(error.message));
@@ -71,9 +75,20 @@ try {
 
   await preview('sample.zip', '5 / 4 / 1', 'files.zip');
   assert.match(await zipList.innerText(), /nested[\s\S]*目录/);
+  const zipWidths = await zipList.locator('.ui-table-wrap').evaluate((el) => ({
+    scroll: el.scrollWidth,
+    visible: el.clientWidth,
+    table: el.querySelector('table')!.getBoundingClientRect().width,
+    wrapper: el.getBoundingClientRect().width,
+    cells: Array.from(el.querySelectorAll('th, tr:last-child td'), (cell) => ({
+      width: cell.getBoundingClientRect().width,
+      padding: getComputedStyle(cell).paddingInline,
+      whiteSpace: getComputedStyle(cell).whiteSpace,
+    })),
+  }));
   assert(
-    await zipList.locator('.ui-table-wrap').evaluate((el) => el.scrollWidth <= el.clientWidth),
-    'The sample ZIP columns must fit at the default inspector width',
+    zipWidths.scroll <= zipWidths.visible,
+    `The sample ZIP columns must fit at the default inspector width: ${JSON.stringify(zipWidths)}`,
   );
   await inspector.screenshot({ path: join(f.root, 'zip-list.png') });
   const openMember = (name: string) =>

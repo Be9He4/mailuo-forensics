@@ -12,7 +12,7 @@ const env = { ...process.env, MAILUO_DATA_ROOT: join(meta.root, 'workspace') } a
   string
 >;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({ args: [resolve('.')], env });
+const app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(meta.root, 'desktop-profile')], env });
 const debug: string[] = [];
 try {
   const page = await app.firstWindow(),
@@ -188,7 +188,9 @@ try {
     }
     if (!a) throw new Error('Audio element missing');
     await a.play();
-    await new Promise((r) => setTimeout(r, 150));
+    const deadline = Date.now() + 4_000;
+    while (a.currentTime === 0 && !a.error && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 25));
     const result = {
       duration: a.duration,
       currentTime: a.currentTime,
@@ -198,7 +200,7 @@ try {
     return result;
   });
   assert.equal(audio.duration, 0.5);
-  assert(audio.currentTime > 0);
+  assert(audio.currentTime > 0, JSON.stringify(audio));
   assert.equal(audio.error, null);
   results.push({ name: 'known.wav', decodedDuration: audio.duration, playbackAdvanced: true });
   await audioPanel.getByRole('button', { name: '关闭原类型预览', exact: true }).click();

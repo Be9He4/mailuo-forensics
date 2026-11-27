@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { access, mkdir, mkdtemp, open, readFile, readdir, writeFile } from 'node:fs/promises';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { LovelyCarveSession } from '@adapters/lovelycarve';
 import { createApplication } from '@application';
@@ -208,7 +208,7 @@ if sys.argv[4] == 'true':
   assert.notEqual(lease.leaseId, second.leaseId);
   assert.equal(second.path, lease.path, 'same native copy, separate leases');
   assert.match(
-    relative(dataRoot, lease.path),
+    relative(dataRoot, lease.path).split(sep).join('/'),
     /^\.lc-session-[^/]+\/lovelycarve-preview-cache\/[0-9a-f-]+\/[^/]+\.wav$/,
   );
   const original = await readFile(media);

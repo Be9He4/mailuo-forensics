@@ -34,7 +34,7 @@ const fixture = fourKn
 const raw = await readFile(join(root, 'fixture/encrypted.img'));
 const plain = await readFile(join(root, 'fixture/plain-ntfs.img'));
 const cli = new LovelyCarveSession(
-  resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
   { cwd: root, timeoutMs: 300000 },
 );
 const checks: string[] = [];

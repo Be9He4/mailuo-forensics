@@ -22,10 +22,14 @@ try {
     string
   >;
   delete env.ELECTRON_RUN_AS_NODE;
+  delete env.MAILUO_DEV_URL;
+  const args = [resolve('.'), `--user-data-dir=${join(root, 'desktop-profile')}`];
   app = await electron.launch({
-    args: [resolve('.'), `--user-data-dir=${join(root, 'desktop-profile')}`],
+    args,
     env,
   });
+  const electronVersion = await app.evaluate(() => process.versions.electron);
+  assert.match(electronVersion, /^45\./);
   const page = await app.firstWindow();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -191,7 +195,7 @@ try {
     const db = new DatabaseSync(join(root, 'workspace', 'workspace.sqlite'));
     db.prepare("UPDATE evidence SET sourceFingerprint=NULL WHERE kind='native'").run();
     db.close();
-    app = await electron.launch({ args: [resolve('.')], env });
+    app = await electron.launch({ args, env });
     const legacyPage = await app.firstWindow();
     legacyPage.on('pageerror', (error) => errors.push(error.message));
     await legacyPage.getByRole('button', { name: '检材分析', exact: true }).click();
@@ -203,6 +207,7 @@ try {
     JSON.stringify({
       passed: true,
       platform: process.platform,
+      electron: electronVersion,
       flows: [
         'isolated renderer',
         'real preload IPC',

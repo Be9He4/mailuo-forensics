@@ -44,6 +44,12 @@ pnpm test:desktop
 
 Windows `cargo run` 会把构建目录加入临时 DLL 搜索路径，不能代替独立可执行文件验收。脚本从本次 dokan-sys 的唯一构建输出复制 `dokan2.dll` 到 CLI 旁，并再直接执行 `system get`。不同内容的已有 DLL 拒绝覆盖；这一步不安装挂载驱动。当前系统还提供 DirectML 与 VC 运行库，干净环境及完整运行库分发仍需单独验证。
 
+### Windows x64 Release 与工作区隔离
+
+先核验 `python scripts/upstream_patches.py`。使用同一套 Rust 1.99.1／MSVC x64／静态 OpenSSL，设置 `OPENSSL_DIR` 和 `OPENSSL_LIB` 后，从 LovelyCarve 根目录运行 `just build-cli`。可用 `CARGO_TARGET_DIR` 指定独立构建目录，用 `DOKAN_DLL_OUTPUT_PATH` 把本次构建的 DLL 输出到 Release CLI 同目录；不需要启用 QR／OCR 或安装挂载驱动。
+
+应用优先使用绝对路径 `MAILUO_LC_CLI`，不指定时仍探测原 Debug 路径。Windows 工作区传入 `LOVELYCARVE_CLI_DATA_HOME`，将原生登记簿和插件目录限制到本工作区；须选用在 `system get` 中声明 `cliDataHomeOverride: true` 的新版 Release CLI。原生 CLI 直接运行而未传该变量时仍使用系统默认目录；Linux 保留 `XDG_DATA_HOME`。验收请使用新建的工作区、独立桌面 profile 和只含合成数据的检材。
+
 `test:native-app` 使用真实应用服务验证逻辑目录及独立构造的 FAT12 RAW 合成镜像；详细结果、哈希与限制见 VERIFICATION.md。仅设置真实 CLI 时桌面测试才追加原生 UI 链路。
 
 0.1.4 的固定基线上包含目录读取、实际根身份和 iOS blob 句柄补丁，共修改七份上游文件（含定向测试及 vendor 变更说明）。先运行 `python scripts/bootstrap_upstream.py` 恢复或核验补丁，再构建。Windows 构建入口会先执行 `scripts/upstream_patches.py`，仅接受锁定的提交、补丁文件和修改后源码哈希。旧 CLI 没有目录 sourceIdentity 时，应用会明确拒绝目录登记／重开。运行原生测试后如需记录最终 CLI 哈希，应先用本构建入口重新构建，再对该二进制执行应用验收。目录及 iOS 定向配方为 `just test folder_image`、`just test-ios-backup --test streaming`。

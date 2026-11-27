@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, truncate, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fixturePython } from './fixture-python';
 import { sha256 } from './lc08-lc12-fixtures';
 
 export const chineseText =
@@ -33,7 +34,16 @@ export async function makeInspectFixtures(mode: 'native' | 'desktop') {
   await write(
     tree,
     'gbk.txt',
-    execFileSync('iconv', ['-f', 'UTF-8', '-t', 'GBK'], { input: chineseText }),
+    process.platform === 'win32'
+      ? execFileSync(
+          fixturePython(),
+          [
+            '-c',
+            "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().decode('utf-8').encode('gbk'))",
+          ],
+          { input: chineseText },
+        )
+      : execFileSync('iconv', ['-f', 'UTF-8', '-t', 'GBK'], { input: chineseText }),
   );
   await write(
     tree,

@@ -209,7 +209,10 @@ function open(entry: ZipPreviewEntry) {
 }
 .zip-entries :deep(.ui-table th),
 .zip-entries :deep(.ui-table td) {
-  padding-inline: 7px;
+  padding-inline: 6px;
+}
+.zip-entries :deep(.ui-table th.align-right) {
+  white-space: normal;
 }
 .member-open {
   color: var(--accent);

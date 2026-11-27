@@ -211,7 +211,11 @@ try {
       return result;
     }),
   );
-  await symlink(root, join(dataRoot, 'link-outside'));
+  await symlink(
+    root,
+    join(dataRoot, 'link-outside'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
   const link = await call<{ isSymlink: boolean }>({
     operation: 'system.pathsGet',
     path: 'link-outside',
@@ -227,37 +231,40 @@ try {
       (error: AppError) => ({ code: error.code, message: error.message }),
     );
   assert.equal(missing.code, 'notFound');
-  const emptyPath = join(root, 'empty-path');
-  await mkdir(emptyPath);
-  const headless = new LovelyCarveSession(cliPath, {
-    cwd: root,
-    repoRoot,
-    requireV3: true,
-    env: { ...pluginSessionEnv(controlRoot), PATH: emptyPath, DISPLAY: '', WAYLAND_DISPLAY: '' },
-  });
   let noFileManager;
-  try {
-    noFileManager = await headless
-      .request('system paths reveal', { path: root, select: false })
-      .then(
-        () => assert.fail('file manager unexpectedly available'),
-        (error: AppError) => ({ code: error.code, message: error.message }),
-      );
-    assert.match(noFileManager.message, /No such file or directory/);
-  } finally {
-    await headless.close();
+  if (process.platform === 'linux') {
+    const emptyPath = join(root, 'empty-path');
+    await mkdir(emptyPath);
+    const headless = new LovelyCarveSession(cliPath, {
+      cwd: root,
+      repoRoot,
+      requireV3: true,
+      env: { ...pluginSessionEnv(controlRoot), PATH: emptyPath, DISPLAY: '', WAYLAND_DISPLAY: '' },
+    });
+    try {
+      noFileManager = await headless
+        .request('system paths reveal', { path: root, select: false })
+        .then(
+          () => assert.fail('file manager unexpectedly available'),
+          (error: AppError) => ({ code: error.code, message: error.message }),
+        );
+      assert.match(noFileManager.message, /No such file or directory/);
+    } finally {
+      await headless.close();
+    }
   }
-  const forbiddenDirectory = join(dataRoot, 'permission-test');
-  await mkdir(forbiddenDirectory);
-  await chmod(forbiddenDirectory, 0o000);
-  try {
-    if (process.getuid?.() !== 0)
+  if (process.getuid && process.getuid() !== 0) {
+    const forbiddenDirectory = join(dataRoot, 'permission-test');
+    await mkdir(forbiddenDirectory);
+    await chmod(forbiddenDirectory, 0o000);
+    try {
       await reject(
         { operation: 'system.pathsGet', path: 'permission-test/child' },
         'PATH_PERMISSION',
       );
-  } finally {
-    await chmod(forbiddenDirectory, 0o700);
+    } finally {
+      await chmod(forbiddenDirectory, 0o700);
+    }
   }
   await reject(
     { operation: 'system.pathsReveal', target: 'workspace', path: source },
@@ -270,7 +277,8 @@ try {
   entries['LC-137'] = {
     reveal,
     directMissing: missing,
-    directNoFileManager: noFileManager,
+    // Empty PATH hides xdg-open but not Windows' system explorer.exe.
+    ...(noFileManager ? { directNoFileManager: noFileManager } : {}),
     noExternalShellOpened: true,
   };
 

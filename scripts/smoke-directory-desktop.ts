@@ -19,7 +19,7 @@ const env = {
     resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
-let app = await electron.launch({ args: [resolve('.')], env });
+let app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env });
 let page = await app.firstWindow();
 const errors: string[] = [];
 const invoke = async (request: any): Promise<any> => {
@@ -80,7 +80,7 @@ try {
   await page.getByText('目录导出 · succeeded · 1/1 文件', { exact: true }).waitFor();
   await page.screenshot({ path: `artifacts/directory-${version}-desktop.png`, fullPage: true });
   await app.close();
-  app = await electron.launch({ args: [resolve('.')], env });
+  app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env });
   page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.getByRole('button', { name: '检材分析', exact: true }).click();

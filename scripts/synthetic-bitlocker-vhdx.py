@@ -21,7 +21,11 @@ def main():
     crypto = module_from_spec(spec)
     spec.loader.exec_module(crypto)
     plain = (ROOT / 'third-party/LovelyCarve/src-tauri/vendor/ntfs/testdata/testfs1').read_bytes()
-    raw = crypto.mbr([crypto.encrypted_ntfs(plain, n, 0x8004) for n in (1, 2)])
+    extra_protectors = 4 if '--extra-recovery-protectors' in sys.argv[2:] else 0
+    raw = crypto.mbr([
+        crypto.encrypted_ntfs(plain, n, 0x8004, extra_protectors=extra_protectors if n == 1 else 0)
+        for n in (1, 2)
+    ])
     template = ROOT / 'third-party/LovelyCarve/src-tauri/vendor/vhdx/tests/data/qemu_fixed.vhdx'
     original = template.read_bytes()
     assert hashlib.sha256(original).hexdigest() == '918b40b57e9b2302e6c178fa6141cd6da369231d8e3a42a955f4840d27acee71'

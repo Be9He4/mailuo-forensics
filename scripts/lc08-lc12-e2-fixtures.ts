@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, truncate, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fixturePython } from './fixture-python';
 
 export const asciiMarker = 'E2 printable marker';
 export const utf16Marker = '鑑識時間線';
@@ -42,8 +43,16 @@ export async function makeE2Fixtures(label: string) {
   const ntfs = join(sources, 'timeline.ntfs');
   await writeFile(ext4, '');
   await truncate(ext4, 16 * 1024 * 1024);
-  execFileSync('/usr/sbin/mkfs.ext4', ['-q', '-F', '-b', '1024', '-d', tree, ext4]);
-  execFileSync('python3', [resolve('scripts/make-lc08-lc12-e2-ntfs.py'), ntfs], {
+  execFileSync(process.platform === 'win32' ? 'mkfs.ext4' : '/usr/sbin/mkfs.ext4', [
+    '-q',
+    '-F',
+    '-b',
+    '1024',
+    '-d',
+    tree,
+    ext4,
+  ]);
+  execFileSync(fixturePython(), [resolve('scripts/make-lc08-lc12-e2-ntfs.py'), ntfs], {
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
   });
   const ntfsFile = 'file-with-12345';

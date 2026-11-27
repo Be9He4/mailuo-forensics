@@ -290,6 +290,10 @@ describe('plugin session boundaries', () => {
     ).rejects.toMatchObject({ code: 'PLUGIN_ARCHIVE' });
     expect(request.mock.calls.some(([c]) => c === 'plugins create')).toBe(false);
     expect(pluginSessionEnv(workspace).XDG_DATA_HOME).toBe(join(workspace, 'native-plugins'));
+    if (process.platform === 'win32')
+      expect(pluginSessionEnv(workspace).LOVELYCARVE_CLI_DATA_HOME).toBe(
+        join(workspace, 'native-plugins'),
+      );
   });
 });
 

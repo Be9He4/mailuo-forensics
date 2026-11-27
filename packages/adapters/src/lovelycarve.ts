@@ -14,6 +14,13 @@ type Pending = {
   timer: NodeJS.Timeout;
 };
 const maxLineBytes = 16 * 1024 * 1024;
+const caseRegistryCommands = new Set([
+  'cases create',
+  'cases open',
+  'cases list',
+  'cases edit',
+  'cases delete',
+]);
 /** Fixed-baseline CLI protocol v3. Calls are serialized; a timed-out session is invalidated. */
 export class LovelyCarveSession {
   private process?: ChildProcessWithoutNullStreams;
@@ -24,6 +31,7 @@ export class LovelyCarveSession {
   private diagnostics = '';
   private invalid = false;
   private protocolVerified = false;
+  private scopedCaseHome = false;
   private tempDirectory?: string;
   private cleanupError?: unknown;
   private exited?: Promise<void>;
@@ -39,6 +47,7 @@ export class LovelyCarveSession {
       repoRoot?: string;
       env?: NodeJS.ProcessEnv;
       requireV3?: boolean;
+      requireScopedCaseHome?: boolean;
       privateTempRoot?: string;
     } = {},
   ) {}
@@ -49,12 +58,21 @@ export class LovelyCarveSession {
     context?: RequestContext,
   ): Promise<unknown> {
     const result = this.queue.then(async () => {
-      if (!this.options.requireV3) {
+      if (!this.options.requireV3 && !this.options.requireScopedCaseHome) {
         context?.assertCurrent?.();
         return this.send(command, args, timeoutMs, context);
       }
       if (command === 'system get') return this.describe(args);
       if (!this.protocolVerified) await this.describe({});
+      if (
+        this.options.requireScopedCaseHome &&
+        caseRegistryCommands.has(command) &&
+        !this.scopedCaseHome
+      )
+        throw new AppError(
+          'CASE_REGISTRY_UNSUPPORTED',
+          '当前 Windows CLI 不支持工作区隔离的原生案件登记簿；请使用新版 Release CLI。',
+        );
       context?.assertCurrent?.();
       return this.send(command, args, timeoutMs, context);
     });
@@ -64,6 +82,7 @@ export class LovelyCarveSession {
   private async describe(args: Record<string, unknown>): Promise<unknown> {
     const descriptor = (await this.send('system get', args)) as {
       session?: { protocol?: unknown; protocolVersion?: unknown };
+      cliDataHomeOverride?: unknown;
     } | null;
     if (descriptor?.session?.protocol !== 'jsonl' || descriptor.session.protocolVersion !== 3) {
       const error = new AppError('ENGINE_PROTOCOL_VERSION', '原生引擎必须声明 JSONL 协议版本 3');
@@ -71,6 +90,7 @@ export class LovelyCarveSession {
       throw error;
     }
     this.protocolVerified = true;
+    this.scopedCaseHome = descriptor.cliDataHomeOverride === true;
     return descriptor;
   }
   private start(): ChildProcessWithoutNullStreams {
