@@ -23,6 +23,8 @@ import type {
   SearchLocation,
   IosUnlockState,
   BitlockerState,
+  WiOfflineAction,
+  WiOfflineResult,
 } from '@contracts';
 
 export interface TaskJournalPort {
@@ -145,6 +147,9 @@ export interface DirectoryPort {
 export type ReportContent = { raw: string; name: string; sha256: string; sourcePath?: string };
 export interface ReportPort {
   read(path: string): Promise<ReportContent>;
+}
+export interface ReportOfflinePort {
+  run(raw: string, sha256: string, action: WiOfflineAction): Promise<WiOfflineResult>;
 }
 export interface NativeSearchPort {
   search(

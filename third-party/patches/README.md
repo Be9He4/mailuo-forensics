@@ -58,4 +58,6 @@ LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应
 
 5. `wininspect-w2-source-diagnostics.patch`（WI W2 第 1 批）：在原采集调用处记录逐源结果，细化事件通道查询、访问权限、原始 Win32 错误码及限额；未插桩子源仍为 `unsupported`。旁车与阶段计数一致，任一受限结果令有报告的运行成为 `partial`。保留旧 GUI／JSON 报告格式及默认采集器；不增加 Cargo 依赖或处置路由。SHA-256：`a39ab62d1139f52ac96a4e405a498e58447f97f6615d04a678c63731f93c1b36`；18 个阶段文件的 LF 哈希见 `baseline.lock.json`，覆盖与验证见 [STATUS](../../docs/STATUS.md#wi-w2第-1-批逐源采集诊断)。
 
-当前两上游合计 23 份锁定补丁／101 个不同文件。
+6. `wininspect-w3-offline-analysis-export.patch`（WI W3）：独立 `analyze` / `export` 读取不超过 32 MiB 的 `ScanReport`。规则版本 `1.0.0` 使用原报告时钟；重导出只渲染快照，发布 13 张 CSV、独立 HTML、规范 JSON 和 SHA-256 清单。拒绝重解析点和覆盖；没有现场附件或处置入口。SHA-256：`6909723e15b9515ad6a03cfe0540931dacf274c5abd53f9f582e6087c344bc20`；10 个阶段文件的 LF 哈希及桌面所用 Worker 的路径与摘要见 `baseline.lock.json`。固定提交、前 23 份补丁和 Cargo.lock 不变。
+
+当前两上游合计 24 份锁定补丁／105 个不同文件。

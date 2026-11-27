@@ -35,10 +35,11 @@ import { AppError, errorMessage } from '@domain/errors';
 import { SqliteWorkspaceRepository } from '@adapters/sqlite';
 import { LocalDirectoryAdapter } from '@adapters/local-directory';
 import { ReportFileAdapter } from '@adapters/report-file';
+import { WinInspectOfflineAdapter } from '@adapters/wininspect-offline';
 import { LovelyCarveSession } from '@adapters/lovelycarve';
 import { NativeEvidenceAdapter } from '@adapters/native-evidence';
 import { WindowsMountService } from './windows-mounts';
-import type { NativeEvidencePort, BatchOutputPort } from '@domain/ports';
+import type { NativeEvidencePort, BatchOutputPort, ReportOfflinePort } from '@domain/ports';
 import { BatchOutputAdapter } from '@adapters/batch-output';
 import { SourceHashAdapter } from '@adapters/source-hash';
 import { SourceDiskAdapter } from '@adapters/source-disk';
@@ -58,6 +59,7 @@ import { CollectionService } from '@modules/acquisition/src/collection';
 import { WindowsCollector } from '@adapters/collector';
 import { probeCollector } from '@adapters/collector-probe';
 import { AcquisitionService } from '@modules/acquisition/src/service';
+import { OfflineReportService } from '@modules/acquisition/src/offline';
 import { TaskService } from '@modules/tasks/src/service';
 import { SequentialReads } from '@modules/tasks/src/sequential-reads';
 import { FileOperationService } from '@modules/evidence/src/file-operations';
@@ -144,6 +146,7 @@ export async function createApplication(options: {
   sequentialReadLimit?: number;
   desktopReveal?: boolean;
   desktopProfileRoot?: string;
+  reportOfflinePort?: ReportOfflinePort;
 }) {
   const readLimit =
     options.sequentialReadLimit ?? Number(process.env.MAILUO_SEQUENTIAL_READ_LIMIT ?? 1);
@@ -188,6 +191,21 @@ export async function createApplication(options: {
     () => repository.listEvidence(),
   );
   const acquisition = new AcquisitionService(repository, new ReportFileAdapter(), randomUUID, now);
+  const offlineReports = new OfflineReportService(
+    repository,
+    options.reportOfflinePort ??
+      new WinInspectOfflineAdapter(
+        options.repoRoot,
+        dataRoot,
+        () => [
+          ...repository.listEvidence().map(({ sourcePath }) => sourcePath),
+          ...repository.listCases().flatMap(({ id }) =>
+            repository.listBundles(id).map(({ sourcePath }) => sourcePath),
+          ),
+        ],
+        options.desktopProfileRoot,
+      ),
+  );
   const maxSettled = 200;
   const recovered = new Map<string, TaskRecord>();
   for (const run of repository.taskJournal.listInterrupted(maxSettled)) {
@@ -1500,6 +1518,19 @@ export async function createApplication(options: {
           break;
         case 'acquisition.import':
           data = await acquisition.import(request.caseId, request.path);
+          break;
+        case 'acquisition.analyzeOffline':
+          data = await offlineReports.run(request.caseId, request.reportId, {
+            kind: 'analyze',
+            referenceTime: request.referenceTime,
+          });
+          break;
+        case 'acquisition.exportSnapshot':
+          data = await offlineReports.run(request.caseId, request.reportId, {
+            kind: 'export',
+            format: request.format,
+            destination: request.destination,
+          });
           break;
         case 'acquisition.summary':
           data = acquisition.reader.summary(request.caseId, request.reportId);

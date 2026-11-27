@@ -11,6 +11,7 @@ import { invoke } from '../lib/bridge';
 import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import UiDisclosure from '../ui/UiDisclosure.vue';
+import ReportOfflineActions from './ReportOfflineActions.vue';
 
 const props = defineProps<{ caseId: string; reportId: string }>();
 const summary = ref<ReportSummary | null>(null);
@@ -285,6 +286,7 @@ function riskBadgeTone(colKey: string, val: string): string {
         </template>
       </UiCallout>
 
+      <ReportOfflineActions :key="reportId" :record="summary.record" />
       <div class="report-layout">
         <div class="report-sidebar-col">
           <label class="report-hide-empty">

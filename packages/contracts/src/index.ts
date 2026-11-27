@@ -7,6 +7,7 @@ export * from './raid-crypto';
 import { z } from 'zod';
 import { sqliteFailureSchema, sqliteFormatHintSchema, sqliteKeySchema } from './sqlite-preview';
 import { csvDelimiterSchema } from './csv-preview';
+import { wiOfflineFormat, wiReferenceTime } from './wininspect-offline';
 export * from './csv-preview';
 import { structuredPreviewRequests } from './structured-preview';
 export * from './structured-preview';
@@ -406,6 +407,19 @@ export const requestSchema = z.discriminatedUnion('operation', [
     caseId: idSchema,
     path: z.string().min(1).max(4096),
   }),
+  z.object({
+    operation: z.literal('acquisition.analyzeOffline'),
+    caseId: idSchema,
+    reportId: idSchema,
+    referenceTime: wiReferenceTime.optional(),
+  }).strict(),
+  z.object({
+    operation: z.literal('acquisition.exportSnapshot'),
+    caseId: idSchema,
+    reportId: idSchema,
+    destination: z.string().min(1).max(4096),
+    format: wiOfflineFormat,
+  }).strict(),
   z.object({ operation: z.literal('acquisition.get'), caseId: idSchema, reportId: idSchema }),
   z.object({ operation: z.literal('acquisition.summary'), caseId: idSchema, reportId: idSchema }),
   z.object({ operation: z.literal('acquisition.raw'), caseId: idSchema, reportId: idSchema }),
@@ -1020,3 +1034,4 @@ export type CollectionJob = {
 export * from './source-ref';
 
 export * from './wininspect-worker';
+export * from './wininspect-offline';

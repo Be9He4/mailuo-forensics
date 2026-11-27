@@ -653,6 +653,43 @@
           "sha256Lf": "2d0c4d05635cbbb12a7c77df758ee6b898755f52e4fa36761e1677ca23d80691"
         }
       }
+    },
+    {
+      "source": "LovelyWinInspect",
+      "path": "third-party/patches/wininspect-w3-offline-analysis-export.patch",
+      "sha256": "6909723e15b9515ad6a03cfe0540931dacf274c5abd53f9f582e6087c344bc20",
+      "files": {
+        "Cargo.toml": {
+          "sha256Lf": "88762f52ccdfc0858cb8af14a6dee7af40cd0d164b5195089222522de8a77cee"
+        },
+        "src/analysis.rs": {
+          "sha256Lf": "68660929be2d05d8977156195114239637c274313385583eaa54ccaaa3d471fd"
+        },
+        "src/main.rs": {
+          "sha256Lf": "a99369d217f1f9ce3804243a7330e136b0d45fd7c385502a5009c49834e77ff5"
+        },
+        "src/model.rs": {
+          "sha256Lf": "bf5236f2727aac55691011dddc43b62c2ea729088b2e45c7c15d13280661fbb9"
+        },
+        "src/report_snapshot.rs": {
+          "sha256Lf": "f85f3e71efeaba4c920491b1a22f08512e0159ad084109318c5f6f3475a159c9"
+        },
+        "src/worker/mod.rs": {
+          "sha256Lf": "551e7014199ad900dc01fac88a188261e5626f6c979819ec00dafab3c69b88b3"
+        },
+        "src/worker/offline.rs": {
+          "sha256Lf": "d2876ea47f94856285dc408fe313833268a01de2287221f4419ebd8cc01ef1ff"
+        },
+        "src/worker/offline/tests.rs": {
+          "sha256Lf": "51c8a84601c7d9331690df4660ac1e4dca4885fd51ace93eca89ae9c93e69ea3"
+        },
+        "src/worker/output.rs": {
+          "sha256Lf": "2e36509751fe2ee6095cbfaf8719a29a338c83ea66c40c605207cd40f73f8b0a"
+        },
+        "src/worker_main.rs": {
+          "sha256Lf": "74ee87ec8528b543569ecd59e6917050da7738758290fe9e6c99202b1077840e"
+        }
+      }
     }
   ],
   "counts": {
@@ -681,5 +718,9 @@
   "collectorArtifact": {
     "path": "third-party/LovelyWinInspect/target/release/LovelyWinInspect.exe",
     "sha256": "79f55ea3339afbb23d909f4fb9e8d4e17e377812e403b112583c037e47b48c2f"
+  },
+  "offlineWorkerArtifact": {
+    "path": ".work/wi-w3-offline-20261127/target/release/LovelyWinInspectWorker.exe",
+    "sha256": "a7f8253ba7b03de2a36fe9ec0459fc0e49843dd1ea6be9da95f1327dd5092a41"
   }
 }

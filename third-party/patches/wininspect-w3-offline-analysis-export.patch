@@ -1,0 +1,968 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 298e62f..8c6a65f 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -38,7 +38,7 @@ gpui = { version = "0.2.2", optional = true }
+ anyhow = "1"
+ log = "0.4"
+ serde = { version = "1", features = ["derive"] }
+-serde_json = "1"
++serde_json = { version = "1", features = ["arbitrary_precision"] }
+ chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+ winreg = "0.56"
+ roxmltree = "0.20"
+diff --git a/src/analysis.rs b/src/analysis.rs
+index 81f474a..d2445e9 100644
+--- a/src/analysis.rs
++++ b/src/analysis.rs
+@@ -1,6 +1,6 @@
+ //! 研判引擎：对采集结果做规则匹配，生成调查发现、入侵时间线与攻击链。
+ 
+-use std::collections::{HashMap, HashSet};
++use std::collections::{BTreeMap, HashMap, HashSet};
+ 
+ use crate::collect::util::{is_suspicious_dir, is_system_dir};
+ use crate::model::*;
+@@ -71,7 +71,7 @@ const WEB_SERVERS: &[&str] = &["w3wp.exe", "httpd.exe", "nginx.exe", "tomcat.exe
+ const SHELLS: &[&str] = &["cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe"];
+ const REMOTE_TOOLS: &[&str] = &["anydesk", "teamviewer", "todesk", "sunloginclient", "向日葵", "rustdesk", "radmin", "vncserver", "winvnc", "ammyy", "splashtop", "gotohttp", "parsec"];
+ 
+-fn assess_process(p: &mut ProcessInfo, conns: u32) {
++fn assess_process(p: &mut ProcessInfo, conns: u32, system_dir: impl Fn(&str) -> bool) {
+     let name = p.name.to_ascii_lowercase();
+     let path = p.path.to_ascii_lowercase();
+     let parent = p.parent_name.to_ascii_lowercase();
+@@ -105,7 +105,7 @@ fn assess_process(p: &mut ProcessInfo, conns: u32) {
+         add(p, sev, "从临时/公共/用户可写目录运行".into());
+     }
+     if p.sign == SignState::Unsigned {
+-        let sev = if is_system_dir(&path) { Severity::High } else { Severity::Low };
++        let sev = if system_dir(&path) { Severity::High } else { Severity::Low };
+         let why = if conns > 0 { "无有效数字签名且存在外联" } else { "可执行文件无有效数字签名" };
+         add(p, sev, why.into());
+     }
+@@ -154,7 +154,44 @@ fn assess_conn(c: &mut ConnInfo, proc_: Option<&ProcessInfo>) {
+ // ---------------------------------------------------------------- 总入口
+ 
+ pub fn analyze(r: &mut ScanReport) {
+-    let since = crate::collect::util::days_ago(r.lookback_days);
++    analyze_window(r, crate::collect::util::days_ago(r.lookback_days).to_utc(), None);
++}
++
++pub fn analyze_snapshot(r: &mut ScanReport, reference: chrono::DateTime<chrono::Utc>) -> Result<(), &'static str> {
++    let since = reference.checked_sub_signed(chrono::Duration::days(i64::from(r.lookback_days)))
++        .ok_or("report lookback window is outside the supported date range")?;
++    // Event aggregations need actual times; a missing time cannot count toward a
++    // threshold. Older live collection already filtered these inputs at acquisition.
++    r.events.retain(|e| e.time.is_some_and(|t| t >= since && t <= reference));
++    for account in &mut r.accounts {
++        let sam_only = account.comment == "仅存在于 SAM 注册表中";
++        account.risk = if sam_only { Severity::Critical } else { Severity::Info };
++        account.reasons.clear();
++        if sam_only {
++            account.reasons.push("NetUserEnum 不可见的隐藏账户".into());
++        }
++    }
++    analyze_window(r, since, Some(reference));
++    Ok(())
++}
++
++// ScanReport has no Windows-directory field. Use only lexical evidence of a
++// standard installation path, never the analysis machine's SystemRoot.
++fn snapshot_system_dir(path: &str) -> bool {
++    let normalized = path.replace('/', "\\");
++    let Some((drive, suffix)) = normalized.split_once(':') else { return false };
++    if drive.len() != 1 || !drive.as_bytes()[0].is_ascii_alphabetic() {
++        return false;
++    }
++    let Some(rest) = suffix.strip_prefix("\\windows\\") else { return false };
++    !rest.is_empty() && (!rest.contains('\\') || [
++        "system32\\", "syswow64\\", "winsxs\\", "servicing\\", "systemapps\\", "microsoft.net\\",
++    ].iter().any(|prefix| rest.starts_with(prefix)))
++}
++
++fn analyze_window(r: &mut ScanReport, since: chrono::DateTime<chrono::Utc>, until: Option<chrono::DateTime<chrono::Utc>>) {
++    let in_window = |time: Time| time >= since && until.is_none_or(|limit| time <= limit);
++    let system_dir = if until.is_some() { snapshot_system_dir } else { is_system_dir };
+ 
+     // 进程 + 网络
+     let mut conn_count: HashMap<u32, u32> = HashMap::new();
+@@ -167,7 +204,7 @@ pub fn analyze(r: &mut ScanReport) {
+         p.net_conns = conn_count.get(&p.pid).copied().unwrap_or(0);
+         p.risk = Severity::Info;
+         p.reasons.clear();
+-        assess_process(p, p.net_conns);
++        assess_process(p, p.net_conns, system_dir);
+     }
+     let pmap: HashMap<u32, ProcessInfo> = r.processes.iter().map(|p| (p.pid, p.clone())).collect();
+     for c in &mut r.connections {
+@@ -210,7 +247,7 @@ pub fn analyze(r: &mut ScanReport) {
+             }
+         }
+         if let Some(t) = a.created {
+-            if t >= since {
++            if in_window(t) {
+                 a.risk = a.risk.max(if a.is_admin { Severity::Critical } else { Severity::High });
+                 a.reasons.push(format!("近期新建账户（{}）", t.format("%Y-%m-%d %H:%M")));
+             }
+@@ -222,7 +259,7 @@ pub fn analyze(r: &mut ScanReport) {
+     }
+ 
+     // 事件：暴力破解聚合
+-    let mut fail_by_ip: HashMap<String, (usize, Option<Time>, Option<Time>, HashSet<String>)> = HashMap::new();
++    let mut fail_by_ip: BTreeMap<String, (usize, Option<Time>, Option<Time>, HashSet<String>)> = BTreeMap::new();
+     for e in r.events.iter().filter(|e| e.event_id == 4625) {
+         let key = if e.source_ip.is_empty() { "本地".to_string() } else { e.source_ip.clone() };
+         let ent = fail_by_ip.entry(key).or_insert((0, None, None, HashSet::new()));
+@@ -242,6 +279,10 @@ pub fn analyze(r: &mut ScanReport) {
+             }
+         }
+     }
++    if until.is_some() {
++        let mut seen: HashSet<String> = gaps.iter().cloned().collect();
++        gaps.extend(r.log_gaps.drain(..).filter(|gap| seen.insert(gap.clone())));
++    }
+     r.log_gaps = gaps;
+ 
+     // ------------------------------------------------ 生成调查发现
+@@ -355,16 +396,17 @@ pub fn analyze(r: &mut ScanReport) {
+             advice: "确认账户来源，非授权账户应立即禁用并删除，同时重置所有管理员口令".into(),
+         });
+     }
++    let mut successes = HashMap::<&str, Vec<&EventRecord>>::new();
++    for event in r.events.iter().filter(|e| e.event_id == 4624) {
++        successes.entry(event.source_ip.as_str()).or_default().push(event);
++    }
+     for (ip, (n, first, last, users)) in &fail_by_ip {
+         if *n < 10 {
+             continue;
+         }
+-        let success: Vec<&EventRecord> = r
+-            .events
+-            .iter()
+-            .filter(|e| e.event_id == 4624 && &e.source_ip == ip && e.time >= *first)
+-            .collect();
+-        let sev = if !success.is_empty() { Severity::Critical } else if *n >= 50 { Severity::High } else { Severity::Medium };
++        let success = successes.get(ip.as_str())
++            .and_then(|rows| rows.iter().find(|event| event.time >= *first));
++        let sev = if success.is_some() { Severity::Critical } else if *n >= 50 { Severity::High } else { Severity::Medium };
+         let mut users: Vec<&String> = users.iter().collect();
+         users.sort();
+         findings.push(Finding {
+@@ -372,16 +414,16 @@ pub fn analyze(r: &mut ScanReport) {
+             category: Category::EventLog,
+             severity: sev,
+             object: ip.clone(),
+-            title: if success.is_empty() { format!("疑似口令暴力破解（失败 {n} 次）") } else { format!("暴力破解后登录成功（失败 {n} 次）") },
++            title: if success.is_none() { format!("疑似口令暴力破解（失败 {n} 次）") } else { format!("暴力破解后登录成功（失败 {n} 次）") },
+             detail: format!(
+                 "时间范围: {} ~ {}\n尝试账户: {}{}",
+                 first.map(|t| t.format("%m-%d %H:%M").to_string()).unwrap_or_default(),
+                 last.map(|t| t.format("%m-%d %H:%M").to_string()).unwrap_or_default(),
+                 users.iter().take(10).map(|s| s.as_str()).collect::<Vec<_>>().join(", "),
+-                success.first().map(|s| format!("\n成功登录: {} {} {}", s.time.map(|t| t.format("%m-%d %H:%M:%S").to_string()).unwrap_or_default(), s.user, s.logon_type)).unwrap_or_default()
++                success.map(|s| format!("\n成功登录: {} {} {}", s.time.map(|t| t.format("%m-%d %H:%M:%S").to_string()).unwrap_or_default(), s.user, s.logon_type)).unwrap_or_default()
+             ),
+             target: "Security 4625".into(),
+-            tactic: Some(if success.is_empty() { Tactic::CredentialAccess } else { Tactic::InitialAccess }),
++            tactic: Some(if success.is_none() { Tactic::CredentialAccess } else { Tactic::InitialAccess }),
+             technique: "T1110".into(),
+             advice: "封禁来源 IP，启用账户锁定策略，排查被爆破成功账户的后续操作".into(),
+         });
+@@ -420,7 +462,7 @@ pub fn analyze(r: &mut ScanReport) {
+         });
+     }
+     // 外网 RDP 登录
+-    let mut rdp_ext: HashMap<String, (usize, Option<Time>, String)> = HashMap::new();
++    let mut rdp_ext: BTreeMap<String, (usize, Option<Time>, String)> = BTreeMap::new();
+     for e in r.events.iter().filter(|e| (e.event_id == 4624 || e.event_id == 1149) && !e.source_ip.is_empty() && !crate::collect::util::is_private_ip_str(&e.source_ip)) {
+         let ent = rdp_ext.entry(e.source_ip.clone()).or_insert((0, None, e.user.clone()));
+         ent.0 += 1;
+@@ -571,7 +613,7 @@ pub fn analyze(r: &mut ScanReport) {
+     for it in &r.persistence {
+         let Some(t) = it.time else { continue };
+         let cert = it.kind == PersistKind::RootCert;
+-        if t < since || (it.risk < Severity::Medium && it.kind != PersistKind::ScheduledTask && !(cert && it.risk >= Severity::Low)) {
++        if !in_window(t) || (it.risk < Severity::Medium && it.kind != PersistKind::ScheduledTask && !(cert && it.risk >= Severity::Low)) {
+             continue;
+         }
+         if it.kind == PersistKind::ScheduledTask && it.name.to_ascii_lowercase().starts_with("\\microsoft\\") && it.risk < Severity::Medium {
+@@ -594,7 +636,7 @@ pub fn analyze(r: &mut ScanReport) {
+         let Some(t) = t else { continue };
+         // 用户活动类痕迹即使为“信息”级也进入时间线（默认筛选“低及以上”时不显示）
+         let activity = matches!(f.kind, ArtifactKind::Bam | ArtifactKind::Software | ArtifactKind::Usb | ArtifactKind::RdpOutbound | ArtifactKind::RunMru);
+-        if t < since || (f.risk < Severity::Low && !activity) || f.kind == ArtifactKind::Hosts || f.kind == ArtifactKind::PsHistory {
++        if !in_window(t) || (f.risk < Severity::Low && !activity) || f.kind == ArtifactKind::Hosts || f.kind == ArtifactKind::PsHistory {
+             continue;
+         }
+         tl.push(TimelineEvent {
+@@ -630,7 +672,7 @@ pub fn analyze(r: &mut ScanReport) {
+     }
+     for a in &r.accounts {
+         if let Some(t) = a.created {
+-            if t >= since {
++            if in_window(t) {
+                 tl.push(TimelineEvent {
+                     time: t,
+                     source: "账户".into(),
+@@ -642,7 +684,7 @@ pub fn analyze(r: &mut ScanReport) {
+             }
+         }
+     }
+-    tl.retain(|e| e.time >= since);
++    tl.retain(|e| in_window(e.time));
+     tl.sort_by(|a, b| b.time.cmp(&a.time));
+     r.timeline = tl;
+ }
+diff --git a/src/main.rs b/src/main.rs
+index 54bd4fa..c9ee1cc 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,6 +1,8 @@
+ #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+ 
+ mod actions;
++const PRESERVE_REPORT_OFFSETS: bool = false;
++
+ mod analysis;
+ mod assets;
+ mod collect;
+diff --git a/src/model.rs b/src/model.rs
+index 380744b..23a4614 100644
+--- a/src/model.rs
++++ b/src/model.rs
+@@ -1,10 +1,27 @@
+ //! 采集结果与研判结果的数据模型。所有类型都可序列化，便于导出 JSON 报告。
+ 
+ use chrono::{DateTime, Local};
+-use serde::{Deserialize, Serialize};
++use serde::{Deserialize, Deserializer, Serialize};
+ 
+ pub type Time = DateTime<Local>;
+ 
++// Local's offset type is FixedOffset. Construct from the encoded offset, not the
++// analysis host's zone, in the console worker. Preserve legacy GUI import behavior.
++fn snapshot_time<'de, D: Deserializer<'de>>(d: D) -> Result<Time, D::Error> {
++    if !crate::PRESERVE_REPORT_OFFSETS {
++        return Time::deserialize(d);
++    }
++    let fixed = DateTime::<chrono::FixedOffset>::deserialize(d)?;
++    Ok(Time::from_naive_utc_and_offset(fixed.naive_utc(), *fixed.offset()))
++}
++
++fn optional_snapshot_time<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Time>, D::Error> {
++    #[derive(Deserialize)]
++    #[serde(transparent)]
++    struct Encoded(#[serde(deserialize_with = "snapshot_time")] Time);
++    Ok(Option::<Encoded>::deserialize(d)?.map(|value| value.0))
++}
++
+ #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+ pub enum Severity {
+     #[default]
+@@ -115,6 +132,7 @@ impl Tactic {
+ /// 一条研判发现（展示在“调查发现”中）。
+ #[derive(Clone, Debug, Serialize, Deserialize)]
+ pub struct Finding {
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub time: Option<Time>,
+     pub category: Category,
+     pub severity: Severity,
+@@ -160,8 +178,10 @@ pub struct HostInfo {
+     pub is_domain: bool,
+     pub current_user: String,
+     pub is_admin: bool,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub boot_time: Option<Time>,
+     pub uptime_secs: u64,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub install_date: Option<Time>,
+     pub timezone: String,
+     pub av_product: String,
+@@ -189,6 +209,7 @@ pub struct ProcessInfo {
+     pub path: String,
+     pub cmdline: String,
+     pub user: String,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub start_time: Option<Time>,
+     pub threads: u32,
+     pub memory_kb: u64,
+@@ -247,6 +268,7 @@ pub struct ShadowCopy {
+     pub id: String,
+     pub volume: String,
+     pub device: String,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub created: Option<Time>,
+ }
+ 
+@@ -325,6 +347,7 @@ pub struct PersistItem {
+     pub sign: SignState,
+     pub enabled: bool,
+     pub extra: String,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub time: Option<Time>,
+     pub risk: Severity,
+     pub reasons: Vec<String>,
+@@ -341,11 +364,13 @@ pub struct Account {
+     pub locked: bool,
+     pub pwd_never_expires: bool,
+     pub pwd_not_required: bool,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub last_logon: Option<Time>,
+     pub num_logons: u32,
+     pub bad_pw_count: u32,
+     pub pwd_age_days: u32,
+     pub groups: Vec<String>,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub created: Option<Time>,
+     pub risk: Severity,
+     pub reasons: Vec<String>,
+@@ -368,6 +393,7 @@ pub struct SessionInfo {
+     pub station: String,
+     pub client: String,
+     pub client_ip: String,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub logon_time: Option<Time>,
+     pub active_secs: u64,
+     pub risk: Severity,
+@@ -376,6 +402,7 @@ pub struct SessionInfo {
+ 
+ #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+ pub struct EventRecord {
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub time: Option<Time>,
+     pub channel: String,
+     pub event_id: u32,
+@@ -461,7 +488,9 @@ pub struct FileArtifact {
+     pub path: String,
+     pub name: String,
+     pub size: u64,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub created: Option<Time>,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub modified: Option<Time>,
+     pub sign: SignState,
+     pub sha256: String,
+@@ -535,6 +564,7 @@ pub struct RegItem {
+     pub value: String,
+     pub location: String,
+     pub user: String,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub time: Option<Time>,
+     pub note: String,
+     pub risk: Severity,
+@@ -549,6 +579,7 @@ impl Default for RegCategory {
+ 
+ #[derive(Clone, Debug, Serialize, Deserialize)]
+ pub struct TimelineEvent {
++    #[serde(deserialize_with = "snapshot_time")]
+     pub time: Time,
+     pub source: String,
+     pub title: String,
+@@ -612,6 +643,7 @@ pub enum StageStatus {
+ pub struct StageLog {
+     pub stage: Stage,
+     pub status: StageStatus,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub started: Option<Time>,
+     pub elapsed_ms: u64,
+     pub summary: String,
+@@ -620,7 +652,9 @@ pub struct StageLog {
+ #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+ pub struct ScanReport {
+     pub tool: String,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub started: Option<Time>,
++    #[serde(default, deserialize_with = "optional_snapshot_time")]
+     pub finished: Option<Time>,
+     pub lookback_days: u32,
+     pub host: HostInfo,
+@@ -685,6 +719,7 @@ pub struct Mark {
+     pub object: String,
+     pub tag: Option<MarkTag>,
+     pub note: String,
++    #[serde(deserialize_with = "snapshot_time")]
+     pub time: Time,
+ }
+ 
+diff --git a/src/report_snapshot.rs b/src/report_snapshot.rs
+index d317511..28cdc09 100644
+--- a/src/report_snapshot.rs
++++ b/src/report_snapshot.rs
+@@ -30,10 +30,29 @@ fn csv_line(fields: &[String]) -> String {
+ }
+ 
+ pub(crate) fn csv_tables(r: &ScanReport) -> Vec<(&'static str, Vec<u8>)> {
++    render_csv(r, false)
++}
++
++// Untrusted imported snapshots always have 13 tables. Prefix formula-like
++// cells for spreadsheet readers; the canonical JSON retains the original text.
++pub(crate) fn offline_csv_tables(r: &ScanReport) -> Vec<(&'static str, Vec<u8>)> {
++    render_csv(r, true)
++}
++
++fn render_csv(r: &ScanReport, offline: bool) -> Vec<(&'static str, Vec<u8>)> {
+     let mut v = Vec::new();
+     let table = |head: &[&str], rows: Vec<Vec<String>>| -> Vec<u8> {
+         let mut s = csv_line(&head.iter().map(|h| h.to_string()).collect::<Vec<_>>());
+-        for row in rows {
++        for mut row in rows {
++            if offline {
++                for cell in &mut row {
++                    if cell.starts_with(['\t', '\r', '\n'])
++                        || cell.trim_start().starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
++                    {
++                        cell.insert(0, '\'');
++                    }
++                }
++            }
+             s.push_str(&csv_line(&row));
+         }
+         with_bom(&s)
+@@ -66,7 +85,8 @@ pub(crate) fn csv_tables(r: &ScanReport) -> Vec<(&'static str, Vec<u8>)> {
+         &["IP 地址", "MAC 地址", "接口", "状态", "静态", "网关", "风险", "原因"],
+         r.neighbors.iter().map(|n| vec![n.ip.clone(), n.mac.clone(), n.interface.clone(), n.state.clone(), if n.is_static { "是" } else { "否" }.into(), if n.is_gateway { "是" } else { "否" }.into(), n.risk.label().into(), n.reasons.join("；")]).collect(),
+     )));
+-    if let Some(list) = &r.shadow_copies {
++    if offline || r.shadow_copies.is_some() {
++        let list = r.shadow_copies.as_deref().unwrap_or_default();
+         v.push(("shadow_copies.csv", table(
+             &["ID", "卷", "设备对象", "创建时间"],
+             list.iter().map(|s| vec![s.id.clone(), s.volume.clone(), s.device.clone(), fmt(s.created)]).collect(),
+@@ -88,7 +108,7 @@ pub(crate) fn csv_tables(r: &ScanReport) -> Vec<(&'static str, Vec<u8>)> {
+         &["类型", "文件名", "路径", "大小", "创建时间", "修改时间", "签名", "SHA256", "说明", "下载来源", "备用数据流", "风险", "原因"],
+         r.files.iter().map(|f| vec![f.kind.label().into(), f.name.clone(), f.path.clone(), f.size.to_string(), fmt(f.created), fmt(f.modified), f.sign.label().into(), f.sha256.clone(), f.note.clone(), f.origin.clone(), f.streams.join("; "), f.risk.label().into(), f.reasons.join("；")]).collect(),
+     )));
+-    if !r.marks.is_empty() {
++    if offline || !r.marks.is_empty() {
+         v.push(("marks.csv", table(
+             &["模块", "对象", "标签", "备注", "标记时间", "记录标识"],
+             r.marks.iter().map(|m| vec![m.category.clone(), m.object.clone(), m.tag.map(|t| t.label()).unwrap_or("").into(), m.note.clone(), fmt(Some(m.time)), m.key.clone()]).collect(),
+diff --git a/src/worker/mod.rs b/src/worker/mod.rs
+index b5caad2..ce2f12a 100644
+--- a/src/worker/mod.rs
++++ b/src/worker/mod.rs
+@@ -10,6 +10,7 @@ use serde_json::{Value, json};
+ use crate::collect;
+ use crate::model::{ScanReport, Stage, StageLog, StageStatus};
+ 
++mod offline;
+ mod output;
+ #[cfg(test)]
+ mod tests;
+@@ -32,6 +33,7 @@ struct Options {
+ enum Command {
+     Describe,
+     Collect(Options),
++    Offline(offline::Options),
+ }
+ 
+ fn valid_uuid(id: &str) -> bool {
+@@ -74,7 +76,8 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, &'static s
+     match args.next().as_deref().and_then(|s| s.to_str()) {
+         Some("--describe") if args.next().is_none() => return Ok(Command::Describe),
+         Some("collect") => {}
+-        _ => return Err("expected --describe or collect"),
++        Some(kind @ ("analyze" | "export")) => return offline::parse(kind, args).map(Command::Offline),
++        _ => return Err("expected --describe, collect, analyze or export"),
+     }
+     let (mut run_id, mut run_dir, mut days) = (None, None, None);
+     let (mut attachments, mut evtx) = (false, false);
+@@ -161,6 +164,7 @@ fn describe() -> Value {
+         "capabilities": {
+             "collect": true, "attachments": true, "evtx": true,
+             "structuredProgress": true, "diagnosticsSidecar": true, "responseActions": false,
++            "offlineSnapshot": {"version": "1.0.0", "analyze": true, "export": true},
+         },
+         "stages": Stage::ALL.map(|s| json!({"key": key(s), "label": s.label()})),
+     })
+@@ -455,6 +459,7 @@ pub fn main() -> ExitCode {
+     let stdout = io::stdout();
+     let result = match command {
+         Command::Describe => write_line(&mut stdout.lock(), &describe()).map(|_| 0),
++        Command::Offline(options) => offline::run(options).and_then(|receipt| write_line(&mut stdout.lock(), &receipt)).map(|_| 0),
+         Command::Collect(options) => run(&options, stdout.lock(), collect_stage, output::bundle),
+     };
+     match result {
+diff --git a/src/worker/offline.rs b/src/worker/offline.rs
+new file mode 100644
+index 0000000..4ff9794
+--- /dev/null
++++ b/src/worker/offline.rs
+@@ -0,0 +1,235 @@
++use std::ffi::OsString;
++use std::fs::{self, File, OpenOptions};
++use std::io::{self, Read};
++use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
++use std::path::{Component, Path, PathBuf, Prefix};
++
++use chrono::{DateTime, FixedOffset, SecondsFormat, Utc};
++use serde_json::{Value, json};
++use sha2::{Digest, Sha256};
++use windows::Win32::Storage::FileSystem::{
++    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
++    FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
++};
++
++use super::{FILE_LIMIT, output};
++use crate::{analysis, model::{ScanReport, Severity}, report_snapshot};
++
++const RULE_VERSION: &str = "1.0.0";
++const ANALYSIS_FILE: &str = "derived-analysis.json";
++const EXPORT_DIR: &str = "snapshot-export";
++const MANIFEST: &str = "manifest_sha256.txt";
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Format { Csv, Html, Json, All }
++
++#[derive(Debug, PartialEq, Eq)]
++enum Action {
++    Analyze(Option<DateTime<FixedOffset>>),
++    Export(Format),
++}
++
++#[derive(Debug, PartialEq, Eq)]
++pub(super) struct Options {
++    input: PathBuf,
++    out_dir: PathBuf,
++    action: Action,
++}
++
++fn valid_path(path: &Path) -> bool {
++    matches!(path.components().next(), Some(Component::Prefix(p)) if
++        matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
++        && super::valid_run_dir(path)
++        && path.components().all(|part| {
++            let Component::Normal(value) = part else { return true };
++            let name = value.to_string_lossy();
++            let base = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
++            !name.contains(|c: char| c.is_control() || "<>\"|?*".contains(c))
++                && !matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
++                && !["COM", "LPT"].iter().any(|prefix|
++                    base.strip_prefix(prefix).is_some_and(|n| matches!(n,
++                        "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")))
++        })
++}
++
++pub(super) fn parse(kind: &str, mut args: impl Iterator<Item = OsString>) -> Result<Options, &'static str> {
++    let (mut input, mut out_dir, mut reference, mut format) = (None, None, None, None);
++    while let Some(arg) = args.next() {
++        let value = args.next().ok_or("missing offline argument value")?;
++        match arg.to_str() {
++            Some("--input") if input.is_none() => input = Some(PathBuf::from(value)),
++            Some("--out-dir") if out_dir.is_none() => out_dir = Some(PathBuf::from(value)),
++            Some("--reference-time") if kind == "analyze" && reference.is_none() => {
++                reference = Some(DateTime::parse_from_rfc3339(value.to_str().unwrap_or(""))
++                    .map_err(|_| "--reference-time must be RFC3339 with an explicit offset")?);
++            }
++            Some("--format") if kind == "export" && format.is_none() => {
++                format = Some(match value.to_str() {
++                    Some("csv") => Format::Csv,
++                    Some("html") => Format::Html,
++                    Some("json") => Format::Json,
++                    Some("all") => Format::All,
++                    _ => return Err("--format must be csv, html, json or all"),
++                });
++            }
++            _ => return Err("unknown or duplicate offline argument"),
++        }
++    }
++    let input = input.ok_or("missing --input")?;
++    let out_dir = out_dir.ok_or("missing --out-dir")?;
++    if !valid_path(&input) || !valid_path(&out_dir) {
++        return Err("--input and --out-dir must be absolute local paths");
++    }
++    let action = if kind == "analyze" { Action::Analyze(reference) }
++        else { Action::Export(format.ok_or("missing --format")?) };
++    Ok(Options { input, out_dir, action })
++}
++
++fn invalid(message: impl Into<String>) -> io::Error {
++    io::Error::new(io::ErrorKind::InvalidData, message.into())
++}
++
++// Open each component without following reparse points; keep all directory
++// handles alive (no delete sharing) until the read or publication finishes.
++fn lock_directories(path: &Path) -> io::Result<Vec<File>> {
++    let mut handles = Vec::new();
++    for ancestor in path.ancestors().filter(|p| p.has_root()).collect::<Vec<_>>().into_iter().rev() {
++        let dir = OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES.0)
++            .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0)
++            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0 | FILE_FLAG_BACKUP_SEMANTICS.0)
++            .open(ancestor)?;
++        let meta = dir.metadata()?;
++        if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
++            return Err(invalid("directory path contains a non-directory or reparse point"));
++        }
++        handles.push(dir);
++    }
++    Ok(handles)
++}
++
++fn read_input(path: &Path) -> io::Result<Vec<u8>> {
++    let _ancestors = lock_directories(path.parent().ok_or_else(|| invalid("missing input parent"))?)?;
++    let input = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0)
++        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0).open(path)?;
++    let meta = input.metadata()?;
++    if !meta.is_file() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
++        return Err(invalid("input must be a regular file, not a reparse point"));
++    }
++    if meta.len() > FILE_LIMIT as u64 {
++        return Err(invalid("input exceeds 32 MiB"));
++    }
++    let mut bytes = Vec::with_capacity(meta.len() as usize);
++    input.take((FILE_LIMIT + 1) as u64).read_to_end(&mut bytes)?;
++    if bytes.len() as u64 != meta.len() || bytes.len() > FILE_LIMIT {
++        return Err(invalid("input length changed or exceeds 32 MiB"));
++    }
++    Ok(bytes)
++}
++
++fn decode(bytes: &[u8]) -> io::Result<ScanReport> {
++    let json = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes);
++    let report: ScanReport = serde_json::from_slice(json).map_err(|error| invalid(format!("invalid ScanReport JSON: {error}")))?;
++    if report.tool.trim().is_empty() || report.host.hostname.trim().is_empty() {
++        return Err(invalid("ScanReport requires a tool and host name"));
++    }
++    Ok(report)
++}
++
++fn derived(mut report: ScanReport, reference: Option<DateTime<FixedOffset>>, digest: &str) -> io::Result<Vec<u8>> {
++    let reference: DateTime<Utc> = reference.map(|t| t.to_utc())
++        .or_else(|| report.finished.or(report.started).map(|t| t.to_utc()))
++        .ok_or_else(|| invalid("report has no finished/started timestamp; supply --reference-time"))?;
++    analysis::analyze_snapshot(&mut report, reference).map_err(invalid)?;
++    Ok(serde_json::to_vec_pretty(&json!({
++        "ruleVersion": RULE_VERSION,
++        "referenceTime": reference.to_rfc3339_opts(SecondsFormat::AutoSi, true),
++        "sourceReportSha256": digest,
++        "summary": {"findings": report.findings.len(), "timeline": report.timeline.len(),
++                    "highOrCritical": report.count_findings(Severity::High), "logGaps": report.log_gaps},
++        "findings": report.findings,
++        "timeline": report.timeline,
++    }))?)
++}
++
++fn sha(bytes: &[u8]) -> String {
++    format!("{:x}", Sha256::digest(bytes))
++}
++
++fn save(root: &Path, name: &str, bytes: &[u8]) -> io::Result<Value> {
++    output::publish_file(root, name, bytes)?;
++    Ok(json!({"relativePath": name, "sizeBytes": bytes.len().to_string(), "sha256": sha(bytes)}))
++}
++
++fn create_export(root: &Path, staging: &Path, report: &ScanReport, raw: &[u8], digest: &str, format: Format) -> io::Result<Vec<Value>> {
++    // Hold staging in place while writing; release its handle for the final rename.
++    let locks = lock_directories(staging)?;
++    let mut files = Vec::new();
++    let mut manifest = format!("LovelyWinInspect 只读快照重导出\n源报告 SHA-256: {digest}\n\n文件\t大小\tSHA256\n");
++    {
++        let mut write = |name: &str, bytes: &[u8]| -> io::Result<()> {
++            let row = save(staging, name, bytes)?;
++            output::manifest_record(&mut manifest, name, bytes.len() as u64, row["sha256"].as_str().unwrap());
++            files.push(row);
++            Ok(())
++        };
++        if matches!(format, Format::Csv | Format::All) {
++            for (name, bytes) in report_snapshot::offline_csv_tables(report) {
++                write(name, &bytes)?;
++            }
++        }
++        if matches!(format, Format::Html | Format::All) {
++            write("report.html", report_snapshot::html(report).as_bytes())?;
++        }
++        if matches!(format, Format::Json | Format::All) {
++            // The typed decode validates the ScanReport. Re-serialize the original
++            // value to preserve extension fields, offsets and large integers.
++            let value: Value = serde_json::from_slice(raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(raw))?;
++            write("report.json", &serde_json::to_vec_pretty(&value)?)?;
++        }
++    }
++    files.push(save(staging, MANIFEST, &report_snapshot::with_bom(&manifest))?);
++    drop(locks);
++    output::move_new(staging, &root.join(EXPORT_DIR))?;
++    Ok(files)
++}
++
++fn reject_existing(path: &Path) -> io::Result<()> {
++    match fs::symlink_metadata(path) {
++        Ok(_) => Err(io::Error::new(io::ErrorKind::AlreadyExists, "output already exists; choose another directory")),
++        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
++        Err(e) => Err(e),
++    }
++}
++
++pub(super) fn run(options: Options) -> io::Result<Value> {
++    let raw = read_input(&options.input).map_err(|e| io::Error::new(e.kind(), format!("reading --input: {e}")))?;
++    let report = decode(&raw)?;
++    let digest = sha(&raw);
++    let _ancestors = lock_directories(&options.out_dir)?;
++    let (kind, directory, artifacts) = match options.action {
++        Action::Analyze(reference) => {
++            reject_existing(&options.out_dir.join(ANALYSIS_FILE))?;
++            let bytes = derived(report, reference, &digest)?;
++            if bytes.len() > FILE_LIMIT {
++                return Err(invalid("derived analysis exceeds the 32 MiB result limit"));
++            }
++            ("analyze", ".", vec![save(&options.out_dir, ANALYSIS_FILE, &bytes)?])
++        }
++        Action::Export(format) => {
++            reject_existing(&options.out_dir.join(EXPORT_DIR))?;
++            let staging = options.out_dir.join("snapshot-export.tmp");
++            fs::create_dir(&staging)?;
++            let result = create_export(&options.out_dir, &staging, &report, &raw, &digest, format);
++            if result.is_err() {
++                let _ = fs::remove_dir_all(&staging);
++            }
++            ("export", EXPORT_DIR, result?)
++        }
++    };
++    Ok(json!({"version": "1.0.0", "kind": kind, "directory": directory,
++              "sourceReportSha256": digest, "artifacts": artifacts}))
++}
++
++#[cfg(test)]
++mod tests;
++
+diff --git a/src/worker/offline/tests.rs b/src/worker/offline/tests.rs
+new file mode 100644
+index 0000000..7b300ba
+--- /dev/null
++++ b/src/worker/offline/tests.rs
+@@ -0,0 +1,190 @@
++use super::*;
++use crate::model::{EventRecord, Finding, Category, ProcessInfo, SignState};
++use std::sync::atomic::{AtomicU32, Ordering};
++
++struct Temp(PathBuf);
++impl Temp {
++    fn new() -> Self {
++        static NEXT: AtomicU32 = AtomicU32::new(0);
++        let root = std::env::temp_dir().join(format!(
++            "lwi-w3-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)
++        ));
++        fs::create_dir(&root).unwrap();
++        Self(root)
++    }
++}
++impl Drop for Temp {
++    fn drop(&mut self) {
++        fs::remove_dir_all(&self.0).unwrap();
++    }
++}
++
++fn time(value: &str) -> crate::model::Time {
++    let t = DateTime::parse_from_rfc3339(value).unwrap();
++    crate::model::Time::from_naive_utc_and_offset(t.naive_utc(), *t.offset())
++}
++
++fn fixture() -> ScanReport {
++    let mut report = ScanReport {
++        tool: "LovelyWinInspect synthetic".into(),
++        started: Some(time("2024-02-03T07:59:00+08:00")),
++        finished: Some(time("2024-02-03T08:00:00+08:00")),
++        lookback_days: 1,
++        ..Default::default()
++    };
++    report.host.hostname = "<script>snapshot</script>".into();
++    report.findings.push(Finding {
++        time: None, category: Category::File, severity: Severity::High,
++        object: "=1+1".into(), title: "saved not derived".into(), detail: "<b>proof</b>".into(),
++        target: "".into(), tactic: None, technique: "".into(), advice: "".into(),
++    });
++    report.processes.push(ProcessInfo {
++        pid: 101, name: "agent.exe".into(), path: r"X:\WINDOWS\System32\agent.exe".into(),
++        sign: SignState::Unsigned, start_time: report.started, ..Default::default()
++    });
++    report.log_gaps.push("snapshot coverage gap".into());
++    report
++}
++
++fn event(id: u32, timestamp: &str, ip: &str, title: &str) -> EventRecord {
++    EventRecord {
++        time: Some(time(timestamp)), channel: "Security".into(), event_id: id,
++        source_ip: ip.into(), title: title.into(), ..Default::default()
++    }
++}
++
++#[test]
++fn fixed_clock_threshold_ties_repeat_and_timeline() {
++    let mut report = fixture();
++    for (ip, count) in [("192.0.2.2", 10), ("192.0.2.1", 10), ("192.0.2.3", 9)] {
++        report.events.extend((0..count).map(|_| event(4625, "2024-02-02T08:00:00+08:00", ip, "failure")));
++        report.events.push(event(4625, "2024-02-02T07:59:59+08:00", ip, "too old"));
++        report.events.push(event(4625, "2024-02-03T08:00:01+08:00", ip, "too new"));
++    }
++    report.events.push(event(6005, "2024-02-03T08:00:00+08:00", "", "upper bound"));
++    report.events.push(event(6005, "2024-02-03T08:00:01+08:00", "", "outside"));
++    let bytes = serde_json::to_vec(&report).unwrap();
++    let digest = sha(&bytes);
++    let result = derived(decode(&bytes).unwrap(), None, &digest).unwrap();
++    assert_eq!(result, derived(decode(&bytes).unwrap(), None, &digest).unwrap());
++    let value: Value = serde_json::from_slice(&result).unwrap();
++    assert_eq!(value["referenceTime"], "2024-02-03T00:00:00Z");
++    assert_eq!(value["ruleVersion"], RULE_VERSION);
++    assert_eq!(value["sourceReportSha256"], digest);
++    let findings = value["findings"].as_array().unwrap();
++    let brute: Vec<_> = findings.iter().filter(|row| row["technique"] == "T1110").collect();
++    assert_eq!(brute.len(), 2);
++    assert_eq!(brute[0]["object"], "192.0.2.1");
++    assert_eq!(brute[1]["object"], "192.0.2.2");
++    assert_eq!(brute[0]["time"], "2024-02-02T08:00:00+08:00");
++    assert!(findings.iter().any(|row| row["severity"] == "High" && row["target"] == r"X:\WINDOWS\System32\agent.exe"));
++    assert!(!findings.iter().any(|row| row["title"] == "saved not derived"));
++    let timeline = value["timeline"].as_array().unwrap();
++    assert_eq!(timeline[0]["title"], "upper bound");
++    assert!(!timeline.iter().any(|row| row["title"] == "outside"));
++    assert!(timeline.iter().any(|row| row["title"].as_str().unwrap().contains("共 9 次")));
++    assert_eq!(value["summary"]["logGaps"], json!(["snapshot coverage gap"]));
++    let explicit = DateTime::parse_from_rfc3339("2044-01-01T00:00:00-05:00").unwrap();
++    let shifted: Value = serde_json::from_slice(&derived(decode(&bytes).unwrap(), Some(explicit), &digest).unwrap()).unwrap();
++    assert_eq!(shifted["referenceTime"], "2044-01-01T05:00:00Z");
++    assert_eq!(shifted["timeline"], json!([]));
++    assert!(!shifted["findings"].as_array().unwrap().iter().any(|f| f["technique"] == "T1110"));
++}
++
++#[test]
++fn rejects_bad_json_or_time_and_does_not_fall_back_to_wall_clock() {
++    let mut report = fixture();
++    report.finished = None;
++    let result: Value = serde_json::from_slice(&derived(report.clone(), None, "sha").unwrap()).unwrap();
++    assert_eq!(result["referenceTime"], "2024-02-02T23:59:00Z");
++    report.started = None;
++    assert!(derived(report.clone(), None, "sha").unwrap_err().to_string().contains("--reference-time"));
++    assert!(derived(report.clone(), Some(DateTime::parse_from_rfc3339("2024-01-01T00:00:00Z").unwrap()), "sha").is_ok());
++    report.lookback_days = u32::MAX;
++    assert!(derived(report, Some(DateTime::parse_from_rfc3339("2024-01-01T00:00:00Z").unwrap()), "sha").is_err());
++    for input in [b"{".as_slice(), b"{}", b"[]", b"\xff"] {
++        assert!(decode(input).is_err());
++    }
++    let mut value = serde_json::to_value(fixture()).unwrap();
++    value["finished"] = json!("2024-02-03T08:00:00");
++    assert!(decode(&serde_json::to_vec(&value).unwrap()).is_err());
++    let args = ["--input", r"C:\scan.json", "--out-dir", r"C:\out", "--reference-time", "now"];
++    assert!(parse("analyze", args.map(OsString::from).into_iter()).is_err());
++    for path in [r"C:\x\..\y", r"C:\x\file:ads", r"\\.\C:\scan.json", r"C:\root\CON.json", r"\\host\share\folder"] {
++        assert!(!valid_path(Path::new(path)), "{path}");
++    }
++}
++
++#[test]
++fn package_has_13_tables_safe_html_lossless_json_and_verified_manifest() {
++    let temp = Temp::new();
++    let original = temp.0.join("报告.json");
++    let mut value = serde_json::to_value(fixture()).unwrap();
++    value["extra_large_integer"] = serde_json::from_str("18446744073709551616").unwrap();
++    let bytes = report_snapshot::with_bom(&value.to_string());
++    fs::write(&original, &bytes).unwrap();
++    let opts = |format| Options { input: original.clone(), out_dir: temp.0.clone(), action: Action::Export(format) };
++    let receipt = run(opts(Format::All)).unwrap();
++    assert_eq!(receipt["sourceReportSha256"], sha(&bytes));
++    assert_eq!(receipt["directory"], EXPORT_DIR);
++    let folder = temp.0.join(EXPORT_DIR);
++    let files = receipt["artifacts"].as_array().unwrap();
++    assert_eq!(files.len(), 16);
++    assert_eq!(files.iter().filter(|f| f["relativePath"].as_str().unwrap().ends_with(".csv")).count(), 13);
++    assert!(!folder.join("evtx").exists());
++    let manifest = fs::read_to_string(folder.join(MANIFEST)).unwrap();
++    assert!(manifest.contains(&sha(&bytes)));
++    for file in files {
++        let name = file["relativePath"].as_str().unwrap();
++        let payload = fs::read(folder.join(name)).unwrap();
++        assert_eq!(file["sha256"], sha(&payload));
++        assert_eq!(file["sizeBytes"], payload.len().to_string());
++        if name != MANIFEST {
++            assert!(manifest.contains(&format!("{name}\t{}\t{}", payload.len(), sha(&payload))));
++        }
++    }
++    assert!(fs::read_to_string(folder.join("findings.csv")).unwrap().contains("\"'=1+1\""));
++    let html = fs::read_to_string(folder.join("report.html")).unwrap();
++    assert!(html.contains("&lt;script&gt;snapshot&lt;/script&gt;"));
++    assert!(!html.contains("<script>"));
++    let canonical: Value = serde_json::from_slice(&fs::read(folder.join("report.json")).unwrap()).unwrap();
++    assert_eq!(canonical, value);
++    assert_eq!(fs::read(&original).unwrap(), bytes);
++    assert_eq!(run(opts(Format::Csv)).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
++    assert!(!temp.0.join("snapshot-export.tmp").exists());
++    let larger = temp.0.join("larger.json");
++    File::create(&larger).unwrap().set_len(FILE_LIMIT as u64 + 1).unwrap();
++    assert!(read_input(&larger).unwrap_err().to_string().contains("32 MiB"));
++}
++
++#[test]
++fn refuses_reparse_ancestors_existing_targets_and_failed_publication() {
++    let temp = Temp::new();
++    let source = temp.0.join("source");
++    fs::create_dir(&source).unwrap();
++    let file = source.join(ANALYSIS_FILE);
++    let raw = serde_json::to_vec(&fixture()).unwrap();
++    fs::write(&file, &raw).unwrap();
++    let analyze = |input, out_dir| Options { input, out_dir, action: Action::Analyze(None) };
++    assert_eq!(run(analyze(file.clone(), source.clone())).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
++    assert_eq!(fs::read(&file).unwrap(), raw);
++    let link = temp.0.join("junction");
++    let output = std::process::Command::new("powershell.exe").args([
++        "-NoProfile", "-NonInteractive", "-Command",
++        "New-Item -ErrorAction Stop -ItemType Junction -Path $env:W3_TEST_LINK -Target $env:W3_TEST_TARGET | Out-Null",
++    ]).env("W3_TEST_LINK", &link).env("W3_TEST_TARGET", &source).output().unwrap();
++    assert!(output.status.success(), "{:?}", output);
++    assert!(run(analyze(link.join(ANALYSIS_FILE), temp.0.clone())).unwrap_err().to_string().contains("reparse point"));
++    assert!(run(analyze(file.clone(), link.clone())).unwrap_err().to_string().contains("reparse point"));
++    fs::remove_dir(link).unwrap();
++    let tmp = temp.0.join(format!("{ANALYSIS_FILE}.tmp"));
++    fs::write(&tmp, b"existing").unwrap();
++    assert!(run(analyze(file.clone(), temp.0.clone())).is_err());
++    assert_eq!(fs::read(&tmp).unwrap(), b"existing");
++    assert!(!temp.0.join(ANALYSIS_FILE).exists());
++    fs::remove_file(tmp).unwrap();
++    let published = run(analyze(file.clone(), temp.0.clone())).unwrap();
++    assert_eq!(published["sourceReportSha256"], sha(&raw));
++    assert_eq!(fs::read(file).unwrap(), raw);
++}
++
+diff --git a/src/worker/output.rs b/src/worker/output.rs
+index ea7d6bf..446e379 100644
+--- a/src/worker/output.rs
++++ b/src/worker/output.rs
+@@ -46,7 +46,7 @@ pub(super) fn prepare(root: &Path) -> io::Result<PathBuf> {
+     Ok(output)
+ }
+ 
+-fn move_new(from: &Path, to: &Path) -> io::Result<()> {
++pub(super) fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+     use std::os::windows::ffi::OsStrExt;
+     let wide = |path: &Path| {
+         path.as_os_str()
+@@ -67,7 +67,7 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+     .map_err(io::Error::other)
+ }
+ 
+-fn publish_file(root: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
++pub(super) fn publish_file(root: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+     let tmp = root.join(format!("{name}.tmp"));
+     let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+     let written = file.write_all(bytes).and_then(|()| file.sync_all());
+@@ -93,7 +93,7 @@ pub(super) fn publish_ref(root: &Path, name: &str, bytes: &[u8]) -> io::Result<V
+     }))
+ }
+ 
+-fn manifest_record(manifest: &mut String, relative: &str, size: u64, sha256: &str) {
++pub(super) fn manifest_record(manifest: &mut String, relative: &str, size: u64, sha256: &str) {
+     use std::fmt::Write as _;
+     let _ = writeln!(manifest, "{relative}\t{size}\t{sha256}");
+ }
+diff --git a/src/worker_main.rs b/src/worker_main.rs
+index 2b8c054..59cbc1d 100644
+--- a/src/worker_main.rs
++++ b/src/worker_main.rs
+@@ -3,6 +3,8 @@
+ // Deliberately do not include actions, fallback, assets, settings, theme, UI or update.
+ #![allow(dead_code)]
+ 
++const PRESERVE_REPORT_OFFSETS: bool = true;
++
+ mod analysis;
+ mod collect;
+ mod model;

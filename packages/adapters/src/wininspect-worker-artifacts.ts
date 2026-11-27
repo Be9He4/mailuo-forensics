@@ -97,7 +97,12 @@ async function resolveArtifact(
   return { path, info: info! };
 }
 
-async function readArtifact(root: string, ref: WiWorkerFileRef, check?: CheckReparsePoints) {
+async function verifiedArtifact(
+  root: string,
+  ref: WiWorkerFileRef,
+  readText: boolean,
+  check?: CheckReparsePoints,
+) {
   const { path, info } = await resolveArtifact(root, ref.relativePath, check);
   let handle: FileHandle | undefined;
   try {
@@ -109,19 +114,25 @@ async function readArtifact(root: string, ref: WiWorkerFileRef, check?: CheckRep
       '文件在打开时被替换',
     );
     invariant(
-      before.size > 0n && before.size <= maxFileBytes,
+      before.size > 0n && before.size <= (readText ? maxFileBytes : BigInt(Number.MAX_SAFE_INTEGER)),
       'WI_WORKER_SIZE',
-      '结果文件必须大于 0 且不超过 32 MiB',
+      readText ? '结果文件必须大于 0 且不超过 32 MiB' : '结果文件大小超出可校验范围',
     );
     invariant(
       before.size === BigInt(ref.sizeBytes),
       'WI_WORKER_SIZE',
       '结果文件大小与终态声明不符',
     );
-    const bytes = Buffer.alloc(Number(before.size));
-    for (let offset = 0; offset < bytes.length; ) {
-      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+    const size = Number(before.size);
+    const bytes = Buffer.alloc(readText ? size : 128 * 1024);
+    const hash = createHash('sha256');
+    for (let offset = 0; offset < size; ) {
+      const start = readText ? offset : 0;
+      const { bytesRead } = await handle.read(
+        bytes, start, Math.min(bytes.length - start, size - offset), offset,
+      );
       invariant(bytesRead > 0, 'WI_WORKER_CHANGED', '结果文件读取不完整');
+      hash.update(bytes.subarray(start, start + bytesRead));
       offset += bytesRead;
     }
     const after = await handle.stat({ bigint: true });
@@ -135,13 +146,27 @@ async function readArtifact(root: string, ref: WiWorkerFileRef, check?: CheckRep
       'WI_WORKER_CHANGED',
       '结果文件在读取时发生变化',
     );
-    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const sha256 = hash.digest('hex');
     invariant(sha256 === ref.sha256, 'WI_WORKER_SHA256', '结果文件 SHA-256 与终态声明不符');
-    const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    const raw = readText ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) : undefined;
     return { raw, sha256, name: basename(path), sourcePath: path };
   } finally {
     await handle?.close();
   }
+}
+
+async function readArtifact(root: string, ref: WiWorkerFileRef, check?: CheckReparsePoints) {
+  const content = await verifiedArtifact(root, ref, true, check);
+  return { ...content, raw: content.raw! };
+}
+
+export async function verifyWorkerFile(
+  root: string,
+  ref: WiWorkerFileRef,
+  readText: boolean,
+  check?: CheckReparsePoints,
+) {
+  return checkedArtifact('离线产物', async () => (await verifiedArtifact(root, ref, readText, check)).raw);
 }
 
 async function checkedArtifact<T>(label: string, operation: () => Promise<T>) {

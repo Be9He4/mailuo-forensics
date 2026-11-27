@@ -1,5 +1,25 @@
 # 开发状态
 
+### WI W3：离线派生研判与只读重导出
+
+**2026-11-27 · Windows x64 合成验收通过。** 在「现场采集 → 报告浏览」打开已导入报告：
+
+- **离线派生研判**：规则 `1.0.0` 默认用原报告 `finished`，其次用 `started`；也可指定含时区的 RFC3339 时刻。缺少参考时钟时不使用分析机当前时间。结果独立保存为工作区内的 `derived-analysis.json`，显示参考时钟、规则版本、源报告及派生文件 SHA-256，原报告发现和时间线仍可单独浏览。仅处理已保存快照；不重跑基线、不访问宿主采集源、不执行处置。
+- **只读重导出（CSV / HTML / JSON）**：从已保存的原快照生成 13 张 CSV、独立 HTML 或保留原始字段和宽整数的规范 JSON。选择全部时，`snapshot-export` 含 16 个文件（含 SHA-256 清单）。界面校验并显示产物摘要；拒绝证据及附件源根、工作区、桌面配置目录、重解析点、超限／畸形输入和覆盖。不会读取或重制现场附件。
+- **锁定补丁**：[wininspect-w3-offline-analysis-export.patch](../third-party/patches/wininspect-w3-offline-analysis-export.patch)，SHA-256 `6909723e15b9515ad6a03cfe0540931dacf274c5abd53f9f582e6087c344bc20`。前 23 份补丁、上游提交 `525087c48a96967705936ed2de3c736385e69931`、Cargo.lock、默认 `WindowsCollector` 和工作区 schema v10 不变。`collect` 仍为 Wire 1.0.0；[W3 能力扩展](acceptance/WI-W1-WORKER-PROTOCOL.md#w3离线快照扩展)不注册 WI14。
+- **Release Worker**：[LovelyWinInspectWorker.exe](../.work/wi-w3-offline-20261127/target/release/LovelyWinInspectWorker.exe)，SHA-256 `a7f8253ba7b03de2a36fe9ec0459fc0e49843dd1ea6be9da95f1327dd5092a41`。Rust/MSVC 1.99.1，`cargo build --release --locked --no-default-features --bin LovelyWinInspectWorker`；[PE](../.work/wi-w3-offline-20261127/worker-pe.log) 为 x64 Console、无 DXGI／D3D11／DComp／DWrite 导入，[依赖图](../.work/wi-w3-offline-20261127/worker-cargo-tree.log) 无 GPUI。旧默认 [GUI Release 构建](../.work/wi-w3-offline-20261127/legacy-build.log)通过，[PE](../.work/wi-w3-offline-20261127/legacy-pe.log) 为 x64 Windows GUI，未运行现场 `--json`。桌面按 `baseline.lock.json` 的 `offlineWorkerArtifact` 校验新版 Worker。
+
+| 验证 | 结果 |
+| --- | --- |
+| Rust 合成单测 | [16 项通过](../.work/wi-w3-offline-20261127/rust-test.log)：回溯边界、正负阈值、并列顺序与重复输出、时间线、HTML 转义、CSV、宽整数、无效输入、Junction 和覆盖拒绝。[Release CLI](../.work/wi-w3-offline-20261127/release-cli.log) 使用历史报告时钟，在两个进程的不同环境变量下生成逐字节一致的派生 JSON；未更改系统日期。四种重导出格式均核对了产物摘要。 |
+| Vitest | [116 项定向通过](../.work/wi-w3-offline-20261127/vitest.log)，覆盖旧新描述兼容、严格 IPC、案件隔离、输入与产物摘要、目标路径拒绝和错误回传。 |
+| Electron 45.0.0 | [生产桌面日志](../.work/wi-w3-offline-20261127/desktop-smoke.log) · [派生研判](../.work/wi-w3-offline-20261127/desktop-UZWE8v/derived-analysis.png) · [重导出](../.work/wi-w3-offline-20261127/desktop-UZWE8v/snapshot-export.png)。真实 IPC、SQLite 和 Release Worker 串通两条操作；16 个产物 SHA-256 与界面一致；原文件及 SQLite 保存的快照 SHA-256 前后一致，`pageErrors: 0`。复跑：`node --import tsx scripts/smoke-wi-w3-desktop.ts`。 |
+| `pnpm check` | [通过](../.work/wi-w3-offline-20261127/pnpm-check.log)：模块边界、类型、595 项测试通过／3 跳过及生产构建。 |
+| `python scripts/upstream_patches.py` | [通过](../.work/wi-w3-offline-20261127/upstream-patches.log)：固定提交、补丁与工作树最终内容一致。 |
+| `python scripts/verify-patches.py` | [通过](../.work/wi-w3-offline-20261127/patch-replay.log)：两上游共 24 份补丁、105 个不同文件，干净 CRLF 基线逐阶段回放。 |
+
+**待隔离 Windows 测试机验收：** 现场文本／任务 XML 附件、整通道 EVTX 导出及实际写失败。本轮不运行宿主现场采集、全盘扫描或处置。
+
 ### WI W2（第 1 批）：逐源采集诊断
 
 **2026-11-27 · Windows x64 候选已构建并通过合成回归；现场权限矩阵待隔离 VM。** Worker 从实际采集调用记录逐源结果，不从报告空数组推断读取成功。事件区分无命中、拒读、缺失／停用、读不全、解析失败和其他错误，保留 Win32 原始码。任何非 `ok`／`empty` 或 `truncated: true` 使有权威报告的终态为 `partial`；按旁车受限行计算阶段 `sourceIssues`，请求附件时等待 EVTX／附件发布后再终结相关阶段。GUI／`--json` 的 `ScanReport` 顶层和默认 `WindowsCollector` 未切换，schema v10 不变；`responseActions: false`。

@@ -24,7 +24,7 @@ LovelyWinInspectWorker.exe collect --run-id <uuid> --run-dir <absDir> --days <u3
 | `capabilities` | 必填布尔值：`collect`、`attachments`、`evtx`、`structuredProgress`、`diagnosticsSidecar`；`evtx` 依赖 `attachments`。另必填 `responseActions: false` |
 | `stages` | 无重复的 `{key, label}` 数组，按支持范围声明下列阶段；标签使用固定原文 |
 
-W1 schema 拒绝未知字段（包括任何额外能力声明）；不注册 WI14 处置路由。上游 `Stage::ALL` 与 wire 对照：
+schema 拒绝未知字段，不注册 WI14 处置路由。W3 增加唯一一个可选能力子对象，见下文。上游 `Stage::ALL` 与 wire 对照：
 
 | 键 | 标签 | 键 | 标签 |
 | --- | --- | --- | --- |
@@ -115,3 +115,16 @@ cl.exe /nologo /W4 /WX /O2 /Fo.work/wi-w1-2b/file-attributes.obj packages/adapte
 ```
 
 核对 PE 架构、导入和 SHA-256 后再替换固定产物及适配器中的摘要；若发布流程修改 PE 字节，须在确定最终字节后锁定摘要。复验 Electron 45 普通包布局：`pnpm build` 后运行 `node --import tsx scripts/verify-wininspect-worker-electron.ts`。真实探针测试使用 2A 默认路径或 `MAILUO_WI_W1_2A_WORKER` 指定的同一摘要产物；发布源码不附带 2A Worker，没有产物且未指定环境变量时只跳过真实探针用例。
+
+## W3：离线快照扩展
+
+`--describe` 在原字段之外可声明 `capabilities.offlineSnapshot: {"version":"1.0.0","analyze":true,"export":true}`。更新后的 schema 严格校验子对象并兼容没有此字段的 W1/W2 描述；`collect` 仍用原 Wire 1.0.0 帧。应用从 `baseline.lock.json` 的 `offlineWorkerArtifact` 查找并验证 W3 Worker，不替换默认采集器。
+
+```text
+LovelyWinInspectWorker.exe analyze --input <absReportJson> --out-dir <absDir> [--reference-time <rfc3339>]
+LovelyWinInspectWorker.exe export --input <absReportJson> --out-dir <absDir> --format <csv|html|json|all>
+```
+
+- **研判**：用显式参考时钟，否则依次用原报告 `finished`、`started`。都没有时返回错误；不会读分析机时钟或重跑基线。事件聚合与时间线的回溯窗口两端包含，长度为 `lookback_days` × 24 小时；无时刻的事件不计入聚合。不凭相同字段推断两行是同一原始事件。发布 `derived-analysis.json`，记录规则版本、UTC 参考时钟、源报告 SHA-256、发现、时间线和汇总；条目显示保留源时间偏移。
+- **重导出**：用原报告已保存的内容，不使用派生结果。选定目录下原子发布 `snapshot-export`；每种格式都含 `manifest_sha256.txt`。CSV 的 13 张表始终生成；HTML 为独立摘要，沿用原渲染的筛选和截取；规范 JSON 保留原始字段及宽整数。不会读取 EVTX、任务 XML、宿主文件或处置日志。
+- **结果**：成功退出 0，stdout 仅一行 `{version,kind,directory,sourceReportSha256,artifacts}`。其中 `directory` 为 `.` 或 `snapshot-export`，产物项沿用 `{relativePath,sizeBytes,sha256}`；回执含清单自身的 SHA-256。参数错误退出 2，读取、验证或发布失败退出非零，stderr 提供原因。Worker 拒绝畸形 JSON、超出 32 MiB、非普通本地路径、重解析点和目标覆盖。应用另外拒绝写入已登记证据根、工作区及桌面配置目录。
