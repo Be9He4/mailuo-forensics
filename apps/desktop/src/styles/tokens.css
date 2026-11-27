@@ -28,8 +28,8 @@
   --ok-wash: rgba(63, 178, 127, 0.14);
   --warn: #d9a33a;
   --warn-wash: rgba(217, 163, 58, 0.14);
-  --error: #ff7770;
-  --error-wash: rgba(255, 119, 112, 0.14);
+  --error: #ff948e;
+  --error-wash: rgba(255, 119, 112, 0.12);
   --logo-accent: #2ea89a;
 
   /* Semantic aliases for existing feature stylesheets */
@@ -87,8 +87,8 @@
   --accent-wash: rgba(11, 99, 209, 0.1);
   --accent-solid: var(--accent);
   --accent-solid-hover: var(--accent-hover);
-  --ok: #1a7f4b;
-  --ok-wash: rgba(26, 127, 75, 0.1);
+  --ok: #11693b;
+  --ok-wash: rgba(17, 105, 59, 0.1);
   --warn: #9a6700;
   --warn-wash: rgba(154, 103, 0, 0.12);
   --error: #a61b1b;

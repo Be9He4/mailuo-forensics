@@ -158,7 +158,7 @@ try {
   await search.getByLabel('搜索关键词').fill('search');
   await search.getByRole('button', { name: '搜索', exact: true }).click();
   await save(search.getByRole('row').filter({ hasText: 'search.txt' }), '由搜索添加');
-  await expect(preview).toHaveCount(0);
+  await expect(preview.locator('.preview-title-row strong')).toHaveText('first.txt');
   const saved = await list();
   assert.equal(saved.length, 2);
   const bookmark = saved.find((entry) => entry.file.name === 'first.txt')!;

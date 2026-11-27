@@ -1,7 +1,19 @@
 <script setup lang="ts">
 import DirectoryStatsButton from './DirectoryStatsButton.vue';
 import { computed, onScopeDispose, ref, watch } from 'vue';
-import { ArrowLeft, ChevronRight, File, FileCode2, Folder, Search, Ellipsis, X } from '@lucide/vue';
+import {
+  ArrowLeft,
+  ChevronRight,
+  File,
+  FileCode2,
+  Folder,
+  FolderPlus,
+  HardDrive,
+  Search,
+  Ellipsis,
+  ShieldCheck,
+  X,
+} from '@lucide/vue';
 import type {
   EvidenceRecord,
   FilePage,
@@ -75,6 +87,8 @@ const emit = defineEmits<{
   exportFile: [item: FileRecord];
   bookmarkFile: [item: FileRecord];
   copyText: [value: string, label: string];
+  addNative: [opener: HTMLElement];
+  addFolder: [opener: HTMLElement];
 }>();
 
 const menuRef = ref<InstanceType<typeof UiMenu> | null>(null);
@@ -95,6 +109,20 @@ const menuItems = computed(() => {
 const cursor = ref<string>();
 const pageFilter = ref<HTMLInputElement>();
 const tableFocus = ref<HTMLElement>();
+const isFilterZeroMatch = computed(() =>
+  Boolean(
+    props.selectedEvidence &&
+      !props.busy &&
+      props.filter.trim() &&
+      (props.listing?.items.length ?? 0) > 0 &&
+      !props.entries.length,
+  ),
+);
+
+function clearFilterAndFocus() {
+  emit('update:filter', '');
+  pageFilter.value?.focus();
+}
 
 function onTableKeydown(event: KeyboardEvent) {
   if (
@@ -320,7 +348,10 @@ function handleMenuAction(actionId: string) {
       </div>
     </div>
 
-    <div v-if="source?.kind === 'native'" class="browser-toolbar directory-tools">
+    <div
+      v-if="source?.kind === 'native'"
+      :class="['browser-toolbar', 'directory-tools', { 'is-secondary': Boolean(selected) }]"
+    >
       <button
         class="button small"
         :disabled="
@@ -479,13 +510,60 @@ function handleMenuAction(actionId: string) {
         </template>
         <template #empty>
           <div v-if="!entries.length" class="table-empty">
-            {{
-              busy
-                ? '正在读取目录…'
-                : selectedEvidence
-                  ? '当前目录没有可显示的条目'
-                  : '登记文件夹或原生检材后开始浏览'
-            }}
+            <template v-if="busy">正在读取目录…</template>
+            <div v-else-if="!selectedEvidence" class="evidence-empty-canvas">
+              <h2>开始登记本案检材</h2>
+              <p class="muted">
+                <ShieldCheck :size="14" aria-hidden="true" style="vertical-align: -2px" />
+                原始检材只读保护，不复制或修改源文件；工作目录与检材目录保持隔离。
+              </p>
+              <div class="empty-entry-grid">
+                <div class="empty-entry-card">
+                  <button
+                    type="button"
+                    class="button primary"
+                    @click="emit('addNative', $event.currentTarget as HTMLElement)"
+                  >
+                    <HardDrive :size="14" />打开原生检材
+                  </button>
+                  <small class="muted">
+                    适用于磁盘镜像（E01 / RAW / VHDX）、压缩包、iOS / Android 备份或逻辑目录，支持全文检索、时间线、恢复与结构化解析。
+                  </small>
+                </div>
+                <div class="empty-entry-card">
+                  <button
+                    type="button"
+                    class="button"
+                    @click="emit('addFolder', $event.currentTarget as HTMLElement)"
+                  >
+                    <FolderPlus :size="14" />登记文件夹
+                  </button>
+                  <small class="muted">
+                    适用于本机普通文件夹快速只读浏览与基础预览，无需建立原生镜像会话。
+                  </small>
+                </div>
+              </div>
+            </div>
+            <div v-else-if="isFilterZeroMatch" class="table-empty-actions">
+              <p>
+                当前页筛选「{{ filter.trim() }}」无匹配项（本页原有
+                {{ listing?.items.length ?? 0 }} 项）。
+              </p>
+              <button type="button" class="button small" @click="clearFilterAndFocus">
+                清空当前页筛选
+              </button>
+            </div>
+            <div v-else class="table-empty-actions">
+              <p>当前目录为空（物理目录无条目）。</p>
+              <button
+                v-if="path && !released"
+                type="button"
+                class="button small"
+                @click="emit('parent')"
+              >
+                返回上级目录
+              </button>
+            </div>
           </div>
         </template>
       </UiDataTable>
@@ -507,7 +585,13 @@ function handleMenuAction(actionId: string) {
 
     <div class="table-footer">
       <span class="mono">
-        {{ listing ? (listing.total ?? '总数未知') : '—' }} 项 · 第 {{ page + 1 }} 页
+        <template v-if="filter.trim() && listing">
+          筛选命中 {{ entries.length }} / 本页 {{ listing.items.length }} 项 · 总计
+          {{ listing.total ?? '总数未知' }} 项 · 第 {{ page + 1 }} 页
+        </template>
+        <template v-else>
+          {{ listing ? (listing.total ?? '总数未知') : '—' }} 项 · 第 {{ page + 1 }} 页
+        </template>
       </span>
       <button
         v-if="listing?.engine"

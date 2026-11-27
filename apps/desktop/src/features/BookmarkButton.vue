@@ -93,6 +93,14 @@ async function save() {
       <button type="button" class="button small" :disabled="pending" @click="reset">取消</button>
     </form>
     <span v-if="status" class="muted" role="status">{{ status }}</span>
+    <button
+      v-if="status"
+      type="button"
+      class="text-button"
+      @click="store.page = 'overview'"
+    >
+      前往案件书签
+    </button>
     <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
   </div>
 </template>

@@ -48,6 +48,17 @@ async function closePane(event?: KeyboardEvent) {
   toggle.value?.focus();
 }
 
+async function returnFromInspector() {
+  if (drawer.value !== 'inspector') return;
+  drawer.value = undefined;
+  await nextTick();
+  const target =
+    document.querySelector<HTMLElement>('.file-table-wrap tbody tr[tabindex="0"]') ??
+    document.querySelector<HTMLElement>('.file-table-region[tabindex="0"]') ??
+    inspectorToggle.value;
+  target?.focus({ preventScroll: true });
+}
+
 const addModal = ref<InstanceType<typeof AddEvidenceModal> | null>(null);
 const diskOpener = ref<HTMLElement>();
 const mountOpener = ref<HTMLElement>();
@@ -383,6 +394,8 @@ async function activateRow(item: FileRecord) {
                       @export-file="exportFile"
                       @bookmark-file="bookmarkFile"
                       @copy-text="copyText"
+                      @add-native="addModal?.open(true, $event)"
+                      @add-folder="addModal?.open(false, $event)"
                     >
                       <template #panes v-if="narrow">
                         <button
@@ -444,10 +457,12 @@ async function activateRow(item: FileRecord) {
                       :released="released"
                       :store-loading="store.loading"
                       :dock-tags-revision="dockTagsRevision"
+                      :narrow="narrow"
                       @update:mode="selectMode"
                       @hash-file="inspected && hashFile(inspected)"
                       @export-file="exportFile(undefined, $event)"
                       @case-facts-saved="caseFactsRevision++"
+                      @return-to-files="returnFromInspector"
                     />
                   </template>
                 </UiSplitPane>

@@ -29,11 +29,12 @@ import EvidenceBrowser from './features/EvidenceBrowser.vue';
 import CapabilityMatrix from './features/CapabilityMatrix.vue';
 import Acquisition from './features/Acquisition.vue';
 import UiDialog from './ui/UiDialog.vue';
+import UiDisclosure from './ui/UiDisclosure.vue';
 import { searchScopeLabel } from './lib/search-state';
-import { taskStateText } from './lib/task-state';
+import { describeTaskOutcome, taskStateText } from './lib/task-state';
 import { useMediaQuery } from './lib/useMediaQuery';
 import { compactSearchQuery } from './lib/split-pane';
-import { formatBytesDisplay, formatExactBytes } from './lib/format';
+import { formatExactBytes } from './lib/format';
 import InvestigatorHelp from './features/InvestigatorHelp.vue';
 
 const store = useWorkspace();
@@ -51,6 +52,16 @@ const dialogOpener = shallowRef<HTMLElement>();
 const taskToggle = ref<HTMLButtonElement>();
 
 const taskDrawer = ref<HTMLElement>();
+const taskCloseButton = ref<HTMLButtonElement>();
+
+function toggleTasks() {
+  if (store.showTasks) {
+    closeTasks();
+    return;
+  }
+  store.showTasks = true;
+  void nextTick(() => taskCloseButton.value?.focus());
+}
 
 function closeTasks(restoreFocus = true) {
   store.showTasks = false;
@@ -226,22 +237,8 @@ function taskPercent(task: TaskRecord): number | null {
   return Math.min(100, Math.round((p / t) * 100));
 }
 
-function taskSummaryText(task: TaskRecord): string {
-  if (task.batch) {
-    const base = `${task.batch.completed} / ${task.batch.total} 已处理 · 成功 ${task.batch.succeeded} · 失败 ${task.batch.failed} · 取消 ${task.batch.cancelled}`;
-    return task.batch.currentPath
-      ? `${base} · ${task.batch.currentPath} (${formatBytesDisplay(task.batch.bytes ?? '0')} / ${formatBytesDisplay(task.batch.bytesTotal)})`
-      : base;
-  }
-  if (task.unlock) return task.stage ?? '准备解锁';
-  if (task.searchId) {
-    const unit = task.progressUnit === 'entries' ? '条目' : '文件';
-    const total = task.total === '0' && task.state === 'running' ? '—' : (task.total ?? '—');
-    return `${task.stage ?? '准备搜索'} · ${task.progress} / ${total} ${unit}`;
-  }
-  if (task.journalKind === 'image-multi-hash') return task.stage ?? '正在计算整盘哈希';
-  const stage = task.stage === 'verifying' ? '核对输出' : '读取／写入';
-  return `${stage} · ${formatBytesDisplay(task.progress)} / ${formatBytesDisplay(task.total)} (${task.progress} / ${task.total ?? '—'} bytes)`;
+function taskOutcome(task: TaskRecord) {
+  return describeTaskOutcome(task);
 }
 
 function submitQuickSearch() {
@@ -591,7 +588,7 @@ function toggleTheme() {
           ref="taskToggle"
           :aria-expanded="store.showTasks"
           :aria-controls="store.showTasks ? 'task-center' : undefined"
-          @click="store.showTasks = !store.showTasks"
+          @click="toggleTasks()"
         >
           <PanelBottom :size="13" />任务中心<span v-if="leadTask" class="running-count">{{
             taskActivity.label
@@ -609,7 +606,13 @@ function toggleTheme() {
             <h2>
               任务中心 <span>{{ store.workspace?.tasks.length ?? 0 }}</span>
             </h2>
-            <button class="icon-button" @click="closeTasks()" aria-label="关闭任务中心">
+            <span class="task-drawer-hint">浮层 · Esc 返回工作台</span>
+            <button
+              ref="taskCloseButton"
+              class="icon-button"
+              @click="closeTasks()"
+              aria-label="关闭任务中心"
+            >
               <X :size="15" />
             </button>
           </div>
@@ -627,8 +630,10 @@ function toggleTheme() {
               <Activity v-else :size="15" />
               <div>
                 <strong>{{ task.title }}</strong>
-                <small v-if="task.result && !task.batch" class="mono">{{ task.result }}</small>
-                <small v-else-if="!task.error">{{ taskSummaryText(task) }}</small>
+                <small v-if="!task.error">{{ taskOutcome(task).summary }}</small>
+                <UiDisclosure v-if="taskOutcome(task).rawDetail" title="原始结果详情">
+                  <pre class="mono task-raw-detail">{{ taskOutcome(task).rawDetail }}</pre>
+                </UiDisclosure>
                 <div
                   v-if="task.state === 'running' && taskPercent(task) !== null"
                   class="task-progress-bar"

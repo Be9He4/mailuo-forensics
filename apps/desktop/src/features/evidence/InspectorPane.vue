@@ -48,6 +48,7 @@ const props = defineProps<{
   released: boolean;
   storeLoading: boolean;
   dockTagsRevision: number;
+  narrow?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -55,6 +56,7 @@ const emit = defineEmits<{
   hashFile: [];
   exportFile: [path: string];
   caseFactsSaved: [];
+  returnToFiles: [];
 }>();
 
 const match = computed(
@@ -175,10 +177,19 @@ const propertyRows = computed(() => {
     <UiEmpty
       v-if="!selected"
       title="未选择文件"
-      description="从左侧列表点击文件，在此处查看文本、十六进制、结构化数据库或原生文件属性。"
+      :description="
+        narrow
+          ? '当前尚未选择文件。返回文件表后，点击或按 Enter 打开文件即可在此检视。'
+          : '从左侧列表点击文件，在此处查看文本、十六进制、结构化数据库或原生文件属性。'
+      "
       style="flex: 1"
     >
       <template #icon><FileSearch :size="26" :stroke-width="1.4" /></template>
+      <template v-if="narrow" #actions>
+        <button type="button" class="button primary small" @click="emit('returnToFiles')">
+          返回文件表
+        </button>
+      </template>
     </UiEmpty>
 
     <section v-else class="preview-panel">
@@ -186,6 +197,16 @@ const propertyRows = computed(() => {
         <div class="preview-title-row">
           <strong :title="selected.name">{{ selected.name }}</strong>
           <span v-if="selected.deleted" class="badge error">已删除</span>
+          <BookmarkButton
+            v-if="
+              selected.kind === 'file' &&
+              selected.readable &&
+              selected.native?.view?.kind === 'original'
+            "
+            :evidence-id="selectedEvidence"
+            :target="{ kind: 'file', nodeId: selected.path }"
+            :disabled="nativeFileBusy || browseBusy || released"
+          />
           <button
             v-if="native && mode !== 'streams' && !released"
             class="button small"
@@ -243,17 +264,7 @@ const propertyRows = computed(() => {
         <div v-bind="tabPanel('inspector-mode', mode)" class="inspector-mode-panel">
           <div v-if="mode === 'props'" class="preview-body-scroll" style="padding: 12px">
             <div class="inspector-proof-actions">
-              <span class="badge">书签、单文件 SHA-256 与导出记录 · 工作区</span>
-              <BookmarkButton
-                v-if="
-                  selected.kind === 'file' &&
-                  selected.readable &&
-                  selected.native?.view?.kind === 'original'
-                "
-                :evidence-id="selectedEvidence"
-                :target="{ kind: 'file', nodeId: selected.path }"
-                :disabled="nativeFileBusy || browseBusy || released"
-              />
+              <span class="badge">单文件 SHA-256 与导出记录 · 工作区</span>
               <button
                 class="button small"
                 :disabled="browseBusy || released || (native && (storeLoading || nativeFileBusy))"

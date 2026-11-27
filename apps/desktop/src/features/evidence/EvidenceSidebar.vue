@@ -174,22 +174,31 @@ function handleMenuAction(actionId: string) {
         popover
         aria-label="添加检材"
       >
-        <button type="button" class="button small" @click="chooseEvidence(true)">
-          <HardDrive :size="14" />打开原生检材
-        </button>
-        <button type="button" class="button small" @click="chooseEvidence(false)">
-          <FolderPlus :size="14" />登记文件夹
-        </button>
-        <button
-          type="button"
-          class="button small"
-          @click="
-            addOptions?.hidePopover();
-            addTrigger && emit('physicalDisks', addTrigger);
-          "
-        >
-          <HardDrive :size="14" />物理磁盘枚举
-        </button>
+        <div class="add-option-item">
+          <button type="button" class="button small" @click="chooseEvidence(true)">
+            <HardDrive :size="14" />打开原生检材
+          </button>
+          <small class="muted">镜像、备份或逻辑目录（支持检索／时间线／恢复）</small>
+        </div>
+        <div class="add-option-item">
+          <button type="button" class="button small" @click="chooseEvidence(false)">
+            <FolderPlus :size="14" />登记文件夹
+          </button>
+          <small class="muted">本机普通文件夹快速只读浏览</small>
+        </div>
+        <div class="add-option-item">
+          <button
+            type="button"
+            class="button small"
+            @click="
+              addOptions?.hidePopover();
+              addTrigger && emit('physicalDisks', addTrigger);
+            "
+          >
+            <HardDrive :size="14" />物理磁盘枚举
+          </button>
+          <small class="muted">按需查看本机物理盘只读清单（Windows）</small>
+        </div>
       </div>
     </div>
 
