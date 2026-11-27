@@ -5,6 +5,7 @@ import {
   sessionImages,
   type NativeScopedCaseRequest,
   type NativeSystemRequest,
+  type NativeMountRequest,
 } from '@contracts';
 import {
   caseRegistry,
@@ -34,7 +35,7 @@ import { inspectCommands, runInspectTools, type InspectSend } from './native-ins
 import { caseFactsCommands, runCaseFacts } from './native-case-facts';
 import { browseCommands, runBrowseTools } from './native-browse-tools';
 import { flatPage, locateResult, type BrowseToolsRequest } from '@contracts';
-import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import { z } from 'zod';
 import {
@@ -80,7 +81,8 @@ import type {
   RecoveryRequest,
   PluginAnalysisRequest,
 } from '@contracts';
-import type { NativeEvidencePort } from '@domain/ports';
+import type { MountPathPolicy, NativeEvidencePort } from '@domain/ports';
+import { NativeMountSession, requireWindowsMounts, runMountDisk } from './native-mount-disks';
 import { AppError, EvidenceHashError, invariant } from '@domain/errors';
 import { LovelyCarveSession } from './lovelycarve';
 import { needsPluginCase, pluginSessionEnv, runPluginAnalysis } from './native-plugins-analysis';
@@ -216,6 +218,64 @@ function checked<T>(schema: z.ZodType<T>, raw: unknown): T {
 
 /** Fixed native operations scoped to registered evidence, never arbitrary CLI dispatch. */
 export class NativeEvidenceAdapter implements NativeEvidencePort {
+  private readonly mountSessions = new WeakMap<LovelyCarveSession, NativeMountSession>();
+
+  async physicalDisks() {
+    requireWindowsMounts();
+    invariant(!this.closed, 'ENGINE_SESSION_CLOSED', '原生适配器已关闭');
+    // Enumeration probes device geometry. Never promote its returned paths to image sources.
+    const session = this.sessionFactory(this.executable, this.dataRoot);
+    try {
+      const disks = await runMountDisk(session, 'disks.list');
+      invariant(
+        disks.length,
+        'DISK_ENUMERATION_INCONCLUSIVE',
+        '原生引擎未返回可见磁盘，且会略过无法打开的设备；请检查设备和当前权限。',
+      );
+      return disks;
+    } finally {
+      await session.close().catch((error) => console.error('物理磁盘枚举会话清理失败', error));
+    }
+  }
+
+  async mounts(evidence: EvidenceRecord, request: NativeMountRequest, paths: MountPathPolicy) {
+    requireWindowsMounts();
+    const { state, assertCurrent } = await this.currentView(evidence);
+    const { session, imageId } = state;
+    const current = () => {
+      assertCurrent();
+      invariant(
+        !this.closed && state.session === session,
+        'NATIVE_VIEW_CHANGED',
+        '原生挂载会话已切换',
+      );
+    };
+    if (request.operation === 'mounts.create') {
+      this.assertNodeInView(state, request.nodeId);
+      await this.assertDerivedSources(state);
+      invariant(
+        (await this.identity(evidence)) === state.identity,
+        'SOURCE_CHANGED',
+        '检材已变化，请释放会话后重新打开',
+      );
+    }
+    current();
+    const mounts =
+      this.mountSessions.get(session) ??
+      new NativeMountSession(session, async (message) => {
+        console.error(message);
+        try {
+          await appendFile(
+            join(this.dataRoot, 'mount-cleanup.jsonl'),
+            JSON.stringify({ at: new Date().toISOString(), evidenceId: evidence.id, message }) + '\n',
+          );
+        } catch (error) {
+          console.error('无法写入挂载清理日志', error);
+        }
+      });
+    this.mountSessions.set(session, mounts);
+    return mounts.invoke(request, imageId, current, paths);
+  }
   private readonly mediaLeases = new NativeMediaLeases();
   // Folder node IDs are stable relative paths across a search refresh. Keep
   // previously enumerated IDs as admission hints, not fresh file metadata.
@@ -549,6 +609,8 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       const state = await entry.ready;
       const primary = state.baseContext ?? state;
       if (primary.caseReady) {
+        // Native case close may unload the image before we can report share cleanup failures.
+        await this.mountSessions.get(primary.session)?.close();
         await primary.session.request('cases close');
         primary.caseReady = false;
       }
@@ -586,6 +648,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
           cwd,
           timeoutMs: 60_000,
           requireV3: true,
+          requireScopedCaseHome: process.platform === 'win32',
           env: pluginSessionEnv(dataRoot),
           privateTempRoot: dataRoot,
           repoRoot,
@@ -2937,6 +3000,8 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         async () => {
           state.refreshing = true;
           state.viewEpoch = (state.viewEpoch ?? 0) + 1;
+          await this.mountSessions.get(state.session)?.close();
+          this.mountSessions.delete(state.session);
           await state.session.request('images close', { imageId: state.imageId });
           for (const [id, node] of state.nodes) {
             if (id.startsWith('folder:')) this.refreshedFolderNodes.add(node);
@@ -3347,13 +3412,19 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     invariant((await this.identity(evidence)) === state.identity, 'SOURCE_CHANGED', '检材源已变化');
     if (signal.aborted) throw new AppError('TASK_CANCELLED', '任务已取消');
     const taskId = randomUUID();
+    // The native atomic publisher uses Win32 move semantics, which require an
+    // extended-length path beyond MAX_PATH even when ordinary file opens work.
+    const cliDestination =
+      destination && process.platform === 'win32' && destination.length >= 260
+        ? win32.toNamespacedPath(destination)
+        : destination;
     await state.session.request('files jobs create', {
       taskId,
       imageId: state.imageId,
       nodeId,
       expectedSize: node.size,
       mode: destination ? 'export' : 'hash',
-      ...(destination ? { destination, expectedParent } : {}),
+      ...(cliDestination ? { destination: cliDestination, expectedParent } : {}),
     });
     let cancellationSent = false;
     const snapshotSchema = z
@@ -3394,7 +3465,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         );
         invariant(
           result.bytes === node.size &&
-            (!destination || (result.outputVerified && result.destination === destination)),
+            (!destination || (result.outputVerified && result.destination === cliDestination)),
           'INCOMPLETE_RESULT',
           '文件任务结果不完整',
         );
@@ -3409,12 +3480,13 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
           if (result.destination)
             throw new AppError(
               'SOURCE_CHANGED',
-              `目标文件已生成：${result.destination}；源检材发生变化，未记录完整成功`,
+              `目标文件已生成：${destination}；源检材发生变化，未记录完整成功`,
             );
           throw error;
         }
         return {
           ...result,
+          ...(destination ? { destination } : {}),
           displayPath: this.displayPath(state, nodeId),
           source: this.source(evidence, state, nodeId),
           node: {
@@ -3444,7 +3516,11 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   }
   private async closeSession(session: LovelyCarveSession) {
     try {
-      await session.close();
+      try {
+        await this.mountSessions.get(session)?.close();
+      } finally {
+        await session.close();
+      }
     } finally {
       this.mediaLeases.forget(session);
     }
@@ -3468,7 +3544,11 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
             state.baseContext?.session,
             ...[...(state.derived?.values() ?? [])].map((bundle) => bundle.session),
           ]);
-          await Promise.all([...sessions].map((session) => session && this.closeSession(session)));
+          const outcomes = await Promise.allSettled(
+            [...sessions].map((session) => session && this.closeSession(session)),
+          );
+          const failure = outcomes.find((result) => result.status === 'rejected');
+          if (failure?.status === 'rejected') throw failure.reason;
         },
         () => undefined,
       );
@@ -3483,9 +3563,15 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
 
   async close(): Promise<void> {
     this.closed = true;
-    await this.searchAdapter.close();
-    await this.caseSystemSession?.close();
-    await Promise.all([...this.sessions.keys()].map((id) => this.release(id)));
-    await Promise.allSettled([...this.retiring.values()]);
+    const outcomes = await Promise.allSettled([
+      this.searchAdapter.close(),
+      this.caseSystemSession?.close(),
+      ...new Set([
+        ...this.retiring.values(),
+        ...[...this.sessions.keys()].map((id) => this.release(id)),
+      ]),
+    ]);
+    const failure = outcomes.find((result) => result.status === 'rejected');
+    if (failure?.status === 'rejected') throw failure.reason;
   }
 }

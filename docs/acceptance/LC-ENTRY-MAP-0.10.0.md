@@ -8,6 +8,8 @@
 
 新增的原生取证样本、会话及错误差分见[自有样本验证](LC-FORENSIC-FIXTURES-0.10.0.md)。
 
+LC-011、LC-090～097 的 E6-C 桌面入口与 Windows 受控验收见[开发状态](../STATUS.md#e6-cwindows-物理磁盘与只读挂载)。下表仍保留首批核心运行轨迹。
+
 | ID | 原生符号或处理器 | CLI | 映射 | 应用引用 | 首批核心操作 | 复核状态 |
 | --- | --- | --- | --- | --- | --- | --- |
 | LC-001 | commands::analysis::bcp::bcp_catalog | bcp tables list | direct | packages/adapters/src/native-bcp.ts:109 | 未列入首批 | 已关联限定证据，完整变体待验收 |

@@ -1,4 +1,6 @@
 import { caseSystemRequests } from './native-case-system';
+import { nativeMountDiskRequests } from './native-mount-disks';
+export * from './native-mount-disks';
 export * from './native-case-system';
 import { raidCryptoRequests } from './raid-crypto';
 export * from './raid-crypto';
@@ -73,6 +75,7 @@ export const protocolVersion = '1.0.0';
 export const idSchema = z.string().uuid();
 export const relativePathSchema = z.string().max(4096).default('');
 export const requestSchema = z.discriminatedUnion('operation', [
+  ...nativeMountDiskRequests,
   ...caseSystemRequests,
   z.object({ operation: z.literal('bookmarks.list'), caseId: idSchema }),
   z.object({

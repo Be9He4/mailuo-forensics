@@ -42,6 +42,7 @@ async function main(): Promise<void> {
   await app.whenReady();
   application = await createApplication({
     dataRoot: process.env.MAILUO_DATA_ROOT ?? join(app.getPath('userData'), 'workspace'),
+    desktopProfileRoot: app.getPath('userData'),
     repoRoot: root,
     desktopReveal: !app.commandLine.hasSwitch('headless'),
   });
@@ -152,7 +153,10 @@ async function main(): Promise<void> {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
-    void application.close().finally(() => app.quit());
+    void application
+      .close()
+      .catch((error) => console.error('退出时释放工作区资源失败', error))
+      .finally(() => app.quit());
   });
 }
 void main().catch((error) => {

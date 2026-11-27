@@ -28,6 +28,8 @@ const emit = defineEmits<{
   select: [id: string];
   addNative: [opener: HTMLElement];
   addFolder: [opener: HTMLElement];
+  physicalDisks: [opener: HTMLElement];
+  mounts: [opener: HTMLElement];
   closeNative: [id?: string];
   reopenNative: [id?: string];
   hashEvidence: [scope: 'source-file' | 'logical-disk', id: string];
@@ -178,6 +180,16 @@ function handleMenuAction(actionId: string) {
         <button type="button" class="button small" @click="chooseEvidence(false)">
           <FolderPlus :size="14" />登记文件夹
         </button>
+        <button
+          type="button"
+          class="button small"
+          @click="
+            addOptions?.hidePopover();
+            addTrigger && emit('physicalDisks', addTrigger);
+          "
+        >
+          <HardDrive :size="14" />物理磁盘枚举
+        </button>
       </div>
     </div>
 
@@ -218,6 +230,15 @@ function handleMenuAction(actionId: string) {
         <UiStatus tone="ok">只读保护</UiStatus>
         <span class="badge">{{ source.kind === 'native' ? 'LovelyCarve' : 'Node.js' }}</span>
       </div>
+      <button
+        v-if="source.kind === 'native'"
+        type="button"
+        class="button small"
+        :disabled="released || busy || loading || busyEvidenceIds.has(source.id)"
+        @click="emit('mounts', $event.currentTarget as HTMLElement)"
+      >
+        只读挂载与共享
+      </button>
       <p v-if="source.sourceFingerprint?.origin === 'legacy'" class="muted">
         首次建立指纹，历史一致性未验证
       </p>

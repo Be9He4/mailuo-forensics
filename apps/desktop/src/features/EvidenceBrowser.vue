@@ -5,6 +5,8 @@ import { localTimeZoneLabel } from '../lib/format';
 import AddEvidenceModal from './evidence/AddEvidenceModal.vue';
 import EvidenceDock from './evidence/EvidenceDock.vue';
 import EvidenceSidebar from './evidence/EvidenceSidebar.vue';
+import PhysicalDisksDialog from './evidence/PhysicalDisksDialog.vue';
+import EvidenceMountsDialog from './evidence/EvidenceMountsDialog.vue';
 import FileListPane from './evidence/FileListPane.vue';
 import TimezonePanel from './evidence/TimezonePanel.vue';
 import InspectorPane from './evidence/InspectorPane.vue';
@@ -47,6 +49,8 @@ async function closePane(event?: KeyboardEvent) {
 }
 
 const addModal = ref<InstanceType<typeof AddEvidenceModal> | null>(null);
+const diskOpener = ref<HTMLElement>();
+const mountOpener = ref<HTMLElement>();
 const caseFactsRevision = ref(0);
 const dockTagsRevision = ref(0);
 const tzLabel = localTimeZoneLabel();
@@ -183,6 +187,21 @@ function onDockShortcut(event: KeyboardEvent) {
   void toggleDock();
 }
 
+watch(
+  [selectedEvidence, viewRevision, selectedVolume, path, released, () => store.activeCaseId],
+  () => {
+    mountOpener.value = undefined;
+  },
+  { flush: 'sync' },
+);
+watch(
+  () => store.activeCaseId,
+  () => {
+    diskOpener.value = undefined;
+  },
+  { flush: 'sync' },
+);
+
 onMounted(() => window.addEventListener('keydown', onDockShortcut));
 onScopeDispose(() => window.removeEventListener('keydown', onDockShortcut));
 
@@ -280,6 +299,8 @@ async function activateRow(item: FileRecord) {
                   :loading="store.loading"
                   @add-native="addModal?.open(true, $event)"
                   @add-folder="addModal?.open(false, $event)"
+                  @physical-disks="diskOpener = $event"
+                  @mounts="mountOpener = $event"
                   @select="
                     selectedEvidence = $event;
                     if (drawer === 'sidebar') closePane();
@@ -494,5 +515,14 @@ async function activateRow(item: FileRecord) {
     </div>
 
     <AddEvidenceModal ref="addModal" @added="onEvidenceAdded" />
+    <PhysicalDisksDialog v-if="diskOpener" :opener="diskOpener" @dismiss="diskOpener = undefined" />
+    <EvidenceMountsDialog
+      v-if="mountOpener && source?.kind === 'native' && !released"
+      :opener="mountOpener"
+      :evidence-id="source.id"
+      :node-id="path || selectedVolume"
+      :target-label="source.name + ' · ' + displayDirectory"
+      @dismiss="mountOpener = undefined"
+    />
   </div>
 </template>

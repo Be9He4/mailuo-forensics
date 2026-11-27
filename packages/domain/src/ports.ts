@@ -287,6 +287,14 @@ export interface NativeEvidencePort
     registeredSources: readonly string[],
   ): Promise<unknown>;
   nativeSystem?(request: import('@contracts').NativeSystemRequest): Promise<unknown>;
+  physicalDisks?(): Promise<import('@contracts').NativeMountDiskResult<'disks.list'>>;
+  mounts?(
+    evidence: EvidenceRecord,
+    request: import('@contracts').NativeMountRequest,
+    paths: MountPathPolicy,
+  ): Promise<
+    import('@contracts').NativeMountDiskResult<import('@contracts').NativeMountRequest['operation']>
+  >;
   caseRuntime?(evidence: EvidenceRecord): Promise<import('@contracts').NativeCaseRuntime>;
   openCase?(evidence: EvidenceRecord): Promise<import('@contracts').NativeCaseRuntime>;
   lockCase?(
@@ -393,4 +401,10 @@ export interface CollectorPort {
     offset: string,
     length: number,
   ): Promise<{ text: string; nextOffset: string; size: string }>;
+}
+
+export interface MountPathPolicy {
+  reserveRoot(root: string, name: string): Promise<string>;
+  acceptFolder(root: string, folder: string): Promise<void>;
+  checkFolder(folder: string): Promise<void>;
 }

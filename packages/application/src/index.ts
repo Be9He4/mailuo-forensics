@@ -1,6 +1,7 @@
 import { NativeSqliteError } from '@adapters/native-sqlite-error';
 import { raidCryptoSourceIds } from '@adapters/native-raid-crypto';
 import { queryEngineModules } from '@adapters/native-inspect-tools';
+import { pluginSessionEnv } from '@adapters/native-plugins-analysis';
 import { csvOutputCheck } from '@adapters/csv-output-check';
 import { checkedStreamTarget, verifiedStreamOutput } from '@adapters/stream-output';
 import { mkdir, readFile, access, lstat } from 'node:fs/promises';
@@ -36,6 +37,7 @@ import { LocalDirectoryAdapter } from '@adapters/local-directory';
 import { ReportFileAdapter } from '@adapters/report-file';
 import { LovelyCarveSession } from '@adapters/lovelycarve';
 import { NativeEvidenceAdapter } from '@adapters/native-evidence';
+import { WindowsMountService } from './windows-mounts';
 import type { NativeEvidencePort, BatchOutputPort } from '@domain/ports';
 import { BatchOutputAdapter } from '@adapters/batch-output';
 import { SourceHashAdapter } from '@adapters/source-hash';
@@ -141,6 +143,7 @@ export async function createApplication(options: {
   batchOutputPort?: BatchOutputPort;
   sequentialReadLimit?: number;
   desktopReveal?: boolean;
+  desktopProfileRoot?: string;
 }) {
   const readLimit =
     options.sequentialReadLimit ?? Number(process.env.MAILUO_SEQUENTIAL_READ_LIMIT ?? 1);
@@ -174,6 +177,15 @@ export async function createApplication(options: {
     randomUUID,
     now,
     native,
+  );
+  const windowsMounts = new WindowsMountService(
+    native,
+    [
+      dataRoot,
+      resolve(options.repoRoot),
+      ...(options.desktopProfileRoot ? [options.desktopProfileRoot] : []),
+    ],
+    () => repository.listEvidence(),
   );
   const acquisition = new AcquisitionService(repository, new ReportFileAdapter(), randomUUID, now);
   const maxSettled = 200;
@@ -376,6 +388,8 @@ export async function createApplication(options: {
         timeoutMs: 15_000,
         requireV3: true,
         repoRoot: options.repoRoot,
+        env: pluginSessionEnv(dataRoot),
+        cwd: dataRoot,
       });
       try {
         const descriptor = await session.request('system get');
@@ -460,6 +474,19 @@ export async function createApplication(options: {
         tasks.assertNoBatch(request.evidenceId);
       let data: unknown;
       switch (request.operation) {
+        case 'disks.list':
+          data = await windowsMounts.disks();
+          break;
+        case 'mounts.create':
+        case 'mounts.delete':
+        case 'mounts.list':
+        case 'mounts.share':
+        case 'mounts.unshare':
+        case 'mounts.pointsGet':
+        case 'mounts.pointsList':
+        case 'mounts.pointsCreate':
+          data = await windowsMounts.run(evidence.require(request.evidenceId), request);
+          break;
         case 'recovery.history':
         case 'recovery.pause':
         case 'recovery.resume':
@@ -977,7 +1004,10 @@ export async function createApplication(options: {
           data = await evidence.browseTools(request);
           break;
         case 'engines.modules': {
-          const { descriptor, modules } = await queryEngineModules(cliPath, options.repoRoot);
+          const { descriptor, modules } = await queryEngineModules(cliPath, options.repoRoot, {
+            cwd: dataRoot,
+            env: pluginSessionEnv(dataRoot),
+          });
           engines[1] = {
             id: 'lovelycarve',
             name: 'LovelyCarve CLI',

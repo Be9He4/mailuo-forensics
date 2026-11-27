@@ -5,6 +5,8 @@ import { recognitionBuild, type EngineModules } from '@contracts';
 import {
   capabilityById,
   capabilityLabels,
+  e6cCapabilities,
+  e6cVerification,
   recognitionFeatureLabel,
 } from '../lib/capability-status';
 import { moduleSummaries } from '../lib/native-summary';
@@ -63,6 +65,9 @@ const sources = computed(
 const domains = computed(() => [
   ...new Set(store.workspace?.capabilities.map((item) => item.domain) ?? []),
 ]);
+const connected = computed(
+  () => store.workspace?.capabilities.filter(({ id }) => capabilityById.has(id)).length ?? 0,
+);
 const filtered = computed(
   () =>
     store.workspace?.capabilities.filter(
@@ -208,6 +213,9 @@ const domainCounts = computed(() => {
 
     <UiCallout tone="info" style="margin-bottom: 16px">
       下表区分源码盘点、桌面接入与平台验证。已验状态只覆盖开发状态文档（STATUS.md）所列样本和流程。
+      <strong v-if="store.workspace"
+        >{{ connected }}/{{ store.workspace.capabilities.length }} 项已接入</strong
+      >
       <template #actions>
         <span v-for="[name, count] in domainCounts.slice(0, 4)" :key="name" class="badge mono">
           {{ name }} {{ count }}
@@ -253,7 +261,8 @@ const domainCounts = computed(() => {
                 <UiStatus :tone="capability.verification === 'both' ? 'ok' : 'neutral'"
                   >已接入</UiStatus
                 >
-                <small>{{ capabilityLabels[capability.verification] }}</small>
+                <small v-if="e6cCapabilities.has(item.id)">limited · {{ e6cVerification }}</small>
+                <small v-else>{{ capabilityLabels[capability.verification] }}</small>
               </template>
               <UiStatus v-else tone="unverified">已盘点（待接入）</UiStatus>
             </td>
