@@ -486,6 +486,28 @@ it.each([false, true])(
   },
 );
 
+it('retains a truncation-only issue, native code and wide count after SQLite reopen', async () => {
+  const f = await fixture('diag-truncated-only');
+  const result = await run(f);
+  expect(result.state).toBe('partial');
+  expect(result.issues).toContain(
+    'event_log/synthetic-0 合成通道 0：ok/truncated：1460：合成查询达到时间上限',
+  );
+  const afterRestart = f.reopen().listCollectionJobs(f.caseId, 0, 10).items[0];
+  expect(afterRestart.worker?.diagnostics).toEqual(result.worker?.diagnostics);
+  expect(afterRestart.worker?.diagnostics?.sources[0]).toMatchObject({
+    recordCount: '18446744073709551615',
+    truncated: true,
+    code: '1460',
+    detail: '合成查询达到时间上限',
+  });
+  expect(afterRestart.worker?.progress).toMatchObject({
+    stage: 'event_log',
+    status: 'partial',
+    sourceIssues: '1',
+  });
+});
+
 it('honors pre-cancel and verified-worker cancelled terminal even with report and bundle on disk', async () => {
   const f = await fixture('worker-cancelled');
   const abort = controller();

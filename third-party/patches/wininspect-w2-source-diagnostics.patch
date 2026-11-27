@@ -1,0 +1,1703 @@
+diff --git a/src/collect/accounts.rs b/src/collect/accounts.rs
+index 7645f0e..a44e51e 100644
+--- a/src/collect/accounts.rs
++++ b/src/collect/accounts.rs
+@@ -6,8 +6,9 @@ use windows::Win32::NetworkManagement::NetManagement::*;
+ use windows::Win32::Security::PSID;
+ use windows::core::PCWSTR;
+ 
++use super::diagnostics::{self as diag, Issue};
+ use super::process::sid_to_name;
+-use super::util::{pwstr, reg_open, reg_subkeys, unix_to_local};
++use super::util::{pwstr, reg_open_result, unix_to_local};
+ use crate::model::{Account, GroupMember};
+ 
+ const MAX_PREFERRED: u32 = u32::MAX;
+@@ -19,6 +20,7 @@ pub struct PasswordPolicy {
+     pub min_age_days: u32,
+     pub history: u32,
+     pub lockout_threshold: u32,
++    pub lockout_read: bool,
+     pub lockout_duration_min: Option<u32>,
+     pub lockout_window_min: u32,
+ }
+@@ -40,6 +42,7 @@ pub fn collect() -> (Vec<Account>, Vec<GroupMember>) {
+             &mut total,
+             None,
+         );
++        diag::net("net-users", "NetUserEnum 本地账户", r, read, total, buf.is_null());
+         if (r == 0 || r == 234) && !buf.is_null() {
+             let arr = std::slice::from_raw_parts(buf as *const USER_INFO_3, read as usize);
+             for u in arr {
+@@ -75,9 +78,17 @@ pub fn collect() -> (Vec<Account>, Vec<GroupMember>) {
+     }
+ 
+     // 以 SYSTEM 权限运行时可读取 SAM，对比发现 NetUserEnum 看不到的隐藏账户
+-    if let Some(k) = reg_open("HKLM", r"SAM\SAM\Domains\Account\Users\Names") {
++    let sam = reg_open_result("HKLM", r"SAM\SAM\Domains\Account\Users\Names");
++    if let Ok(k) = sam {
++        let mut issue = None;
++        let mut count = 0;
+         let known: Vec<String> = accounts.iter().map(|a| a.name.to_ascii_lowercase()).collect();
+-        for n in reg_subkeys(&k) {
++        for name in k.enum_keys() {
++            let n = match name {
++                Ok(n) => n,
++                Err(e) => { diag::note(&mut issue, || Issue::io(&e, "枚举 SAM 账户")); continue; }
++            };
++            count += 1;
+             if !known.contains(&n.to_ascii_lowercase()) {
+                 accounts.push(Account {
+                     name: n,
+@@ -87,6 +98,9 @@ pub fn collect() -> (Vec<Account>, Vec<GroupMember>) {
+                 });
+             }
+         }
++        diag::record("sam", "SAM 账户名称", Some(count), issue);
++    } else if let Err(e) = sam {
++        diag::record("sam", "SAM 账户名称", None, Some(Issue::io(&e, "打开 SAM 账户名称键")));
+     }
+     (accounts, members)
+ }
+@@ -98,9 +112,10 @@ fn group_members() -> Vec<GroupMember> {
+         let mut buf: *mut u8 = std::ptr::null_mut();
+         let mut read = 0u32;
+         let mut total = 0u32;
+-        if NetLocalGroupEnum(PCWSTR::null(), 0, &mut buf, MAX_PREFERRED, &mut read, &mut total, None) != 0
+-            || buf.is_null()
+-        {
++        let code = NetLocalGroupEnum(PCWSTR::null(), 0, &mut buf, MAX_PREFERRED, &mut read, &mut total, None);
++        diag::net("local-groups", "NetLocalGroupEnum 本地组", code, read, total, buf.is_null());
++        if code != 0 || buf.is_null() {
++            if !buf.is_null() { NetApiBufferFree(Some(buf as *const _)); }
+             return out;
+         }
+         let groups: Vec<String> = std::slice::from_raw_parts(buf as *const LOCALGROUP_INFO_0, read as usize)
+@@ -114,7 +129,7 @@ fn group_members() -> Vec<GroupMember> {
+             let mut mbuf: *mut u8 = std::ptr::null_mut();
+             let mut mread = 0u32;
+             let mut mtotal = 0u32;
+-            if NetLocalGroupGetMembers(
++            let code = NetLocalGroupGetMembers(
+                 PCWSTR::null(),
+                 PCWSTR(gw.as_ptr()),
+                 2,
+@@ -123,9 +138,12 @@ fn group_members() -> Vec<GroupMember> {
+                 &mut mread,
+                 &mut mtotal,
+                 None,
+-            ) != 0
+-                || mbuf.is_null()
+-            {
++            );
++            if diag::active() {
++                diag::net(&format!("group-members/{g}"), &format!("本地组成员：{g}"), code, mread, mtotal, mbuf.is_null());
++            }
++            if code != 0 || mbuf.is_null() {
++                if !mbuf.is_null() { NetApiBufferFree(Some(mbuf as *const _)); }
+                 continue;
+             }
+             let arr = std::slice::from_raw_parts(mbuf as *const LOCALGROUP_MEMBERS_INFO_2, mread as usize);
+@@ -152,7 +170,13 @@ pub fn password_policy() -> Option<PasswordPolicy> {
+     unsafe {
+         let mut p = PasswordPolicy::default();
+         let mut buf: *mut u8 = std::ptr::null_mut();
+-        if NetUserModalsGet(PCWSTR::null(), 0, &mut buf) != 0 || buf.is_null() {
++        let code = NetUserModalsGet(PCWSTR::null(), 0, &mut buf);
++        diag::net("password-policy", "NetUserModalsGet 密码策略", code, u32::from(!buf.is_null()), 1, buf.is_null());
++        if code != 0 || buf.is_null() {
++            if diag::active() {
++                diag::record("lockout-policy", "NetUserModalsGet 锁定策略", None,
++                    Some(Issue::new("unsupported", "密码策略读取失败，上游未执行锁定策略查询")));
++            }
+             return None;
+         }
+         let m0 = &*(buf as *const USER_MODALS_INFO_0);
+@@ -167,8 +191,11 @@ pub fn password_policy() -> Option<PasswordPolicy> {
+         NetApiBufferFree(Some(buf as *const _));
+ 
+         let mut buf: *mut u8 = std::ptr::null_mut();
+-        if NetUserModalsGet(PCWSTR::null(), 3, &mut buf) == 0 && !buf.is_null() {
++        let code = NetUserModalsGet(PCWSTR::null(), 3, &mut buf);
++        diag::net("lockout-policy", "NetUserModalsGet 锁定策略", code, u32::from(!buf.is_null()), 1, buf.is_null());
++        if code == 0 && !buf.is_null() {
+             let m3 = &*(buf as *const USER_MODALS_INFO_3);
++            p.lockout_read = true;
+             p.lockout_threshold = m3.usrmod3_lockout_threshold;
+             p.lockout_duration_min = if m3.usrmod3_lockout_duration == u32::MAX {
+                 None
+@@ -183,21 +210,22 @@ pub fn password_policy() -> Option<PasswordPolicy> {
+ }
+ 
+ /// 网络共享列表 (名称, 路径, 备注)。
+-pub fn shares() -> Vec<(String, String, String)> {
++pub(super) fn shares_observed() -> (Vec<(String, String, String)>, bool) {
+     use windows::Win32::Storage::FileSystem::{NetShareEnum, SHARE_INFO_2};
++    let complete;
+     let mut out = Vec::new();
+     unsafe {
+         let mut buf: *mut u8 = std::ptr::null_mut();
+         let mut read = 0u32;
+         let mut total = 0u32;
+-        if NetShareEnum(PCWSTR::null(), 2, &mut buf, MAX_PREFERRED, &mut read, &mut total, None) == 0
+-            && !buf.is_null()
+-        {
++        let code = NetShareEnum(PCWSTR::null(), 2, &mut buf, MAX_PREFERRED, &mut read, &mut total, None);
++        complete = diag::net("smb-shares", "NetShareEnum SMB 共享", code, read, total, buf.is_null());
++        if code == 0 && !buf.is_null() {
+             for s in std::slice::from_raw_parts(buf as *const SHARE_INFO_2, read as usize) {
+                 out.push((pwstr(s.shi2_netname), pwstr(s.shi2_path), pwstr(s.shi2_remark)));
+             }
+-            NetApiBufferFree(Some(buf as *const _));
+         }
++        if !buf.is_null() { NetApiBufferFree(Some(buf as *const _)); }
+     }
+-    out
++    (out, complete)
+ }
+diff --git a/src/collect/baseline.rs b/src/collect/baseline.rs
+index 7d973a8..c64ec13 100644
+--- a/src/collect/baseline.rs
++++ b/src/collect/baseline.rs
+@@ -8,7 +8,8 @@ use windows::Win32::Security::Authentication::Identity::{
+ use windows::Win32::Security::SE_SECURITY_NAME;
+ use windows::core::GUID;
+ 
+-use super::accounts::{password_policy, shares};
++use super::accounts::{password_policy, shares_observed};
++use super::diagnostics::{self as diag, Issue};
+ use super::process::enable_privilege;
+ use super::util::*;
+ use crate::model::{BaselineCheck, CheckStatus, ScanReport, Severity};
+@@ -71,9 +72,16 @@ fn audit_policy(guids: &[GUID]) -> Option<Vec<u32>> {
+     enable_privilege(SE_SECURITY_NAME);
+     unsafe {
+         let mut ptr: *mut AUDIT_POLICY_INFORMATION = std::ptr::null_mut();
+-        if !AuditQuerySystemPolicy(guids, &mut ptr) || ptr.is_null() {
++        if !AuditQuerySystemPolicy(guids, &mut ptr) {
++            let e = std::io::Error::last_os_error();
++            diag::record("audit-policy", "审核子类别策略", None, Some(Issue::io(&e, "AuditQuerySystemPolicy")));
+             return None;
+         }
++        if ptr.is_null() {
++            diag::record("audit-policy", "审核子类别策略", None, Some(Issue::new("parse-failed", "审核策略指针为空")));
++            return None;
++        }
++        diag::record("audit-policy", "审核子类别策略", Some(guids.len()), None);
+         let v = std::slice::from_raw_parts(ptr, guids.len())
+             .iter()
+             .map(|p| p.AuditingInformation)
+@@ -124,13 +132,14 @@ fn run_with_policy(report: &ScanReport, sec: Option<HashMap<String, HashMap<Stri
+         b.add("ACC-03", g, "密码最长使用期限", "≤ 90 天", txt, pass_if(ok, CheckStatus::Warn), Severity::Medium, "将“密码最长使用期限”设置为 90 天以内");
+         b.add("ACC-04", g, "强制密码历史", "≥ 5 个", format!("{} 个", p.history), pass_if(p.history >= 5, CheckStatus::Warn), Severity::Low, "将“强制密码历史”设置为 5 个或以上");
+         let th = p.lockout_threshold;
+-        b.add("ACC-05", g, "账户锁定阈值", "1 ~ 5 次无效登录", if th == 0 { "不锁定".into() } else { format!("{th} 次") }, pass_if(th > 0 && th <= 5, CheckStatus::Fail), Severity::High, "设置账户锁定阈值为 5 次以内，防范口令暴力破解");
++        let lockout_unknown = diag::active() && !p.lockout_read;
++        b.add("ACC-05", g, "账户锁定阈值", "1 ~ 5 次无效登录", if lockout_unknown { "锁定策略读取失败".into() } else if th == 0 { "不锁定".into() } else { format!("{th} 次") }, if lockout_unknown { CheckStatus::Unknown } else { pass_if(th > 0 && th <= 5, CheckStatus::Fail) }, Severity::High, "设置账户锁定阈值为 5 次以内，防范口令暴力破解");
+         let dur = p.lockout_duration_min;
+         let (txt, ok) = match dur {
+             None => ("需管理员解锁".to_string(), true),
+             Some(m) => (format!("{m} 分钟"), m >= 15),
+         };
+-        b.add("ACC-06", g, "账户锁定时间", "≥ 15 分钟", if th == 0 { "未启用锁定".to_string() } else { txt }, pass_if(th > 0 && ok, CheckStatus::Warn), Severity::Medium, "将“账户锁定时间”设置为 15 分钟或以上");
++        b.add("ACC-06", g, "账户锁定时间", "≥ 15 分钟", if lockout_unknown { "锁定策略读取失败".into() } else if th == 0 { "未启用锁定".to_string() } else { txt }, if lockout_unknown { CheckStatus::Unknown } else { pass_if(th > 0 && ok, CheckStatus::Warn) }, Severity::Medium, "将“账户锁定时间”设置为 15 分钟或以上");
+     }
+     if let Some(v) = sa_u32("ClearTextPassword") {
+         b.add("ACC-07", g, "用可还原的加密来储存密码", "已禁用", if v == 0 { "已禁用" } else { "已启用" }, pass_if(v == 0, CheckStatus::Fail), Severity::High, "禁用“用可还原的加密来储存密码”");
+@@ -298,7 +307,8 @@ fn run_with_policy(report: &ScanReport, sec: Option<HashMap<String, HashMap<Stri
+     b.add("NET-07", g, "WinRM 允许未加密通信", "已禁用", if winrm_unenc == 1 { "已允许" } else { "已禁用" }, pass_if(winrm_unenc != 1, CheckStatus::Fail), Severity::Medium, "将 WinRM\\Service\\AllowUnencrypted 设置为 0");
+     let llmnr = reg_dword("HKLM", r"SOFTWARE\Policies\Microsoft\Windows NT\DNSClient", "EnableMulticast");
+     b.add("NET-08", g, "LLMNR 多播名称解析", "已禁用", if llmnr == Some(0) { "已禁用" } else { "已启用" }, pass_if(llmnr == Some(0), CheckStatus::Warn), Severity::Low, "组策略: DNS 客户端 → 关闭多播名称解析");
+-    let all_shares = shares();
++    let (all_shares, complete_shares) = shares_observed();
++    let unknown_shares = diag::active() && !complete_shares;
+     let custom: Vec<String> = all_shares
+         .iter()
+         .filter(|(n, _, _)| {
+@@ -307,11 +317,11 @@ fn run_with_policy(report: &ScanReport, sec: Option<HashMap<String, HashMap<Stri
+         })
+         .map(|(n, p, _)| format!("{n} ({p})"))
+         .collect();
+-    b.add("NET-09", g, "非默认网络共享", "无", if custom.is_empty() { "无".to_string() } else { custom.join("; ") }, pass_if(custom.is_empty(), CheckStatus::Warn), Severity::Medium, "核查共享必要性与访问权限，删除不需要的共享: net share <名称> /delete");
++    b.add("NET-09", g, "非默认网络共享", "无", if unknown_shares { "未能完整读取 SMB 共享".into() } else if custom.is_empty() { "无".to_string() } else { custom.join("; ") }, if unknown_shares { CheckStatus::Unknown } else { pass_if(custom.is_empty(), CheckStatus::Warn) }, Severity::Medium, "核查共享必要性与访问权限，删除不需要的共享: net share <名称> /delete");
+     let auto_share = reg_dword("HKLM", r"SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters", "AutoShareWks")
+         .or_else(|| reg_dword("HKLM", r"SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters", "AutoShareServer"));
+     let admin_shares: Vec<&str> = all_shares.iter().filter(|(n, _, _)| n.ends_with('$') && n != "IPC$").map(|(n, _, _)| n.as_str()).collect();
+-    b.add("NET-10", g, "默认管理共享 (C$/ADMIN$)", "已关闭", if admin_shares.is_empty() { "已关闭".to_string() } else { admin_shares.join(", ") }, pass_if(admin_shares.is_empty() || auto_share == Some(0), CheckStatus::Warn), Severity::Low, "不需要远程管理时，将 AutoShareWks/AutoShareServer 设置为 0");
++    b.add("NET-10", g, "默认管理共享 (C$/ADMIN$)", "已关闭", if unknown_shares { "未能完整读取 SMB 共享".into() } else if admin_shares.is_empty() { "已关闭".to_string() } else { admin_shares.join(", ") }, if unknown_shares { CheckStatus::Unknown } else { pass_if(admin_shares.is_empty() || auto_share == Some(0), CheckStatus::Warn) }, Severity::Low, "不需要远程管理时，将 AutoShareWks/AutoShareServer 设置为 0");
+     let help = reg_dword("HKLM", r"SYSTEM\CurrentControlSet\Control\Remote Assistance", "fAllowToGetHelp").unwrap_or(0);
+     b.add("NET-11", g, "远程协助", "已禁用", if help == 1 { "已启用" } else { "已禁用" }, pass_if(help != 1, CheckStatus::Warn), Severity::Low, "系统属性 → 远程 → 取消“允许远程协助连接这台计算机”");
+     let risky_ports: HashMap<u16, &str> = HashMap::from([(21, "FTP"), (23, "Telnet"), (135, "RPC"), (139, "NetBIOS"), (445, "SMB"), (1433, "MSSQL"), (3306, "MySQL"), (3389, "RDP"), (5985, "WinRM"), (5986, "WinRM"), (6379, "Redis"), (27017, "MongoDB"), (5900, "VNC")]);
+@@ -365,7 +375,11 @@ fn run_with_policy(report: &ScanReport, sec: Option<HashMap<String, HashMap<Stri
+     let sb = reg_dword("HKLM", r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled");
+     b.add("SYS-08", g, "UEFI 安全启动", "已启用", match sb { Some(1) => "已启用", Some(_) => "未启用", None => "不支持/未知" }, pass_if(sb == Some(1), CheckStatus::Warn), Severity::Low, "在固件设置中开启 Secure Boot，防范 Bootkit");
+ 
+-    super::baseline_ext::extend(&mut b, report, rights);
++    // Keep the historical second read for the GUI, but bind worker checks
++    // and observations to the same read.
++    super::baseline_ext::extend(&mut b, report, rights, || {
++        if diag::active() { pol } else { password_policy() }
++    });
+     b.0
+ }
+ 
+diff --git a/src/collect/baseline_ext.rs b/src/collect/baseline_ext.rs
+index d5b8cbb..d20b7d9 100644
+--- a/src/collect/baseline_ext.rs
++++ b/src/collect/baseline_ext.rs
+@@ -3,7 +3,7 @@
+ 
+ use std::collections::HashMap;
+ 
+-use super::accounts::password_policy;
++use super::accounts::PasswordPolicy;
+ use super::baseline::{Builder, pass_if};
+ use super::util::*;
+ use crate::model::{CheckStatus, PersistKind, ScanReport, Severity};
+@@ -67,7 +67,7 @@ fn sid_label(v: &str) -> String {
+         .join(", ")
+ }
+ 
+-pub(super) fn extend(b: &mut Builder, r: &ScanReport, rights: Option<&HashMap<String, String>>) {
++pub(super) fn extend(b: &mut Builder, r: &ScanReport, rights: Option<&HashMap<String, String>>, policy: impl FnOnce() -> Option<PasswordPolicy>) {
+     let is_domain = r.host.is_domain;
+     let is_server = reg_str("HKLM", r"SYSTEM\CurrentControlSet\Control\ProductOptions", "ProductType")
+         .map(|t| !t.eq_ignore_ascii_case("WinNT"))
+@@ -76,7 +76,7 @@ pub(super) fn extend(b: &mut Builder, r: &ScanReport, rights: Option<&HashMap<St
+ 
+     // ============================================================ 账户策略
+     let g = "账户策略";
+-    if let Some(p) = password_policy() {
++    if let Some(p) = policy() {
+         if p.lockout_threshold > 0 {
+             b.add("ACC-14", g, "复位账户锁定计数器", "≥ 15 分钟", format!("{} 分钟", p.lockout_window_min), pass_if(p.lockout_window_min >= 15, CheckStatus::Warn), Severity::Low, "账户锁定策略 → 重置账户锁定计数器 设置为 15 分钟或以上");
+         }
+diff --git a/src/collect/diagnostics.rs b/src/collect/diagnostics.rs
+new file mode 100644
+index 0000000..9e20cee
+--- /dev/null
++++ b/src/collect/diagnostics.rs
+@@ -0,0 +1,127 @@
++//! Opt-in observations from the actual collector calls, outside ScanReport.
++use std::cell::RefCell;
++use std::io;
++
++#[derive(Clone, Debug)]
++pub(crate) struct Issue {
++    pub status: &'static str,
++    pub code: Option<String>,
++    pub detail: String,
++    pub truncated: bool,
++}
++
++impl Issue {
++    pub fn new(status: &'static str, detail: impl Into<String>) -> Self {
++        Self { status, code: None, detail: detail.into(), truncated: status == "truncated" }
++    }
++
++    pub fn win32(code: u32, context: &str) -> Self {
++        let status = match code {
++            5 | 1314 => "access-denied",
++            122 | 234 | 1460 => "truncated",
++            _ => "error",
++        };
++        let mut issue = Self::new(status, format!("{context}: {}", io::Error::from_raw_os_error(code as i32)));
++        issue.code = Some(code.to_string());
++        issue
++    }
++
++    pub fn windows(error: &windows::core::Error, context: &str) -> Self {
++        let hr = error.code().0 as u32;
++        if hr >> 16 == 0x8007 {
++            Self::win32(hr & 0xffff, context)
++        } else {
++            let mut issue = Self::new("error", format!("{context}: {}", error.message()));
++            issue.code = Some(format!("0x{hr:08X}"));
++            issue
++        }
++    }
++
++    pub fn io(error: &io::Error, context: &str) -> Self {
++        if let Some(code) = error.raw_os_error() {
++            Self::win32(code as u32, context)
++        } else {
++            Self::new(if error.kind() == io::ErrorKind::PermissionDenied { "access-denied" } else { "error" },
++                format!("{context}: {error}"))
++        }
++    }
++}
++
++pub(crate) struct Source {
++    pub id: String,
++    pub label: String,
++    pub count: Option<usize>,
++    pub issue: Option<Issue>,
++}
++
++// Stages are synchronous. The GUI/legacy CLI never install a sink.
++thread_local! {
++    static SINK: RefCell<Option<Vec<Source>>> = const { RefCell::new(None) };
++}
++
++pub(crate) fn active() -> bool {
++    SINK.with(|sink| sink.borrow().is_some())
++}
++
++pub(crate) fn capture<T>(run: impl FnOnce() -> T) -> (T, Vec<Source>) {
++    struct Reset;
++    impl Drop for Reset {
++        fn drop(&mut self) {
++            SINK.with(|sink| { sink.take(); });
++        }
++    }
++    SINK.with(|sink| {
++        assert!(sink.borrow().is_none(), "nested diagnostic capture");
++        *sink.borrow_mut() = Some(Vec::new());
++    });
++    let _reset = Reset;
++    let output = run();
++    let sources = SINK.with(|sink| sink.take().unwrap());
++    (output, sources)
++}
++
++pub(crate) fn record(id: &str, label: &str, count: Option<usize>, issue: Option<Issue>) {
++    SINK.with(|sink| {
++        if let Some(sources) = sink.borrow_mut().as_mut() {
++            debug_assert!(count.is_some() || issue.is_some());
++            sources.push(Source { id: id.into(), label: label.into(), count, issue });
++        }
++    });
++}
++
++/// First observed failure for bounded compound sources; never replace it with success.
++pub(crate) fn note(slot: &mut Option<Issue>, issue: impl FnOnce() -> Issue) {
++    if !active() {
++        return;
++    }
++    let next = issue();
++    if let Some(first) = slot {
++        first.truncated |= next.truncated;
++        if first.status != next.status || first.code != next.code {
++            // Keep distinct failure kinds/codes without producing one row per file/item.
++            if !first.detail.contains(&next.detail) && first.detail.len() < 1024 {
++                first.detail.push_str(&format!("；{}{}: {}", next.status,
++                    next.code.as_ref().map_or(String::new(), |code| format!(" ({code})")), next.detail));
++            }
++        }
++    } else {
++        *slot = Some(next);
++    }
++}
++
++pub(crate) fn net(id: &str, label: &str, code: u32, count: u32, total: u32, null: bool) -> bool {
++    let complete = code == 0 && count >= total && (!null || count == 0);
++    if active() {
++        let issue = if code != 0 {
++            Some(Issue::win32(code, label))
++        } else if null && count > 0 {
++            Some(Issue::new("parse-failed", "API 返回非零条数但没有返回缓冲区"))
++        } else if count < total {
++            Some(Issue::new("truncated", format!("返回 {count} / {total} 条")))
++        } else {
++            None
++        };
++        record(id, label, matches!(code, 0 | 234).then_some(count as usize).filter(|_| !null || count == 0), issue);
++    }
++    complete
++}
+diff --git a/src/collect/eventlog.rs b/src/collect/eventlog.rs
+index d267f16..fab2940 100644
+--- a/src/collect/eventlog.rs
++++ b/src/collect/eventlog.rs
+@@ -6,6 +6,7 @@ use std::ffi::c_void;
+ use windows::Win32::System::EventLog::*;
+ use windows::core::PCWSTR;
+ 
++use super::diagnostics::{self as diag, Issue};
+ use super::util::{parse_rfc3339_local, wide};
+ use crate::model::{EventRecord, Severity, Tactic, Time};
+ 
+@@ -36,37 +37,74 @@ impl Drop for EvtHandle {
+     }
+ }
+ 
+-struct QueryIssue {
+-    status: &'static str,
+-    detail: String,
++pub(crate) fn windows_issue(error: &windows::core::Error, operation: &str) -> Issue {
++    let mut issue = Issue::windows(error, operation);
++    if error.code().0 as u32 == 0x8007_3a9f { // ERROR_EVT_CHANNEL_NOT_FOUND
++        issue.status = "channel-missing";
++    }
++    issue
++}
++
++fn channel_state(channel: &str) -> Option<Issue> {
++    // The core channels cannot be disabled; do not require additional config
++    // access to prove they were readable (the query itself is authoritative).
++    if matches!(channel, "Security" | "System" | "Application") {
++        return None;
++    }
++    let name = wide(channel);
++    unsafe {
++        let config = match EvtOpenChannelConfig(None, PCWSTR(name.as_ptr()), 0) {
++            Ok(h) => EvtHandle(h),
++            Err(e) => return Some(windows_issue(&e, "EvtOpenChannelConfig")),
++        };
++        let mut value = EVT_VARIANT::default();
++        let mut used = 0;
++        if let Err(e) = EvtGetChannelConfigProperty(config.0, EvtChannelConfigEnabled, 0,
++            size_of::<EVT_VARIANT>() as u32, Some(&mut value), &mut used) {
++            return Some(windows_issue(&e, "EvtGetChannelConfigProperty"));
++        }
++        if used != size_of::<EVT_VARIANT>() as u32 || value.Type != EvtVarTypeBoolean.0 as u32 {
++            return Some(Issue::new("parse-failed", "通道启用属性不是预期的布尔值"));
++        }
++        (!value.Anonymous.BooleanVal.as_bool()).then(|| Issue::new("channel-missing", "通道未启用"))
++    }
+ }
+ 
+-pub fn observe_windows_error(error: &windows::core::Error) -> (&'static str, String) {
+-    let code = error.code().0 as u32;
+-    (
+-        match code {
+-            0x8007_0005 => "access-denied",
+-            0x8007_3a9f => "channel-missing", // ERROR_EVT_CHANNEL_NOT_FOUND (15007)
+-            _ => "error",
+-        },
+-        format!("0x{code:08X}: {}", error.message()),
+-    )
++fn xml_issue(xml: &[u16], event: Option<&RawEvent>) -> Option<Issue> {
++    (!matches!(event, Some(e) if e.id > 0 && e.time.is_some() && !e.channel.is_empty())
++        || String::from_utf16(xml).is_err())
++        .then(|| Issue::new("parse-failed", "事件 XML、编码或必要字段无法解析"))
+ }
+ 
+-fn windows_issue(error: &windows::core::Error) -> QueryIssue {
+-    let (status, detail) = observe_windows_error(error);
+-    QueryIssue { status, detail }
++fn query_observations(
++    count: Option<usize>, mut issues: Vec<Issue>, config: Option<Issue>,
++    mut emit: impl FnMut(Option<usize>, Option<Issue>),
++) {
++    if let Some(config) = config {
++        if !issues.iter().any(|i| i.status == config.status && i.code == config.code) {
++            issues.push(config);
++        }
++    }
++    if issues.is_empty() {
++        emit(count, None);
++    } else {
++        for issue in issues {
++            emit(count, Some(issue));
++        }
++    }
+ }
+ 
+ fn query(
+     channel: &str,
+     xpath: &str,
+     max: usize,
+-    mut observe: impl FnMut(QueryIssue),
++    mut observe: impl FnMut(Issue),
+ ) -> Result<Vec<RawEvent>, String> {
+     let wc = wide(channel);
+     let wq = wide(xpath);
+     let mut out = Vec::new();
++    let observed = diag::active();
++    let mut seen = 0;
+     unsafe {
+         let h = EvtQuery(
+             None,
+@@ -75,7 +113,7 @@ fn query(
+             EvtQueryChannelPath.0 | EvtQueryReverseDirection.0,
+         )
+         .map_err(|e| {
+-            observe(windows_issue(&e));
++            observe(windows_issue(&e, "EvtQuery"));
+             format!("{channel}: {}", e.message())
+         })?;
+         let h = EvtHandle(h);
+@@ -85,21 +123,23 @@ fn query(
+             let mut returned = 0u32;
+             if let Err(e) = EvtNext(h.0, &mut handles, 2000, 0, &mut returned) {
+                 if e.code().0 as u32 != 0x8007_0103 { // ERROR_NO_MORE_ITEMS
+-                    observe(windows_issue(&e));
++                    observe(windows_issue(&e, "EvtNext"));
+                 }
+                 break;
+             }
+             if returned == 0 {
++                observe(Issue::new("error", "EvtNext 成功但没有返回句柄，未确认读到末尾"));
+                 break;
+             }
+             for &raw in &handles[..returned as usize] {
+                 let ev = EvtHandle(EVT_HANDLE(raw));
+-                if out.len() >= max {
++                if out.len() >= max || (observed && seen >= max) {
+                     continue;
+                 }
++                seen += 1;
+                 let mut used = 0u32;
+                 let mut props = 0u32;
+-                let mut ok = EvtRender(
++                let mut rendered = EvtRender(
+                     None,
+                     ev.0,
+                     EvtRenderEventXml.0,
+@@ -107,11 +147,10 @@ fn query(
+                     Some(buf.as_mut_ptr() as *mut c_void),
+                     &mut used,
+                     &mut props,
+-                )
+-                .is_ok();
+-                if !ok && used as usize > buf.len() * 2 {
++                );
++                if rendered.is_err() && used as usize > buf.len() * 2 {
+                     buf = vec![0; used as usize / 2 + 16];
+-                    ok = EvtRender(
++                    rendered = EvtRender(
+                         None,
+                         ev.0,
+                         EvtRenderEventXml.0,
+@@ -119,23 +158,35 @@ fn query(
+                         Some(buf.as_mut_ptr() as *mut c_void),
+                         &mut used,
+                         &mut props,
+-                    )
+-                    .is_ok();
++                    );
+                 }
+-                if ok {
+-                    let n = (used as usize / 2).min(buf.len());
+-                    let xml = String::from_utf16_lossy(&buf[..n]);
+-                    if let Some(e) = parse_xml(xml.trim_end_matches('\0')) {
+-                        out.push(e);
+-                    } else {
+-                        observe(QueryIssue { status: "parse-failed", detail: "事件 XML 无法解析".into() });
++                match rendered {
++                    Ok(()) => {
++                        let n = (used as usize / 2).min(buf.len());
++                        let xml = String::from_utf16_lossy(&buf[..n]);
++                        let event = parse_xml(xml.trim_end_matches('\0'));
++                        if observed {
++                            if let Some(issue) = xml_issue(&buf[..n], event.as_ref()) {
++                                observe(issue);
++                                continue;
++                            }
++                        }
++                        if let Some(event) = event {
++                            out.push(event);
++                        }
++                    }
++                    Err(e) => {
++                        let mut issue = windows_issue(&e, "EvtRender 跳过事件 XML");
++                        issue.truncated = true;
++                        if issue.status == "error" {
++                            issue.status = "truncated";
++                        }
++                        observe(issue);
+                     }
+-                } else {
+-                    observe(QueryIssue { status: "error", detail: "EvtRender 无法读取事件 XML".into() });
+                 }
+             }
+-            if out.len() >= max {
+-                observe(QueryIssue { status: "truncated", detail: format!("达到查询上限 {max}；未验证后续事件") });
++            if out.len() >= max || (observed && seen >= max) {
++                observe(Issue::new("truncated", format!("达到查询上限 {max}；未验证后续事件")));
+                 break 'outer;
+             }
+         }
+@@ -282,32 +333,27 @@ pub struct EventCollection {
+ }
+ 
+ pub fn collect(days: u32) -> EventCollection {
+-    collect_observed(days, |_, _, _, _, _| {})
+-}
+-
+-/// Observe each query before projection, including failures and limits hidden by the legacy report.
+-pub fn collect_observed(
+-    days: u32,
+-    mut observe: impl FnMut(u32, &str, &'static str, Option<usize>, Option<String>),
+-) -> EventCollection {
+     let mut events = Vec::new();
+     let mut errors = Vec::new();
+     let mut index = 0;
++    let observed = diag::active();
++    let mut channels = HashMap::<String, Option<Issue>>::new();
+     let mut run = |channel: &str, xpath: String, max: usize, errors: &mut Vec<String>| -> Vec<RawEvent> {
+         index += 1;
+-        let mut issues = Vec::<QueryIssue>::new();
++        let mut issues = Vec::<Issue>::new();
+         let result = query(channel, &xpath, max, |issue| {
+-            if !issues.iter().any(|i| i.status == issue.status) {
++            if observed && !issues.iter().any(|i| i.status == issue.status && i.code == issue.code && i.detail == issue.detail) {
+                 issues.push(issue);
+             }
+         });
+-        let count = result.as_ref().ok().map(Vec::len);
+-        if issues.is_empty() {
+-            observe(index, channel, if count == Some(0) { "empty" } else { "ok" }, count, None);
+-        } else {
+-            for issue in issues {
+-                observe(index, channel, issue.status, count, Some(issue.detail));
+-            }
++        if observed {
++            let config = channels.entry(channel.to_owned()).or_insert_with(|| channel_state(channel)).clone();
++            let count = result.as_ref().ok().map(Vec::len);
++            let mut row = 0;
++            query_observations(count, issues, config, |count, issue| {
++                row += 1;
++                diag::record(&format!("{channel}/query-{index}/{row}"), channel, count, issue);
++            });
+         }
+         match result {
+             Ok(v) => v,
+@@ -843,3 +889,48 @@ pub fn export_evtx_result(channel: &str, target: &std::path::Path) -> windows::c
+         )
+     }
+ }
++
++#[cfg(test)]
++mod diagnostics_tests {
++    use super::*;
++
++    #[test]
++    fn query_outcomes_keep_native_codes_and_never_report_failed_reads_as_empty() {
++        use windows::core::{Error, HRESULT};
++        for (code, status) in [(5, "access-denied"), (15007, "channel-missing"),
++            (1460, "truncated"), (15001, "error")] {
++            let error = Error::from_hresult(HRESULT((0x8007_0000u32 | code) as i32));
++            let observed = windows_issue(&error, "EvtNext");
++            assert_eq!(observed.status, status);
++            assert_eq!(observed.code, Some(code.to_string()));
++            query_observations(Some(0), vec![observed], None, |count, issue| {
++                assert_eq!(count, Some(0));
++                assert_eq!(issue.unwrap().status, status);
++            });
++        }
++        for count in [0, 2] {
++            query_observations(Some(count), vec![], None, |actual, issue| {
++                assert_eq!(actual, Some(count));
++                assert!(issue.is_none());
++            });
++        }
++        query_observations(Some(0), vec![], Some(Issue::new("channel-missing", "禁用")),
++            |_, issue| assert_eq!(issue.unwrap().status, "channel-missing"));
++    }
++
++    #[test]
++    fn validates_xml_and_preserves_simultaneous_parse_and_limit_failures() {
++        let good = r#"<Event><System><EventID>1</EventID><Channel>System</Channel><TimeCreated SystemTime="2026-11-27T00:00:00Z"/></System></Event>"#;
++        let chars = good.encode_utf16().collect::<Vec<_>>();
++        assert!(xml_issue(&chars, parse_xml(good).as_ref()).is_none());
++        for bad in ["<Event>", "<Event/>", "<Event><EventID>oops</EventID></Event>"] {
++            assert_eq!(xml_issue(&[], parse_xml(bad).as_ref()).unwrap().status, "parse-failed");
++        }
++        let parse = xml_issue(&[0xD800], parse_xml(good).as_ref()).unwrap();
++        let mut found = Vec::new();
++        query_observations(Some(3), vec![parse, Issue::new("truncated", "上限")], None,
++            |n, issue| { assert_eq!(n, Some(3)); found.push(issue.unwrap()); });
++        assert_eq!(found[0].status, "parse-failed");
++        assert!(found[1].truncated);
++    }
++}
+diff --git a/src/collect/files.rs b/src/collect/files.rs
+index 8647afe..f1d7e16 100644
+--- a/src/collect/files.rs
++++ b/src/collect/files.rs
+@@ -2,6 +2,7 @@
+ 
+ use std::path::{Path, PathBuf};
+ 
++use super::diagnostics::{self as diag, Issue};
+ use super::persistence::walk;
+ use super::signature;
+ use super::util::*;
+@@ -292,12 +293,25 @@ fn web_changes(out: &mut Vec<FileArtifact>, since: Time) {
+ 
+ fn prefetch(out: &mut Vec<FileArtifact>, since: Time) {
+     let dir = format!("{}\\Prefetch", system_root());
+-    let Ok(rd) = std::fs::read_dir(&dir) else { return };
+-    for e in rd.flatten() {
++    let rd = match std::fs::read_dir(&dir) {
++        Ok(rd) => rd,
++        Err(e) => {
++            diag::record("prefetch-directory", "Prefetch 目录项（不含文件元数据）", None, Some(Issue::io(&e, "读取 Prefetch")));
++            return;
++        }
++    };
++    let mut issue = None;
++    let mut count = 0;
++    for entry in rd {
++        let e = match entry {
++            Ok(e) => e,
++            Err(e) => { diag::note(&mut issue, || Issue::io(&e, "枚举 Prefetch")); continue; }
++        };
+         let p = e.path();
+         if ext_of(&p) != "pf" {
+             continue;
+         }
++        count += 1;
+         let mut a = artifact(ArtifactKind::Prefetch, &p);
+         if a.modified.map(|t| t < since).unwrap_or(true) {
+             continue;
+@@ -307,6 +321,7 @@ fn prefetch(out: &mut Vec<FileArtifact>, since: Time) {
+         a.note = format!("程序: {exe}");
+         out.push(a);
+     }
++    diag::record("prefetch-directory", "Prefetch .pf 目录项（过滤时间前，不含文件元数据）", Some(count), issue);
+ }
+ 
+ fn recent_docs(out: &mut Vec<FileArtifact>, since: Time) {
+diff --git a/src/collect/host.rs b/src/collect/host.rs
+index c7cec47..9384fca 100644
+--- a/src/collect/host.rs
++++ b/src/collect/host.rs
+@@ -1,13 +1,14 @@
+ //! 主机基础信息。
+ 
+ use windows::Win32::NetworkManagement::NetManagement::{
+-    NETSETUP_JOIN_STATUS, NetApiBufferFree, NetGetJoinInformation, NetSetupDomainName,
++    NETSETUP_JOIN_STATUS, NetApiBufferFree, NetGetJoinInformation, NetSetupDomainName, NetSetupUnknownStatus,
+ };
+ use windows::Win32::System::SystemInformation::{
+     ComputerNamePhysicalDnsHostname, GetComputerNameExW, GetTickCount64,
+ };
+ use windows::core::{PCWSTR, PWSTR};
+ 
++use super::diagnostics::{self as diag, Issue};
+ use super::util::*;
+ use super::{network, process};
+ use crate::model::HostInfo;
+@@ -18,17 +19,29 @@ pub fn collect() -> HostInfo {
+     unsafe {
+         let mut buf = vec![0u16; 256];
+         let mut len = buf.len() as u32;
+-        if GetComputerNameExW(ComputerNamePhysicalDnsHostname, Some(PWSTR(buf.as_mut_ptr())), &mut len).is_ok() {
+-            h.hostname = from_wide(&buf);
++        let result = GetComputerNameExW(ComputerNamePhysicalDnsHostname, Some(PWSTR(buf.as_mut_ptr())), &mut len);
++        match result {
++            Ok(()) => {
++                h.hostname = from_wide(&buf);
++                diag::record("dns-hostname", "物理 DNS 主机名", Some(usize::from(!h.hostname.is_empty())), None);
++            }
++            Err(e) => diag::record("dns-hostname", "物理 DNS 主机名", None, Some(Issue::windows(&e, "GetComputerNameExW"))),
+         }
+         let mut name = PWSTR::null();
+         let mut status = NETSETUP_JOIN_STATUS::default();
+-        if NetGetJoinInformation(PCWSTR::null(), &mut name, &mut status) == 0 {
++        let code = NetGetJoinInformation(PCWSTR::null(), &mut name, &mut status);
++        if code == 0 && status == NetSetupUnknownStatus {
++            diag::record("domain-join", "域／工作组加入信息", None, Some(Issue::new("error", "NetGetJoinInformation 未确定加入状态")));
++        } else {
++            diag::net("domain-join", "域／工作组加入信息", code, u32::from(!name.0.is_null()), 1, name.0.is_null());
++        }
++        if code == 0 {
+             h.domain = pwstr(name);
+             h.is_domain = status == NetSetupDomainName;
+             NetApiBufferFree(Some(name.0 as *const _));
+         }
+         let up_ms = GetTickCount64();
++        diag::record("uptime", "GetTickCount64 运行时间", Some(1), None);
+         h.uptime_secs = up_ms / 1000;
+         h.boot_time = Some(chrono::Local::now() - chrono::Duration::milliseconds(up_ms as i64));
+     }
+diff --git a/src/collect/mod.rs b/src/collect/mod.rs
+index 474a972..8959dfa 100644
+--- a/src/collect/mod.rs
++++ b/src/collect/mod.rs
+@@ -1,6 +1,7 @@
+ //! 采集调度：按阶段执行，每个阶段写入 ScanReport 并返回一行摘要。
+ 
+ pub mod accounts;
++pub(crate) mod diagnostics;
+ pub mod baseline;
+ mod baseline_ext;
+ mod certs;
+diff --git a/src/collect/network.rs b/src/collect/network.rs
+index 6902f7e..4662b4a 100644
+--- a/src/collect/network.rs
++++ b/src/collect/network.rs
+@@ -7,6 +7,7 @@ use windows::Win32::NetworkManagement::IpHelper::*;
+ use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+ use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6};
+ 
++use super::diagnostics::{self as diag, Issue};
+ use super::util::{is_private_ip, pwstr};
+ use crate::model::{AdapterInfo, ConnInfo, ProcessInfo};
+ 
+@@ -32,7 +33,7 @@ fn port(p: u32) -> u16 {
+     u16::from_be(p as u16)
+ }
+ 
+-fn table_buf(f: impl Fn(Option<*mut core::ffi::c_void>, &mut u32) -> u32) -> Option<Vec<u64>> {
++fn table_buf(f: impl Fn(Option<*mut core::ffi::c_void>, &mut u32) -> u32) -> Result<Vec<u64>, u32> {
+     let mut size = 0u32;
+     f(None, &mut size);
+     for _ in 0..4 {
+@@ -40,17 +41,26 @@ fn table_buf(f: impl Fn(Option<*mut core::ffi::c_void>, &mut u32) -> u32) -> Opt
+         size = (buf.len() * 8) as u32;
+         let r = f(Some(buf.as_mut_ptr() as *mut _), &mut size);
+         if r == 0 {
+-            return Some(buf);
++            return Ok(buf);
+         }
+         if r != 122 {
+             // 不是 ERROR_INSUFFICIENT_BUFFER
+-            return None;
++            return Err(r);
+         }
+     }
+-    None
++    Err(122)
+ }
+ 
+-unsafe fn rows<T: Copy>(buf: &[u64]) -> Vec<T> {
++fn table_rows<T: Copy>(id: &str, f: impl Fn(Option<*mut core::ffi::c_void>, &mut u32) -> u32) -> Vec<T> {
++    match table_buf(f) {
++        Ok(buf) => unsafe { rows::<T>(id, &buf) },
++        Err(code) => {
++            diag::record(id, id, None, Some(Issue::win32(code, "读取 IP Helper 端点表")));
++            Vec::new()
++        }
++    }
++}
++unsafe fn rows<T: Copy>(id: &str, buf: &[u64]) -> Vec<T> {
+     unsafe {
+         let base = buf.as_ptr() as *const u8;
+         let n = *(base as *const u32) as usize;
+@@ -58,6 +68,7 @@ unsafe fn rows<T: Copy>(buf: &[u64]) -> Vec<T> {
+         let align = align_of::<T>().max(4);
+         let first = base.add(align.max(4)) as *const T;
+         let cap = (buf.len() * 8 - align) / size_of::<T>();
++        diag::record(id, id, Some(n.min(cap)), (n > cap).then(|| Issue::new("truncated", "端点数超出缓冲区容量")));
+         (0..n.min(cap)).map(|i| *first.add(i)).collect()
+     }
+ }
+@@ -88,35 +99,27 @@ pub fn collect(procs: &[ProcessInfo]) -> Vec<ConnInfo> {
+     };
+ 
+     unsafe {
+-        if let Some(buf) = table_buf(|p, s| GetExtendedTcpTable(p, s, true, AF_INET.0 as u32, TCP_TABLE_OWNER_PID_ALL, 0)) {
+-            for r in rows::<MIB_TCPROW_OWNER_PID>(&buf) {
+-                let la = IpAddr::V4(Ipv4Addr::from(u32::from_be(r.dwLocalAddr)));
+-                let ra = IpAddr::V4(Ipv4Addr::from(u32::from_be(r.dwRemoteAddr)));
+-                let st = tcp_state(r.dwState);
+-                let ra = if st == "LISTEN" { None } else { Some(ra) };
+-                push(&mut out, "TCP", la, port(r.dwLocalPort), ra, port(r.dwRemotePort), st, r.dwOwningPid);
+-            }
++        for r in table_rows::<MIB_TCPROW_OWNER_PID>("TCP IPv4", |p, s| GetExtendedTcpTable(p, s, true, AF_INET.0 as u32, TCP_TABLE_OWNER_PID_ALL, 0)) {
++            let la = IpAddr::V4(Ipv4Addr::from(u32::from_be(r.dwLocalAddr)));
++            let ra = IpAddr::V4(Ipv4Addr::from(u32::from_be(r.dwRemoteAddr)));
++            let st = tcp_state(r.dwState);
++            let ra = if st == "LISTEN" { None } else { Some(ra) };
++            push(&mut out, "TCP", la, port(r.dwLocalPort), ra, port(r.dwRemotePort), st, r.dwOwningPid);
+         }
+-        if let Some(buf) = table_buf(|p, s| GetExtendedTcpTable(p, s, true, AF_INET6.0 as u32, TCP_TABLE_OWNER_PID_ALL, 0)) {
+-            for r in rows::<MIB_TCP6ROW_OWNER_PID>(&buf) {
+-                let la = IpAddr::V6(Ipv6Addr::from(r.ucLocalAddr));
+-                let ra = IpAddr::V6(Ipv6Addr::from(r.ucRemoteAddr));
+-                let st = tcp_state(r.dwState);
+-                let ra = if st == "LISTEN" { None } else { Some(ra) };
+-                push(&mut out, "TCP6", la, port(r.dwLocalPort), ra, port(r.dwRemotePort), st, r.dwOwningPid);
+-            }
++        for r in table_rows::<MIB_TCP6ROW_OWNER_PID>("TCP IPv6", |p, s| GetExtendedTcpTable(p, s, true, AF_INET6.0 as u32, TCP_TABLE_OWNER_PID_ALL, 0)) {
++            let la = IpAddr::V6(Ipv6Addr::from(r.ucLocalAddr));
++            let ra = IpAddr::V6(Ipv6Addr::from(r.ucRemoteAddr));
++            let st = tcp_state(r.dwState);
++            let ra = if st == "LISTEN" { None } else { Some(ra) };
++            push(&mut out, "TCP6", la, port(r.dwLocalPort), ra, port(r.dwRemotePort), st, r.dwOwningPid);
+         }
+-        if let Some(buf) = table_buf(|p, s| GetExtendedUdpTable(p, s, true, AF_INET.0 as u32, UDP_TABLE_OWNER_PID, 0)) {
+-            for r in rows::<MIB_UDPROW_OWNER_PID>(&buf) {
+-                let la = IpAddr::V4(Ipv4Addr::from(u32::from_be(r.dwLocalAddr)));
+-                push(&mut out, "UDP", la, port(r.dwLocalPort), None, 0, "", r.dwOwningPid);
+-            }
++        for r in table_rows::<MIB_UDPROW_OWNER_PID>("UDP IPv4", |p, s| GetExtendedUdpTable(p, s, true, AF_INET.0 as u32, UDP_TABLE_OWNER_PID, 0)) {
++            let la = IpAddr::V4(Ipv4Addr::from(u32::from_be(r.dwLocalAddr)));
++            push(&mut out, "UDP", la, port(r.dwLocalPort), None, 0, "", r.dwOwningPid);
+         }
+-        if let Some(buf) = table_buf(|p, s| GetExtendedUdpTable(p, s, true, AF_INET6.0 as u32, UDP_TABLE_OWNER_PID, 0)) {
+-            for r in rows::<MIB_UDP6ROW_OWNER_PID>(&buf) {
+-                let la = IpAddr::V6(Ipv6Addr::from(r.ucLocalAddr));
+-                push(&mut out, "UDP6", la, port(r.dwLocalPort), None, 0, "", r.dwOwningPid);
+-            }
++        for r in table_rows::<MIB_UDP6ROW_OWNER_PID>("UDP IPv6", |p, s| GetExtendedUdpTable(p, s, true, AF_INET6.0 as u32, UDP_TABLE_OWNER_PID, 0)) {
++            let la = IpAddr::V6(Ipv6Addr::from(r.ucLocalAddr));
++            push(&mut out, "UDP6", la, port(r.dwLocalPort), None, 0, "", r.dwOwningPid);
+         }
+     }
+     out
+diff --git a/src/collect/network_ext.rs b/src/collect/network_ext.rs
+index 39394a7..efff821 100644
+--- a/src/collect/network_ext.rs
++++ b/src/collect/network_ext.rs
+@@ -198,9 +198,15 @@ pub(super) fn neighbors(adapters: &[AdapterInfo]) -> Vec<NeighborEntry> {
+     let mut names: HashMap<u32, String> = HashMap::new();
+     unsafe {
+         let mut table: *mut MIB_IPNET_TABLE2 = std::ptr::null_mut();
+-        if GetIpNetTable2(AF_UNSPEC, &mut table).0 != 0 || table.is_null() {
++        use super::diagnostics::{self as diag, Issue};
++        let code = GetIpNetTable2(AF_UNSPEC, &mut table).0;
++        if code != 0 || table.is_null() {
++            let issue = if code != 0 { Issue::win32(code, "GetIpNetTable2") }
++                else { Issue::new("parse-failed", "邻居表指针为空") };
++            diag::record("ip-neighbors", "IP Helper 邻居表", None, Some(issue));
+             return out;
+         }
++        diag::record("ip-neighbors", "IP Helper 邻居表（过滤前）", Some((*table).NumEntries as usize), None);
+         let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
+         for r in rows {
+             let len = (r.PhysicalAddressLength as usize).min(r.PhysicalAddress.len());
+diff --git a/src/collect/persistence.rs b/src/collect/persistence.rs
+index b633aed..f8fde7f 100644
+--- a/src/collect/persistence.rs
++++ b/src/collect/persistence.rs
+@@ -7,6 +7,7 @@ use windows::Win32::System::Services::*;
+ use windows::core::PCWSTR;
+ use winreg::enums::*;
+ 
++use super::diagnostics::{self as diag, Issue};
+ use super::signature;
+ use super::util::*;
+ use crate::model::{PersistItem, PersistKind, Severity, SignState, Time};
+@@ -384,13 +385,17 @@ fn boot_execute(out: &mut Vec<PersistItem>) {
+ fn service_states() -> HashMap<String, (u32, u32)> {
+     let mut map = HashMap::new();
+     unsafe {
+-        let Ok(scm) = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_ENUMERATE_SERVICE) else {
+-            return map;
++        let scm = match OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_ENUMERATE_SERVICE) {
++            Ok(scm) => scm,
++            Err(e) => {
++                diag::record("scm", "服务控制管理器状态", None, Some(Issue::windows(&e, "OpenSCManagerW")));
++                return map;
++            }
+         };
+         let mut needed = 0u32;
+         let mut count = 0u32;
+         let mut resume = 0u32;
+-        let _ = EnumServicesStatusExW(
++        let probe = EnumServicesStatusExW(
+             scm,
+             SC_ENUM_PROCESS_INFO,
+             SERVICE_WIN32 | SERVICE_DRIVER,
+@@ -401,11 +406,12 @@ fn service_states() -> HashMap<String, (u32, u32)> {
+             Some(&mut resume),
+             PCWSTR::null(),
+         );
++        let mut issue = None;
+         if needed > 0 {
+             let mut buf = vec![0u64; needed as usize / 8 + 64];
+             let bytes = std::slice::from_raw_parts_mut(buf.as_mut_ptr() as *mut u8, buf.len() * 8);
+             resume = 0;
+-            if EnumServicesStatusExW(
++            let result = EnumServicesStatusExW(
+                 scm,
+                 SC_ENUM_PROCESS_INFO,
+                 SERVICE_WIN32 | SERVICE_DRIVER,
+@@ -415,9 +421,8 @@ fn service_states() -> HashMap<String, (u32, u32)> {
+                 &mut count,
+                 Some(&mut resume),
+                 PCWSTR::null(),
+-            )
+-            .is_ok()
+-            {
++            );
++            if result.is_ok() {
+                 let arr = std::slice::from_raw_parts(
+                     buf.as_ptr() as *const ENUM_SERVICE_STATUS_PROCESSW,
+                     count as usize,
+@@ -427,8 +432,13 @@ fn service_states() -> HashMap<String, (u32, u32)> {
+                     let st = &s.ServiceStatusProcess;
+                     map.insert(name, (st.dwCurrentState.0, st.dwProcessId));
+                 }
++            } else if let Err(e) = result {
++                issue = Some(Issue::windows(&e, "EnumServicesStatusExW"));
+             }
++        } else if let Err(e) = probe {
++            issue = Some(Issue::windows(&e, "EnumServicesStatusExW 长度探测"));
+         }
++        diag::record("scm", "服务控制管理器状态", Some(map.len()), issue);
+         let _ = CloseServiceHandle(scm);
+     }
+     map
+@@ -448,9 +458,25 @@ fn start_label(start: u32) -> &'static str {
+ fn services(out: &mut Vec<PersistItem>) {
+     let states = service_states();
+     let base = r"SYSTEM\CurrentControlSet\Services";
+-    let Some(root) = reg_open("HKLM", base) else { return };
+-    for name in reg_subkeys(&root) {
+-        let Ok(k) = root.open_subkey_with_flags(&name, KEY_READ) else { continue };
++    let root = match reg_open_result("HKLM", base) {
++        Ok(root) => root,
++        Err(e) => {
++            diag::record("service-keys", "Services 注册表键枚举", None, Some(Issue::io(&e, "打开 Services")));
++            return;
++        }
++    };
++    let mut issue = None;
++    let mut opened = 0;
++    for entry in root.enum_keys() {
++        let name = match entry {
++            Ok(name) => name,
++            Err(e) => { diag::note(&mut issue, || Issue::io(&e, "枚举 Services")); continue; }
++        };
++        let k = match root.open_subkey_with_flags(&name, KEY_READ) {
++            Ok(k) => k,
++            Err(e) => { diag::note(&mut issue, || Issue::io(&e, &format!("打开服务键 {name}"))); continue; }
++        };
++        opened += 1;
+         let Some(ty) = key_dword(&k, "Type") else { continue };
+         let Some(image_path) = key_str(&k, "ImagePath") else { continue };
+         let start = key_dword(&k, "Start").unwrap_or(3);
+@@ -525,6 +551,7 @@ fn services(out: &mut Vec<PersistItem>) {
+         }
+         out.push(it);
+     }
++    diag::record("service-keys", "Services 注册表键枚举", Some(opened), issue);
+ }
+ 
+ // ---------------------------------------------------------------- 计划任务
+@@ -532,11 +559,23 @@ fn services(out: &mut Vec<PersistItem>) {
+ fn scheduled_tasks(out: &mut Vec<PersistItem>, lookback: Time) {
+     let root = format!("{}\\System32\\Tasks", system_root());
+     let mut files = Vec::new();
+-    walk(Path::new(&root), 0, 8, &mut |p| files.push(p.to_path_buf()));
+-
++    let mut issue = None;
++    walk_observed(Path::new(&root), 0, 8, &mut |p| files.push(p.to_path_buf()), &mut issue);
++    let mut parsed = 0;
+     for f in files {
+-        let Some(text) = read_text_any(&f) else { continue };
+-        let Ok(doc) = roxmltree::Document::parse(&text) else { continue };
++        let text = match std::fs::read(&f) {
++            Ok(bytes) => decode_text(&bytes),
++            Err(e) => { diag::note(&mut issue, || Issue::io(&e, &format!("读取 {}", f.display()))); continue; }
++        };
++        let doc = match roxmltree::Document::parse(&text) {
++            Ok(doc) => doc,
++            Err(e) => { diag::note(&mut issue, || Issue::new("parse-failed", format!("{}: {e}", f.display()))); continue; }
++        };
++        if doc.root_element().has_tag_name("Task") {
++            parsed += 1;
++        } else {
++            diag::note(&mut issue, || Issue::new("parse-failed", format!("{} 缺少 Task 根元素", f.display())));
++        }
+         let rel = f
+             .strip_prefix(&root)
+             .map(|p| format!("\\{}", p.display()))
+@@ -663,6 +702,7 @@ fn scheduled_tasks(out: &mut Vec<PersistItem>, lookback: Time) {
+             }
+         }
+     }
++    diag::record("task-xml", "计划任务文件（深度 8）", Some(parsed), issue);
+ }
+ 
+ fn trigger_label(tag: &str) -> &str {
+@@ -691,14 +731,29 @@ fn parse_task_date(s: &str) -> Option<Time> {
+ }
+ 
+ pub fn walk(dir: &Path, depth: usize, max_depth: usize, f: &mut dyn FnMut(&Path)) {
++    walk_observed(dir, depth, max_depth, f, &mut None);
++}
++
++fn walk_observed(dir: &Path, depth: usize, max_depth: usize, f: &mut dyn FnMut(&Path), issue: &mut Option<Issue>) {
+     if depth > max_depth {
++        diag::note(issue, || Issue::new("truncated", format!("达到目录深度上限 {max_depth}")));
+         return;
+     }
+-    let Ok(rd) = std::fs::read_dir(dir) else { return };
++    let rd = match std::fs::read_dir(dir) {
++        Ok(rd) => rd,
++        Err(e) => { diag::note(issue, || Issue::io(&e, &format!("读取目录 {}", dir.display()))); return; }
++    };
+     // 先处理本层文件再进入子目录：带上限的扫描优先覆盖浅层（落地文件通常位于目录顶层）
+     let mut subdirs = Vec::new();
+-    for e in rd.flatten() {
+-        let Ok(ft) = e.file_type() else { continue };
++    for entry in rd {
++        let e = match entry {
++            Ok(e) => e,
++            Err(e) => { diag::note(issue, || Issue::io(&e, "枚举目录项")); continue; }
++        };
++        let ft = match e.file_type() {
++            Ok(ft) => ft,
++            Err(e) => { diag::note(issue, || Issue::io(&e, "读取目录项类型")); continue; }
++        };
+         if ft.is_symlink() {
+             continue;
+         }
+@@ -709,7 +764,7 @@ pub fn walk(dir: &Path, depth: usize, max_depth: usize, f: &mut dyn FnMut(&Path)
+         }
+     }
+     for p in subdirs {
+-        walk(&p, depth + 1, max_depth, f);
++        walk_observed(&p, depth + 1, max_depth, f, issue);
+     }
+ }
+ 
+diff --git a/src/collect/process.rs b/src/collect/process.rs
+index c3913b4..8169e54 100644
+--- a/src/collect/process.rs
++++ b/src/collect/process.rs
+@@ -11,6 +11,7 @@ use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEM
+ use windows::Win32::System::Threading::*;
+ use windows::core::{PCWSTR, PWSTR};
+ 
++use super::diagnostics::{self as diag, Issue};
+ use super::signature;
+ use super::util::{filetime_to_local, from_wide};
+ use crate::model::ProcessInfo;
+@@ -28,8 +29,12 @@ impl Drop for Handle {
+ 
+ pub fn collect() -> Vec<ProcessInfo> {
+     let mut list = Vec::new();
+-    let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+-        return list;
++    let snap = match unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
++        Ok(snap) => snap,
++        Err(e) => {
++            diag::record("toolhelp", "Toolhelp 进程快照", None, Some(Issue::windows(&e, "CreateToolhelp32Snapshot")));
++            return list;
++        }
+     };
+     let snap = Handle(snap);
+     let mut entry = PROCESSENTRY32W {
+@@ -37,8 +42,10 @@ pub fn collect() -> Vec<ProcessInfo> {
+         ..Default::default()
+     };
+     let mut sid_cache: HashMap<Vec<u8>, String> = HashMap::new();
+-    let mut ok = unsafe { Process32FirstW(snap.0, &mut entry) }.is_ok();
+-    while ok {
++    let mut result = unsafe { Process32FirstW(snap.0, &mut entry) };
++    let mut open_issue = None;
++    let mut opened = 0;
++    while result.is_ok() {
+         let mut p = ProcessInfo {
+             pid: entry.th32ProcessID,
+             ppid: entry.th32ParentProcessID,
+@@ -52,11 +59,18 @@ pub fn collect() -> Vec<ProcessInfo> {
+             p.user = "NT AUTHORITY\\SYSTEM".into();
+         }
+         if p.pid > 4 {
+-            fill_details(&mut p, &mut sid_cache);
++            match fill_details(&mut p, &mut sid_cache) {
++                Ok(()) => opened += 1,
++                Err(e) => diag::note(&mut open_issue, || Issue::windows(&e, "OpenProcess")),
++            }
+         }
+         list.push(p);
+-        ok = unsafe { Process32NextW(snap.0, &mut entry) }.is_ok();
++        result = unsafe { Process32NextW(snap.0, &mut entry) };
+     }
++    let issue = result.err().filter(|e| e.code().0 as u32 != 0x8007_0012)
++        .map(|e| Issue::windows(&e, "Process32FirstW / Process32NextW"));
++    diag::record("toolhelp", "Toolhelp 进程快照", Some(list.len()), issue);
++    diag::record("process-handles", "进程详情句柄（PID > 4）", Some(opened), open_issue);
+ 
+     let names: HashMap<u32, String> = list.iter().map(|p| (p.pid, p.name.clone())).collect();
+     let starts: HashMap<u32, _> = list.iter().map(|p| (p.pid, p.start_time)).collect();
+@@ -78,10 +92,8 @@ pub fn collect() -> Vec<ProcessInfo> {
+     list
+ }
+ 
+-fn fill_details(p: &mut ProcessInfo, sid_cache: &mut HashMap<Vec<u8>, String>) {
+-    let Ok(h) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, p.pid) }) else {
+-        return;
+-    };
++fn fill_details(p: &mut ProcessInfo, sid_cache: &mut HashMap<Vec<u8>, String>) -> windows::core::Result<()> {
++    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, p.pid) }?;
+     let h = Handle(h);
+     unsafe {
+         // 映像路径
+@@ -114,6 +126,7 @@ fn fill_details(p: &mut ProcessInfo, sid_cache: &mut HashMap<Vec<u8>, String>) {
+         p.cmdline = query_cmdline(h.0).unwrap_or_default();
+         p.user = query_user(h.0, sid_cache).unwrap_or_default();
+     }
++    Ok(())
+ }
+ 
+ unsafe fn query_cmdline(h: HANDLE) -> Option<String> {
+diff --git a/src/collect/registry.rs b/src/collect/registry.rs
+index 623fb19..607ac20 100644
+--- a/src/collect/registry.rs
++++ b/src/collect/registry.rs
+@@ -5,6 +5,7 @@
+ use winreg::RegKey;
+ use winreg::enums::KEY_READ;
+ 
++use super::diagnostics::{self as diag, Issue};
+ use super::persistence::user_hives;
+ use super::util::*;
+ use crate::model::{RegCategory, RegItem, Severity, Time};
+@@ -504,8 +505,16 @@ fn key_timeline(out: &mut Vec<RegItem>, since: Time) {
+         ("HKLM", r"SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters", "SMB 服务端配置"),
+     ];
+     for (root, path, desc) in WATCH {
+-        let Some(key) = reg_open(root, path) else { continue };
+-        let Some(t) = key_last_write(&key) else { continue };
++        let result = reg_open_result(root, path).and_then(|k| key_last_write_result(&k));
++        if diag::active() {
++            let (count, issue) = match &result {
++                Ok(Some(_)) => (Some(1), None),
++                Ok(None) => (None, Some(Issue::new("parse-failed", "注册表最后写入时间无法解析"))),
++                Err(e) => (None, Some(Issue::io(e, "读取注册表键最后写入时间"))),
++            };
++            diag::record(&format!(r"timeline/{root}\{path}"), desc, count, issue);
++        }
++        let Ok(Some(t)) = result else { continue };
+         if t < since {
+             continue;
+         }
+diff --git a/src/collect/sessions.rs b/src/collect/sessions.rs
+index d6c7f23..ae72c4a 100644
+--- a/src/collect/sessions.rs
++++ b/src/collect/sessions.rs
+@@ -67,7 +67,15 @@ pub fn collect() -> Vec<SessionInfo> {
+     unsafe {
+         let mut ptr: *mut WTS_SESSION_INFOW = std::ptr::null_mut();
+         let mut count = 0u32;
+-        if WTSEnumerateSessionsW(None, 0, 1, &mut ptr, &mut count).is_ok() && !ptr.is_null() {
++        use super::diagnostics::{self as diag, Issue};
++        let result = WTSEnumerateSessionsW(None, 0, 1, &mut ptr, &mut count);
++        let issue = match &result {
++            Err(e) => Some(Issue::windows(e, "WTSEnumerateSessionsW")),
++            Ok(()) if count > 0 && ptr.is_null() => Some(Issue::new("parse-failed", "会话枚举没有返回缓冲区")),
++            _ => None,
++        };
++        diag::record("wts-enum", "WTS 会话列表（含系统会话）", result.is_ok().then_some(count as usize), issue);
++        if result.is_ok() && !ptr.is_null() {
+             for s in std::slice::from_raw_parts(ptr, count as usize) {
+                 let user = query_str(s.SessionId, WTSUserName);
+                 if user.is_empty() {
+@@ -99,9 +107,9 @@ pub fn collect() -> Vec<SessionInfo> {
+         let mut buf: *mut u8 = std::ptr::null_mut();
+         let mut read = 0u32;
+         let mut total = 0u32;
+-        if NetSessionEnum(PCWSTR::null(), PCWSTR::null(), PCWSTR::null(), 10, &mut buf, u32::MAX, &mut read, &mut total, None) == 0
+-            && !buf.is_null()
+-        {
++        let code = NetSessionEnum(PCWSTR::null(), PCWSTR::null(), PCWSTR::null(), 10, &mut buf, u32::MAX, &mut read, &mut total, None);
++        super::diagnostics::net("smb-sessions", "NetSessionEnum SMB 会话", code, read, total, buf.is_null());
++        if code == 0 && !buf.is_null() {
+             for s in std::slice::from_raw_parts(buf as *const SESSION_INFO_10, read as usize) {
+                 let client = pwstr(s.sesi10_cname).trim_start_matches('\\').to_string();
+                 let mut info = SessionInfo {
+@@ -119,8 +127,8 @@ pub fn collect() -> Vec<SessionInfo> {
+                 }
+                 out.push(info);
+             }
+-            NetApiBufferFree(Some(buf as *const _));
+         }
++        if !buf.is_null() { NetApiBufferFree(Some(buf as *const _)); }
+     }
+     out
+ }
+diff --git a/src/collect/util.rs b/src/collect/util.rs
+index 408909d..6f5383a 100644
+--- a/src/collect/util.rs
++++ b/src/collect/util.rs
+@@ -138,9 +138,11 @@ pub fn hive(name: &str) -> RegKey {
+ }
+ 
+ pub fn reg_open(root: &str, path: &str) -> Option<RegKey> {
+-    hive(root)
+-        .open_subkey_with_flags(path, KEY_READ | KEY_WOW64_64KEY)
+-        .ok()
++    reg_open_result(root, path).ok()
++}
++
++pub(super) fn reg_open_result(root: &str, path: &str) -> std::io::Result<RegKey> {
++    hive(root).open_subkey_with_flags(path, KEY_READ | KEY_WOW64_64KEY)
+ }
+ 
+ 
+@@ -222,9 +224,13 @@ pub fn reg_subkeys(key: &RegKey) -> Vec<String> {
+ }
+ 
+ pub fn key_last_write(key: &RegKey) -> Option<Time> {
+-    let info = key.query_info().ok()?;
++    key_last_write_result(key).ok().flatten()
++}
++
++pub(super) fn key_last_write_result(key: &RegKey) -> std::io::Result<Option<Time>> {
++    let info = key.query_info()?;
+     let ft = &*info.last_write_time;
+-    filetime_ticks_to_local(((ft.dwHighDateTime as u64) << 32) | ft.dwLowDateTime as u64)
++    Ok(filetime_ticks_to_local(((ft.dwHighDateTime as u64) << 32) | ft.dwLowDateTime as u64))
+ }
+ 
+ // ---------------------------------------------------------------- 路径
+diff --git a/src/worker/mod.rs b/src/worker/mod.rs
+index 303a2a8..b5caad2 100644
+--- a/src/worker/mod.rs
++++ b/src/worker/mod.rs
+@@ -209,59 +209,111 @@ fn source(stage: Stage, id: &str, label: &str, status: &str, detail: Option<&str
+     value
+ }
+ 
+-// Keep the existing projection, but do not infer successful reads from an empty array.
+-fn collect_stage(stage: Stage, report: &mut ScanReport, sources: &mut Vec<Value>) -> String {
+-    let summary = collect::run_stage_with(
+-        stage,
+-        report,
+-        |days| {
+-            collect::eventlog::collect_observed(days, |index, channel, status, count, detail| {
+-                let mut row = source(
+-                    stage,
+-                    &format!("query-{index}-{status}"),
+-                    channel,
+-                    status,
+-                    detail.as_deref(),
+-                );
+-                if let Some(n) = count {
+-                    row["recordCount"] = json!(n.to_string());
+-                }
+-                if status == "truncated" {
+-                    row["truncated"] = json!(true);
+-                }
+-                sources.push(row);
+-            })
+-        },
+-        collect::baseline::run_read_only,
++fn diagnostic_value(stage: Stage, observed: collect::diagnostics::Source) -> Value {
++    let status = observed.issue.as_ref().map_or_else(
++        || match observed.count { Some(0) => "empty", Some(_) => "ok", None => "error" },
++        |issue| issue.status,
+     );
+-    match stage {
+-        Stage::EventLog | Stage::Analysis => {}
+-        Stage::Baseline => sources.push(source(
+-            stage,
+-            "secedit",
+-            "本地安全策略导出",
+-            "unsupported",
+-            Some("Console Worker 不运行可能在运行目录之外写日志的 secedit；相关项按未知记录。"),
+-        )),
+-        _ => {}
++    let mut row = source(stage, &short(&observed.id), &short(&observed.label), status,
++        observed.issue.as_ref().map(|issue| issue.detail.as_str()));
++    if let Some(count) = observed.count {
++        row["recordCount"] = json!(count.to_string());
++    }
++    if let Some(issue) = observed.issue {
++        if let Some(code) = issue.code {
++            row["code"] = json!(code);
++        }
++        if issue.truncated {
++            row["truncated"] = json!(true);
++        }
++    }
++    row
++}
++
++fn baseline_diagnostic(check: &crate::model::BaselineCheck) -> Option<Value> {
++    use crate::model::CheckStatus;
++    let not_applicable = check.id == "ACC-06" && check.actual == "未启用锁定";
++    (not_applicable || check.status == CheckStatus::Unknown).then(|| {
++        let mut row = source(Stage::Baseline, &format!("check/{}", check.id), &check.title,
++            "unsupported", Some(&check.actual));
++        row["code"] = json!(if not_applicable { "NOT_APPLICABLE" } else { "CHECK_UNKNOWN" });
++        row
++    })
++}
++
++fn collect_stage(stage: Stage, report: &mut ScanReport, sources: &mut Vec<Value>) -> String {
++    let (summary, observed) = collect::diagnostics::capture(|| collect::run_stage_with(
++        stage, report, collect::eventlog::collect, collect::baseline::run_read_only,
++    ));
++    sources.extend(observed.into_iter().map(|row| diagnostic_value(stage, row)));
++    let unobserved: &[(&str, &str)] = match stage {
++        Stage::Host => &[
++            ("system-config", "系统版本／安装时间／时区与环境身份"),
++            ("adapter-details", "网卡及地址详情"),
++            ("elevation", "令牌提升状态"),
++            ("av", "Defender／SecurityCenter2"),
++        ],
++        Stage::Registry => &[
++            ("shim-cache", "ShimCache 读取与记录解析"),
++            ("user-artifacts", "UserAssist／MuiCache／RecentDocs／TypedPaths／WordWheelQuery／LastVisited"),
++            ("network-artifacts", "NetworkList／MountPoints"),
++            ("office-tools", "Office／Sysinternals"),
++        ],
++        Stage::Process => &[
++            ("process-fields", "路径／账户／命令行／启动时间／内存／签名"),
++            ("modules", "按需进程模块（本命令不采集）"),
++        ],
++        Stage::Network => &[("dns-cache", "DNS 缓存读取与域名归并")],
++        Stage::Persistence => &[
++            ("service-values", "服务注册表值／DLL／签名"),
++            ("autoruns", "Run／Winlogon／IFEO／AppInit／LSA／BootExecute／Startup"),
++            ("other-persistence", "辅助功能／Netsh／COM／WMI／补充启动项／证书"),
++        ],
++        Stage::Account => &[("wts-details", "WTS 用户、域、客户端名称与地址")],
++        Stage::EventLog => &[],
++        Stage::File => &[
++            ("prefetch-metadata", "Prefetch 文件时间与元数据"),
++            ("file-traces", "落地与 Web 目录／Recent／Hosts／历史／ADS／BAM／RunMRU／RDP／软件／USB"),
++            ("vss", "卷影副本及卷映射 CIM"),
++        ],
++        Stage::Baseline => &[
++            ("secedit", "本地安全策略导出（Worker 不运行 secedit）"),
++            ("other-check-inputs", "未插桩的注册表、服务、主机、卷影、日志配置等输入"),
++        ],
++        Stage::Analysis => &[],
++    };
++    for &(id, label) in unobserved {
++        sources.push(source(stage, id, label, "unsupported",
++            Some("本批未取得该来源的完整读取结果；不能从报告缺项推断来源为空。")));
+     }
+-    if !matches!(stage, Stage::EventLog | Stage::Analysis) {
+-        sources.push(source(
+-            stage,
+-            "legacy-source-observability",
+-            stage.label(),
+-            "unsupported",
+-            Some(
+-                "固定采集器未逐源返回读取结果；报告保留已取得数据，但不将缺失或空结果解释为正常。",
+-            ),
+-        ));
++    if matches!(stage, Stage::Baseline) {
++        sources.extend(report.baseline.iter().filter_map(baseline_diagnostic));
++        if !report.host.is_domain && sources.iter().any(|row|
++            row["stage"] == "host" && row["sourceId"] == "domain-join" && row["status"] == "ok")
++        {
++            let mut row = source(stage, "domain-only-checks", "仅域成员适用的基线项", "unsupported",
++                Some("已确认主机未加入域；域成员专属检查不适用。"));
++            row["code"] = json!("NOT_APPLICABLE");
++            sources.push(row);
++        }
++    }
++    if matches!(stage, Stage::Analysis) {
++        // This is an in-memory transformation, not a new acquisition source.
++        for (id, label, count) in [
++            ("findings", "研判发现（基于已采集快照）", report.findings.len()),
++            ("timeline", "研判时间线（基于已采集快照）", report.timeline.len()),
++        ] {
++            sources.push(diagnostic_value(stage, collect::diagnostics::Source {
++                id: id.into(), label: label.into(), count: Some(count), issue: None,
++            }));
++        }
+     }
+     summary
+ }
+ 
+-fn issues(sources: &[Value]) -> usize {
++fn issues<'a>(sources: impl IntoIterator<Item = &'a Value>) -> usize {
+     sources
+-        .iter()
++        .into_iter()
+         .filter(|s| {
+             !matches!(s["status"].as_str(), Some("ok" | "empty"))
+                 || s["truncated"].as_bool() == Some(true)
+@@ -269,6 +321,13 @@ fn issues(sources: &[Value]) -> usize {
+         .count()
+ }
+ 
++fn stage_frame<W: Write>(wire: &mut Wire<W>, options: &Options, step: Stage, summary: &str, count: usize) -> io::Result<()> {
++    wire.send(options, json!({
++        "kind": "stage", "stage": key(step), "status": if count > 0 { "partial" } else { "done" },
++        "summary": short(summary), "sourceIssues": count.to_string(),
++    }))
++}
++
+ fn run<W: Write>(
+     options: &Options,
+     out: W,
+@@ -304,6 +363,7 @@ fn run<W: Write>(
+         ..Default::default()
+     };
+     let mut sources = Vec::new();
++    let mut deferred = Vec::new();
+     for step in Stage::ALL {
+         let start = Local::now();
+         let elapsed = Instant::now();
+@@ -317,13 +377,21 @@ fn run<W: Write>(
+             elapsed_ms: elapsed.elapsed().as_millis() as u64,
+             summary: summary.clone(),
+         });
+-        wire.send(options, json!({
+-            "kind": "stage", "stage": key(step), "status": if count > 0 { "partial" } else { "done" },
+-            "summary": short(&summary), "sourceIssues": count.to_string(),
+-        }))?;
++        if options.attachments && matches!(step, Stage::EventLog | Stage::Analysis) {
++            // EVTX and bundle errors may add sources to these stages at publication.
++            deferred.push((step, summary));
++            wire.send(options, json!({"kind": "stage", "stage": key(step),
++                "status": "running", "summary": "等待采集产物与附件发布"}))?;
++        } else {
++            stage_frame(&mut wire, options, step, &summary, count)?;
++        }
+     }
+     report.finished = Some(Local::now());
+     let published = publish(options, &output_dir, &report, &mut sources, bundle);
++    for (step, summary) in deferred {
++        let rows = sources.iter().filter(|row| row["stage"] == key(step));
++        stage_frame(&mut wire, options, step, &summary, issues(rows))?;
++    }
+     let (terminal, code) = match published {
+         Ok(terminal) => (terminal, 0),
+         Err(error) => {
+@@ -368,7 +436,7 @@ fn publish(
+         "sources": sources,
+     }))?;
+     terminal["diagnostics"] = output::publish_ref(root, "diagnostics.json", &diagnostics)?;
+-    let partial = issues(sources) > 0 || !report.errors.is_empty() || !report.log_gaps.is_empty();
++    let partial = issues(sources.iter()) > 0 || !report.errors.is_empty() || !report.log_gaps.is_empty();
+     terminal["outcome"] = json!(if partial { "partial" } else { "complete" });
+     if partial {
+         terminal["summary"] = json!("部分来源不可读、受限或未能确认完整性；见诊断旁车与报告。");
+diff --git a/src/worker/output.rs b/src/worker/output.rs
+index fd8c4dd..ea7d6bf 100644
+--- a/src/worker/output.rs
++++ b/src/worker/output.rs
+@@ -10,7 +10,8 @@ use windows::Win32::Storage::FileSystem::{
+ };
+ use windows::core::PCWSTR;
+ 
+-use super::{FILE_LIMIT, source};
++use super::{FILE_LIMIT, diagnostic_value, source};
++use crate::collect::diagnostics::Source;
+ use crate::collect::eventlog;
+ use crate::model::{ScanReport, Stage};
+ use crate::report_snapshot;
+@@ -166,18 +167,14 @@ pub(super) fn bundle(
+                     ));
+                 }
+                 Err(e) => {
+-                    let (status, detail) = eventlog::observe_windows_error(&e);
++                    let issue = eventlog::windows_issue(&e, "EvtExportLog");
+                     if path.is_file() {
+                         fs::remove_file(&path)?;
+                     }
+-                    warnings.push(format!("{channel}: {detail}"));
+-                    sources.push(source(
+-                        Stage::EventLog,
+-                        &format!("evtx-{index}"),
+-                        channel,
+-                        status,
+-                        Some(&detail),
+-                    ));
++                    warnings.push(format!("{channel}: {}", issue.detail));
++                    sources.push(diagnostic_value(Stage::EventLog, Source {
++                        id: format!("evtx-{index}"), label: (*channel).into(), count: None, issue: Some(issue),
++                    }));
+                 }
+             }
+         }
+diff --git a/src/worker/tests.rs b/src/worker/tests.rs
+index f12fc5b..d5cb387 100644
+--- a/src/worker/tests.rs
++++ b/src/worker/tests.rs
+@@ -171,7 +171,7 @@ fn publishes_synthetic_snapshot_and_diagnostics_after_ordered_frames() {
+         .lines()
+         .map(|s| serde_json::from_str(s).unwrap())
+         .collect();
+-    assert_eq!(frames.len(), 12);
++    assert_eq!(frames.len(), 14);
+     for (i, frame) in frames.iter().enumerate() {
+         assert_eq!(frame["seq"], i + 1);
+         assert_eq!(frame["runId"], ID);
+@@ -182,8 +182,10 @@ fn publishes_synthetic_snapshot_and_diagnostics_after_ordered_frames() {
+         assert_eq!(frame["kind"], "stage");
+         assert_eq!(frame["stage"], key(stage));
+     }
+-    assert_eq!(frames[7]["sourceIssues"], "6");
+-    let terminal = &frames[11];
++    assert_eq!(frames[7]["status"], "running");
++    assert_eq!(frames[11]["stage"], "event_log");
++    assert_eq!(frames[11]["sourceIssues"], "6");
++    let terminal = &frames[13];
+     assert_eq!(terminal["kind"], "terminal");
+     assert_eq!(terminal["outcome"], "partial");
+     use sha2::{Digest, Sha256};
+@@ -256,3 +258,86 @@ fn refuses_existing_run_output_and_never_overwrites_published_results() {
+         b"previous"
+     );
+ }
++
++#[test]
++fn serializes_account_registry_persistence_and_baseline_failures() {
++    use collect::diagnostics::{capture, net, record, Issue};
++    use crate::model::{BaselineCheck, CheckStatus, Severity};
++    let (_, sources) = capture(|| {
++        assert!(!net("sam-fixture", "SAM", 5, 0, 0, true));
++        assert!(!net("smb-fixture", "SMB", 234, 1, 2, false));
++        record("protected", "注册表", None, Some(Issue::io(
++            &io::Error::from_raw_os_error(5), "RegOpenKeyExW")));
++        record("scm", "服务", None, Some(Issue::win32(1060, "SCM")));
++        record("task", "任务 XML", Some(0), Some(Issue::new("parse-failed", "无效 XML")));
++    });
++    for ((observed, stage), (status, code)) in sources.into_iter().zip([
++        Stage::Account, Stage::Baseline, Stage::Registry, Stage::Persistence, Stage::Persistence,
++    ]).zip([("access-denied", Some("5")), ("truncated", Some("234")),
++        ("access-denied", Some("5")), ("error", Some("1060")), ("parse-failed", None)]) {
++        let row = diagnostic_value(stage, observed);
++        assert_eq!(row["status"], status);
++        assert_eq!(row["code"].as_str(), code);
++        assert_eq!(issues([&row]), 1);
++    }
++    let mut check = BaselineCheck {
++        id: "ACC-06".into(), group: "".into(), title: "锁定时间".into(),
++        expected: "".into(), actual: "锁定策略读取失败".into(), status: CheckStatus::Unknown,
++        severity: Severity::Info, advice: "".into(),
++    };
++    assert_eq!(baseline_diagnostic(&check).unwrap()["code"], "CHECK_UNKNOWN");
++    check.actual = "未启用锁定".into();
++    check.status = CheckStatus::Warn;
++    assert_eq!(baseline_diagnostic(&check).unwrap()["code"], "NOT_APPLICABLE");
++    check.actual = "15 分钟".into();
++    check.status = CheckStatus::Pass;
++    assert!(baseline_diagnostic(&check).is_none());
++}
++
++#[test]
++fn stage_counts_include_late_evtx_and_bundle_issues_and_terminal_stays_truthful() {
++    for (include_failure, only_truncation) in [(false, false), (true, false), (false, true)] {
++        let root = Temp::new();
++        let options = opts(&root);
++        let mut bytes = Vec::new();
++        assert_eq!(run(
++            &options,
++            &mut bytes,
++            |stage, _, sources| {
++                if matches!(stage, Stage::EventLog) {
++                    let good = |id, count| diagnostic_value(stage, collect::diagnostics::Source {
++                        id, label: "合成通道".into(), count: Some(count), issue: None,
++                    });
++                    sources.push(good("one".into(), 1));
++                    sources.push(good("zero".into(), 0));
++                    if only_truncation {
++                        sources[0]["truncated"] = json!(true);
++                    }
++                }
++                "合成".into()
++            },
++            |_, _, _, _, sources| {
++                if include_failure {
++                    sources.push(source(Stage::EventLog, "evtx", "合成 EVTX", "access-denied", None));
++                    return Err(io::Error::other("合成附件发布失败"));
++                }
++                Ok(())
++            },
++        ).unwrap(), 0);
++        let frames: Vec<Value> = std::str::from_utf8(&bytes).unwrap().lines()
++            .map(|line| serde_json::from_str(line).unwrap()).collect();
++        let terminal = frames.last().unwrap();
++        let sidecar: Value = serde_json::from_slice(&fs::read(root.0.join(
++            terminal["diagnostics"]["relativePath"].as_str().unwrap())).unwrap()).unwrap();
++        let rows = sidecar["sources"].as_array().unwrap();
++        for stage in Stage::ALL {
++            let frame = frames.iter().find(|frame| frame["stage"] == key(stage) &&
++                frame["status"] != "running").unwrap();
++            assert_eq!(frame["sourceIssues"], issues(rows.iter().filter(|row| row["stage"] == key(stage))).to_string());
++        }
++        assert_eq!(rows[0]["status"], "ok");
++        assert_eq!(rows[1]["status"], "empty");
++        assert_eq!(rows[1]["recordCount"], "0");
++        assert_eq!(terminal["outcome"], if include_failure || only_truncation { "partial" } else { "complete" });
++    }
++}

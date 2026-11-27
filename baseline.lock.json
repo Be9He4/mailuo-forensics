@@ -592,6 +592,67 @@
           "sha256Lf": "97386ddb5f725d14fb54b29ea8a0b1cf6e00dd4ded30f86a43d56e505f26572c"
         }
       }
+    },
+    {
+      "source": "LovelyWinInspect",
+      "path": "third-party/patches/wininspect-w2-source-diagnostics.patch",
+      "sha256": "a39ab62d1139f52ac96a4e405a498e58447f97f6615d04a678c63731f93c1b36",
+      "files": {
+        "src/collect/accounts.rs": {
+          "sha256Lf": "d1c98cf3e0b51d48d1749b4fb4f8f45c0ba77e98d072a9c3a81df119a410441b"
+        },
+        "src/collect/baseline.rs": {
+          "sha256Lf": "94aa5d83cb539a7ce71c31cbaca7cf66ed819382c5ad440d5fabf31a08f4ddd5"
+        },
+        "src/collect/baseline_ext.rs": {
+          "sha256Lf": "7a52b449ad24536a5d2123989bcb4bf3576e41855d7e30f53eb2d6d2e7eda5a4"
+        },
+        "src/collect/diagnostics.rs": {
+          "sha256Lf": "fb6ee07fd5c5d3ea5fee3836eada9c2b15924f6c94ac09ebfff7aea4bd9d74fe"
+        },
+        "src/collect/eventlog.rs": {
+          "sha256Lf": "018f5ca9fe4ebe82b2a7e40462d434cb01df903ce4412d6ceecf28eab7f7b4c8"
+        },
+        "src/collect/files.rs": {
+          "sha256Lf": "1b0cd7c9fd7c52dfce89365b8cb990cb2439289dfb31fdc66a3c2a2d8d123b1b"
+        },
+        "src/collect/host.rs": {
+          "sha256Lf": "d9101fac0866fd5334c13fc7208860c2b801c562d8c53c4bbfd3e998637dfc35"
+        },
+        "src/collect/mod.rs": {
+          "sha256Lf": "678bc700c50e94cf40944d77301181686a5831067abef753b1e43ea4987dbf36"
+        },
+        "src/collect/network.rs": {
+          "sha256Lf": "78ee8c2016e16857d7390f10a60a30fb7e029d46c1a2f71228398ed49b496a28"
+        },
+        "src/collect/network_ext.rs": {
+          "sha256Lf": "ef8478edc0b5284e5307e0557d3e5f5d9351f54601a5dacc6635388676d807ad"
+        },
+        "src/collect/persistence.rs": {
+          "sha256Lf": "5f697ab180765f2f7e42de79fbc1e79b86bc089bc9cb3d4faf60a765b6a8e56a"
+        },
+        "src/collect/process.rs": {
+          "sha256Lf": "84366049628694621c5e21f52b3c129bc2d1e0e9ed5f4a3a0fca715edf9c336f"
+        },
+        "src/collect/registry.rs": {
+          "sha256Lf": "0af52cb3c78980ce6c675b0e5711130cca8e27ac4b99e13f9aa46a36b6f893bd"
+        },
+        "src/collect/sessions.rs": {
+          "sha256Lf": "ee2a2ff2d6d1fa2d9a6d236985ac63f696d51c335f8abc6ace8f216562971d48"
+        },
+        "src/collect/util.rs": {
+          "sha256Lf": "e9a5be396ce1b607be762d20323c95be4c62b4b5e219b134c7602282c93effd3"
+        },
+        "src/worker/mod.rs": {
+          "sha256Lf": "7eabc21a2e01a7d113276b22ece0cfc28b4c19543c39c5325f9b81a6f4638e8b"
+        },
+        "src/worker/output.rs": {
+          "sha256Lf": "ec01d205b05d7fa1f889db582490c0e89139800e7ccd20a023016ed6bd22cacf"
+        },
+        "src/worker/tests.rs": {
+          "sha256Lf": "2d0c4d05635cbbb12a7c77df758ee6b898755f52e4fa36761e1677ca23d80691"
+        }
+      }
     }
   ],
   "counts": {

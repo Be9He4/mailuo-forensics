@@ -14,6 +14,7 @@ import {
   wiWorkerOptionsSchema,
   wiWorkerProtocolVersion,
   wiWorkerRunIdSchema,
+  wiWorkerSourceHasIssue,
   wiWorkerStageLabels,
   type CollectionJob,
   type EvidenceRecord,
@@ -175,7 +176,7 @@ export class WinInspectWorker implements CollectorPort {
           check,
         );
         for (const source of worker.diagnostics.sources) {
-          if ((source.status !== 'ok' && source.status !== 'empty') || source.truncated)
+          if (wiWorkerSourceHasIssue(source))
             job.issues.push(
               [
                 source.stage + '/' + source.sourceId + ' ' + source.label,

@@ -113,6 +113,9 @@ if (command === '--describe') {
     recordCount: status === 'empty' ? '0' : '18446744073709551615',
     ...(status === 'access-denied' ? { code: 'E_ACCESS', detail: '拒绝读取' } : {}),
     ...(status === 'truncated' ? { truncated: true } : {}),
+    ...(mode === 'diag-truncated-only' && index === 0
+      ? { truncated: true, code: '1460', detail: '合成查询达到时间上限' }
+      : {}),
   });
   const statuses = [
     'ok',
@@ -201,10 +204,11 @@ if (command === '--describe') {
   else {
     const stage = frame(2, {
       kind: 'stage',
-      stage: 'host',
-      status: 'done',
+      stage: mode === 'diag-truncated-only' ? 'event_log' : 'host',
+      status: mode === 'diag-truncated-only' ? 'partial' : 'done',
       summary: '中文取证',
       counts: { records: '18446744073709551615' },
+      ...(mode === 'diag-truncated-only' ? { sourceIssues: '1' } : {}),
     });
     if (mode === 'version') stage.protocolVersion = '2.0.0';
     if (mode === 'run-id') stage.runId = foreignId;

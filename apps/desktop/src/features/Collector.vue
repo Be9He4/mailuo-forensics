@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount } from 'vue';
 import type { CollectionJob } from '../../../../packages/contracts/src/index';
+import CollectionDiagnostics from './CollectionDiagnostics.vue';
 import { invoke } from '../lib/bridge';
 import { formatDisplayTime } from '../lib/format';
 import { useWorkspace } from '../stores/workspace';
@@ -243,9 +244,32 @@ function turn(delta: number) {
       <code class="mono" style="font-size: var(--fs-xs); color: var(--text-3)">
         程序 SHA-256：{{ selected.executableSha256 ?? '尚未核验' }}
       </code>
-      <UiCallout v-for="(issue, i) in selected.issues" :key="i" tone="warn" style="margin-top: 8px">
-        {{ issue }}
-      </UiCallout>
+      <CollectionDiagnostics
+        v-if="selected.worker?.diagnostics"
+        :key="selected.id"
+        :diagnostics="selected.worker.diagnostics"
+      />
+      <details v-if="selected.worker?.diagnostics && selected.issues.length" class="job-warnings">
+        <summary>任务告警（{{ selected.issues.length }}）</summary>
+        <UiCallout
+          v-for="(issue, i) in selected.issues"
+          :key="i"
+          tone="warn"
+          style="margin-top: 8px"
+        >
+          {{ issue }}
+        </UiCallout>
+      </details>
+      <template v-else>
+        <UiCallout
+          v-for="(issue, i) in selected.issues"
+          :key="i"
+          tone="warn"
+          style="margin-top: 8px"
+        >
+          {{ issue }}
+        </UiCallout>
+      </template>
       <div class="collector-log-toolbar">
         <select class="input" aria-label="采集日志流" v-model="stream" @change="more(true)">
           <option value="stdout">stdout</option>
@@ -313,6 +337,12 @@ function turn(delta: number) {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
+}
+.job-warnings {
+  margin-top: 10px;
+}
+.job-warnings summary {
+  cursor: pointer;
 }
 .collector-log-toolbar {
   display: flex;

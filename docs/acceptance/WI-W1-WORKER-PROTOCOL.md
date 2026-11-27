@@ -74,6 +74,8 @@ stdout 每行一个 UTF-8 JSON 对象，无 BOM、空行或非协议正文；每
 
 `ok` 表示读取正常，`empty` 表示**可读但无记录**。不可读、不存在、读不全或不能解释的源分别使用 `access-denied / channel-missing / truncated / parse-failed / unsupported / error`；记录实际原因，不用零条记录替代状态。任何非 `ok` / `empty` 状态或 `truncated: true` 都令有权威报告的运行成为 `partial`。
 
+W2 的事件源按通道及查询区分。条数是该查询成功解析的事件数（报告进一步筛选、归并之前），不是全通道计数。同一查询可因不同故障生成多行。Win32 错误码以十进制字符串保留，无法拆出 Win32 编码的 HRESULT 保留十六进制。Wire 1.0.0 用 `unsupported` 配合 `CHECK_UNKNOWN` 或 `NOT_APPLICABLE` 表达基线未知或已确认不适用，未扩展状态枚举。Worker 的阶段终结帧 `sourceIssues` 按该阶段旁车中的受限行计数；若请求附件，事件和研判阶段先发 `running`，等 EVTX／附件结果确定后再发终结帧。
+
 ## 原子发布与导入判定
 
 1. 报告内容继续使用固定 Rust [`ScanReport`](../../third-party/LovelyWinInspect/src/model.rs) 的顶层格式：`tool`、`started`、`finished`、`lookback_days`、`host`、各源记录数组、`stages`、`errors` 等既有 snake_case 字段，不包进协议事件。保留既有源时间和宽整数精度。先在目标同目录写临时文件，完整写入并关闭，再原子重命名至最终相对路径；诊断旁车同样处理。需要附件时先完成包和清单。终态只引用已发布的产物，引用后不再修改。

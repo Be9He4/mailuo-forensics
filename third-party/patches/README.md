@@ -56,4 +56,6 @@ LovelyCarve 始终固定为 cf727b2bb09002e2513762cf3989cd3bccf0d8f8；依次应
 
 4. `wininspect-console-worker.patch`（WI W1 / 2A）：保留默认 `gui` 与 `LovelyWinInspect --json`，新增可用 `--no-default-features --bin LovelyWinInspectWorker` 构建的独立 Windows x64 Console 入口。复用固定报告模型、采集及渲染，新增 Wire Spec 1.0.0、事件查询诊断、受控目录内原子发布和只读附件；不链接 GPUI、DXGI、更新、GUI 配置或处置。仍不能逐源确认的旧采集结果标为部分完成。固定提交、Cargo.lock、原三个 WI 补丁及生产默认采集器均不变。SHA-256：`7f0ef4b6c696c6e496cc59da986c3e4125d63f20cf6c355291c2099c836367bc`；涉及 14 个文件，阶段与最终 LF 哈希见 `baseline.lock.json`。
 
-当前两上游合计 22 份锁定补丁／90 个不同文件。
+5. `wininspect-w2-source-diagnostics.patch`（WI W2 第 1 批）：在原采集调用处记录逐源结果，细化事件通道查询、访问权限、原始 Win32 错误码及限额；未插桩子源仍为 `unsupported`。旁车与阶段计数一致，任一受限结果令有报告的运行成为 `partial`。保留旧 GUI／JSON 报告格式及默认采集器；不增加 Cargo 依赖或处置路由。SHA-256：`a39ab62d1139f52ac96a4e405a498e58447f97f6615d04a678c63731f93c1b36`；18 个阶段文件的 LF 哈希见 `baseline.lock.json`，覆盖与验证见 [STATUS](../../docs/STATUS.md#wi-w2第-1-批逐源采集诊断)。
+
+当前两上游合计 23 份锁定补丁／101 个不同文件。

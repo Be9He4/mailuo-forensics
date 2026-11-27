@@ -205,3 +205,7 @@ export type WiWorkerEvent = z.infer<typeof wiWorkerEventSchema>;
 export type WiWorkerFileRef = z.infer<typeof wiWorkerFileRefSchema>;
 export type WiWorkerDiagnostics = z.infer<typeof wiWorkerDiagnosticsSchema>;
 export type WiWorkerTerminal = Extract<WiWorkerEvent, { kind: 'terminal' }>;
+
+export function wiWorkerSourceHasIssue(source: WiWorkerDiagnostics['sources'][number]) {
+  return source.truncated === true || (source.status !== 'ok' && source.status !== 'empty');
+}

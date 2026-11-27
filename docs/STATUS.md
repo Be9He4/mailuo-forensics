@@ -1,5 +1,28 @@
 # 开发状态
 
+### WI W2（第 1 批）：逐源采集诊断
+
+**2026-11-27 · Windows x64 候选已构建并通过合成回归；现场权限矩阵待隔离 VM。** Worker 从实际采集调用记录逐源结果，不从报告空数组推断读取成功。事件区分无命中、拒读、缺失／停用、读不全、解析失败和其他错误，保留 Win32 原始码。任何非 `ok`／`empty` 或 `truncated: true` 使有权威报告的终态为 `partial`；按旁车受限行计算阶段 `sourceIssues`，请求附件时等待 EVTX／附件发布后再终结相关阶段。GUI／`--json` 的 `ScanReport` 顶层和默认 `WindowsCollector` 未切换，schema v10 不变；`responseActions: false`。
+
+| 阶段 | 本批接入 | 仍为 `unsupported` 或不在本命令范围 |
+| --- | --- | --- |
+| WI01 `host` | 物理 DNS 主机名、加入域／工作组、运行时间 | 系统版本／安装时间／时区／环境身份、网卡详情、提升状态、Defender／SecurityCenter2 |
+| WI02 `process` | Toolhelp 枚举、PID > 4 的进程详情句柄 | 路径、账户、命令行、启动时间、内存、签名；不做按需模块查询 |
+| WI03 `network` | TCP／UDP × IPv4／IPv6 四张端点表、IP Helper 邻居表 | DNS 缓存／域名归并 |
+| WI04 `persistence` | SCM 服务状态、Services 键枚举和打开、任务目录／文件及 XML（深度 8） | 服务值／DLL／签名、Run／Winlogon／IFEO／AppInit／LSA／BootExecute／Startup、辅助功能／Netsh／COM／WMI／补充启动项／证书 |
+| WI05 `account` | NetUserEnum、本地组及分组成员、SAM 账户名称、WTS 会话列表、SMB 会话 | WTS 用户、域、客户端名称和地址等详情 |
+| WI06 `event_log` | 固定 16 个查询：Security、System、RDP 客户端、WinRM、RDP 远程连接管理器与本地会话管理器、PowerShell Operational 与 Windows PowerShell、Defender、TaskScheduler、WMI Activity、BITS；显式请求时另记录已有 10 通道的 EVTX 导出结果 | 查询只覆盖既定窗口和事件筛选；不是全通道覆盖率或离线 EVTX 验收 |
+| WI07 `file` | Prefetch 的 `.pf` 目录项（时间筛选前） | Prefetch 元数据、落地／Web 目录、Recent／Hosts／历史／ADS／BAM／RunMRU／RDP／软件／USB、卷影副本／卷映射 |
+| WI08 `registry` | 10 个敏感位置的打开及最后写入时间（含 Defender 排除项、LSA、WDigest、SMB 服务配置等） | ShimCache、UserAssist／MuiCache／RecentDocs／TypedPaths／WordWheelQuery／LastVisited、NetworkList／MountPoints、Office／Sysinternals |
+| WI09 `baseline` | 密码／锁定策略、审核子类别、SMB 共享；读不到的锁定／共享结论保留未知，未知／已确认不适用用 Wire 1.0.0 的 `unsupported` 配合原因码 | Worker 不运行 `secedit`；其余未插桩的注册表、服务、主机、卷影及日志配置输入 |
+| WI10 `analysis` | 已采集快照的研判发现与时间线投影计数 | 输入缺口仍按原阶段报告；未新增离线规则重跑 |
+
+- **应用侧：** 适配器核验旁车摘要、协议及运行 ID；完整源记录随采集任务存入既有 SQLite JSON，应用服务直接回传。现场采集 → 采集任务详情 → **逐源诊断**，默认筛选受限项，可切到全部；显示阶段、源、状态、完整十进制条数、截断、代码和说明。[Electron 合成回归](../.work/wi-w2-diagnostics-20261127/desktop-smoke.log) · [界面截图](../.work/wi-w2-diagnostics-20261127/collection-0.10.0-synthetic.png)。
+- **锁定补丁：** [wininspect-w2-source-diagnostics.patch](../third-party/patches/wininspect-w2-source-diagnostics.patch)，SHA-256 `a39ab62d1139f52ac96a4e405a498e58447f97f6615d04a678c63731f93c1b36`。固定提交 `525087c48a96967705936ed2de3c736385e69931`、既有 22 补丁及 Cargo.lock 不变。
+- **Release：** [LovelyWinInspectWorker.exe](../.work/wi-w2-diagnostics-20261127/target/release/LovelyWinInspectWorker.exe)，SHA-256 `ee03f2fdc40a4211998447f0a57aa40eefd54966968594fe7b2c46598470dfbe`。Rust/MSVC 1.99.1，`cargo build --release --locked --no-default-features --bin LovelyWinInspectWorker`；[PE](../.work/wi-w2-diagnostics-20261127/worker-pe.log) 为 x64 Console，无 DXGI／D3D11／DComp／DWrite 导入；[依赖图](../.work/wi-w2-diagnostics-20261127/worker-cargo-tree.log) 无 GPUI。旧默认 GUI [独立 Release 构建通过](../.work/wi-w2-diagnostics-20261127/legacy-build.log)，[PE](../.work/wi-w2-diagnostics-20261127/legacy-pe.log) 仍为 x64 Windows GUI。
+- **验证：** [Rust 合成单测](../.work/wi-w2-diagnostics-20261127/rust-test.log) 8 项通过；[真实 `--describe`／参数日志](../.work/wi-w2-diagnostics-20261127/worker-handshake.log) 验证独立产物经应用探针握手（Wire 1.0.0、10 阶段、无处置），9 组非法参数均退出 2 且无 stdout。[pnpm check](../.work/wi-w2-diagnostics-20261127/pnpm-check.log) 通过模块边界、类型、Vitest 589 通过／3 跳过和生产构建；新增 IPC 用例验证仅截断也为部分完成，以及 SQLite 重开后完整保留旁车和阶段计数。[upstream_patches.py](../.work/wi-w2-diagnostics-20261127/upstream-patches.log) 与 [verify-patches.py](../.work/wi-w2-diagnostics-20261127/patch-replay.log) 通过，共 23 份补丁、101 个不同文件，干净 CRLF 基线分阶段回放通过。
+- **未验收：** 普通／管理员令牌的真实来源、权限、空源、通道停用、限额与 EVTX 差分须在隔离 Windows VM 核验；SAM 如需 SYSTEM 另行授权。本轮未在宿主运行真实采集、全盘扫描或处置，不切换生产默认采集器。
+
 ### 阶段 U6 P2（U6-03～05）：任务终态、空态引导与工具层级
 
 **2026-11-27 · Windows x64 生产 Electron 45.0.0 与固定 Release CLI 实测通过。**
