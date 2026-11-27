@@ -1,30 +1,23 @@
+import { makeU3Image } from './ui-ext4-fixtures';
 import { openDockTab } from './workbench-navigation';
 /** Production Electron on WSLg. Registers only synthetic files in an isolated workspace. */
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, truncate, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron, expect, type Locator } from 'playwright/test';
 import type { AppRequest, CaseRecord } from '@contracts';
 
-assert(process.env.MAILUO_LC_CLI, 'Set MAILUO_LC_CLI to the fixed Linux CLI');
+assert(process.env.MAILUO_LC_CLI, 'Set MAILUO_LC_CLI to the fixed CLI');
 await mkdir('.work', { recursive: true });
 const output = await mkdtemp(resolve('.work/ui-u3-desktop-'));
 console.log('U3 artifacts:', output);
 const scratch = join(output, 'scratch');
+await mkdir(scratch);
 const tree = join(scratch, 'tree');
-await mkdir(tree, { recursive: true });
-for (let index = 0; index < 32; index++) {
-  await writeFile(
-    join(tree, `entry-${String(index).padStart(2, '0')}.txt`),
-    'Synthetic U3 evidence\n',
-  );
-}
 const image = join(scratch, 'dense.ext4');
-await writeFile(image, '');
-await truncate(image, 8 * 1024 * 1024);
-execFileSync('mkfs.ext4', ['-q', '-F', '-d', tree, image]);
+await makeU3Image(image, tree);
 const ntfs = join(scratch, 'timeline.ntfs');
 await cp('third-party/LovelyCarve/src-tauri/vendor/ntfs/testdata/testfs1', ntfs);
 const env = { ...process.env, MAILUO_DATA_ROOT: join(scratch, 'workspace') } as Record<

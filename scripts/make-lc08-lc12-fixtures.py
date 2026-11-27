@@ -1,6 +1,8 @@
 """Build synthetic disks with real NTFS attributes and ext4 jbd2 blocks."""
+import hashlib
 import importlib.util
 import json
+import os
 import re
 import struct
 import subprocess
@@ -8,10 +10,6 @@ import sys
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location('existing_fixtures', here / 'make-lc-forensic-fixtures.py')
-ntfs = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ntfs)
-
 root = Path(sys.argv[1]).resolve(strict=True)
 assert root.parent == (here.parent / '.work').resolve() and root.name.startswith('lc08-lc12-')
 source = root / 'sources'
@@ -21,6 +19,9 @@ oracle.mkdir()
 
 
 def ntfs_fixture():
+    spec = importlib.util.spec_from_file_location('existing_fixtures', here / 'make-lc-forensic-fixtures.py')
+    ntfs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ntfs)
     disk = bytearray(ntfs.NTFS.read_bytes())
     assert disk[3:11] == b'NTFS    ' and ntfs.unpack('H', disk, 11) == 512 and disk[13] == 1
     mft = ntfs.unpack('Q', disk, 48) * 512
@@ -56,7 +57,7 @@ def ntfs_fixture():
         (oracle / key).write_bytes(data)
 
 
-def ext4_fixture():
+def ext4_tree():
     tree = oracle / 'tree'
     (tree / 'sample/inner/deeper').mkdir(parents=True)
     (tree / 'sample/other').mkdir()
@@ -69,6 +70,11 @@ def ext4_fixture():
     many.mkdir()
     for i in range(20_001):
         (many / f'{i:05}.txt').touch()
+    return tree
+
+
+def ext4_fixture():
+    tree = ext4_tree()
     image = source / 'journal.img'
     no_journal = source / 'no-journal.img'
     for path, extra in [(image, ['-d', str(tree), '-N', '24000']), (no_journal, ['-O', '^has_journal'])]:
@@ -113,5 +119,46 @@ def ext4_fixture():
     (oracle / 'journal.json').write_text(json.dumps(expected))
 
 
-ntfs_fixture()
-ext4_fixture()
+def copy_prebuilt(directory):
+    if not directory:
+        raise ValueError('MAILUO_PREBUILT_EXT4_DIR must name the directory containing manifest.json')
+    bundle = Path(directory)
+    manifest_path = bundle / 'manifest.json'
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    files = manifest.get('files') if isinstance(manifest, dict) else None
+    if not isinstance(files, dict) or manifest.get('version') != 1:
+        raise ValueError(f'Invalid fixture manifest: {manifest_path}')
+    for destination in (source / 'journal.img', source / 'no-journal.img', oracle / 'journal.json'):
+        relative = f'lc08-lc12/{destination.name}'
+        entry = files.get(relative)
+        if (not isinstance(entry, dict) or entry.get('path') != relative
+                or type(entry.get('bytes')) is not int or entry['bytes'] < 1
+                or not isinstance(entry.get('sha256'), str)
+                or not re.fullmatch(r'[a-f0-9]{64}', entry['sha256'])):
+            raise ValueError(f'Invalid or missing fixture entry: {relative} in {manifest_path}')
+        digest = hashlib.sha256()
+        size = 0
+        with (bundle / relative).open('rb') as incoming:
+            copied = destination.open('xb')
+            try:
+                with copied:
+                    for chunk in iter(lambda: incoming.read(1024 * 1024), b''):
+                        digest.update(chunk)
+                        size += len(chunk)
+                        copied.write(chunk)
+                if size != entry['bytes'] or digest.hexdigest() != entry['sha256']:
+                    raise ValueError(f'Prebuilt fixture size/SHA-256 mismatch: {relative}')
+            except Exception:
+                destination.unlink()
+                raise
+
+
+if sys.argv[2:] == ['--ext4-only']:
+    ext4_fixture()  # Exporter: leave the independent NTFS fixture and ADS oracles out.
+elif 'MAILUO_PREBUILT_EXT4_DIR' in os.environ:
+    copy_prebuilt(os.environ['MAILUO_PREBUILT_EXT4_DIR'])
+    ntfs_fixture()
+    ext4_tree()  # Native differential also uses the independent directory oracle.
+else:
+    ntfs_fixture()
+    ext4_fixture()

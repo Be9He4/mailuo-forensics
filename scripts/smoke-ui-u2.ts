@@ -1,8 +1,9 @@
+import { makeU2Image } from './ui-ext4-fixtures';
 import { openDockTab } from './workbench-navigation';
 /** Audit the U2 views in production Electron on WSLg with only synthetic evidence. */
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron, expect } from 'playwright/test';
@@ -13,15 +14,10 @@ await mkdir('.work', { recursive: true });
 const output = await mkdtemp(resolve('.work/ui-u2-desktop-'));
 console.log('U2 artifacts:', output);
 const scratch = join(output, 'scratch');
+await mkdir(scratch);
 const tree = join(scratch, 'tree');
-await mkdir(tree, { recursive: true });
-await writeFile(join(tree, 'sample.txt'), 'Synthetic U2 evidence\n');
-await mkdir(join(tree, 'nested'));
-
 const image = join(scratch, 'fixture.ext4');
-await writeFile(image, '');
-await truncate(image, 8 * 1024 * 1024);
-execFileSync('mkfs.ext4', ['-q', '-F', '-d', tree, image]);
+await makeU2Image(image, tree);
 const env = { ...process.env, MAILUO_DATA_ROOT: join(scratch, 'workspace') } as Record<
   string,
   string

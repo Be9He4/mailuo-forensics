@@ -1,8 +1,9 @@
+import { makeU1Image } from './ui-ext4-fixtures';
 import { openInspectorTab } from './workbench-navigation';
 /** Production Electron + WSLg: exercise dialog behavior and capture the U1 CDP audit. */
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron, expect } from 'playwright/test';
@@ -13,14 +14,9 @@ assert(process.env.MAILUO_LC_CLI, 'Set MAILUO_LC_CLI to the fixed CLI');
 await mkdir('.work', { recursive: true });
 const output = await mkdtemp(resolve('.work/ui-u1-desktop-'));
 const scratch = join(output, 'scratch');
-await mkdir(join(scratch, 'fixture'), { recursive: true });
 const source = join(scratch, 'fixture');
-await writeFile(join(source, 'sample.txt'), 'U1 · 合成检材\n');
-
 const image = join(scratch, 'fixture.ext4');
-await writeFile(image, '');
-await truncate(image, 8 * 1024 * 1024);
-execFileSync('mkfs.ext4', ['-q', '-F', '-d', source, image]);
+await makeU1Image(image, source);
 
 const env = { ...process.env, MAILUO_DATA_ROOT: join(scratch, 'workspace') } as Record<
   string,
@@ -180,7 +176,9 @@ try {
   await expect(heading('已导入报告 0')).toBeVisible();
   await expect(collector).toBeHidden();
   await collectDetails.click();
-  await expect(collector.getByRole('button', { name: '开始本机采集' })).toBeDisabled();
+  const collect = expect(collector.getByRole('button', { name: '开始本机采集' }));
+  if (process.platform === 'win32') await collect.toBeEnabled();
+  else await collect.toBeDisabled();
   await collectDetails.click();
   for (const mode of ['dark', 'light'] as const) {
     await theme(mode);
@@ -224,7 +222,7 @@ try {
 
   await button('能力矩阵与引擎状态').click();
   await expect(heading('引擎运行环境')).toBeVisible();
-  await expect(page.getByText(/linux \/ Node v?\d+/)).toBeVisible();
+  await expect(page.getByText(new RegExp(`${process.platform} / Node v?\\d+`))).toBeVisible();
   for (const mode of ['dark', 'light'] as const) {
     await theme(mode);
     await audit('about', mode);

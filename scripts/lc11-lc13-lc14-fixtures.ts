@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, open, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { copyPrebuiltExt4 } from './prebuilt-ext4';
 
 export const searchMarker = 'mailuo-e1-unique';
 export async function makeExportFixture(label: string) {
@@ -13,26 +14,9 @@ export async function makeExportFixture(label: string) {
     'direct',
     'output',
   ].map((name) => join(root, name));
-  await Promise.all([source, files, workspace, direct, output].map((dir) => mkdir(dir)));
-  await writeFile(
-    join(files, 'messages.txt'),
-    `${searchMarker}\nAnother line with ${searchMarker}\n`,
-  );
-  await writeFile(
-    join(files, 'picture.png'),
-    Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2WsAAAAASUVORK5CYII=',
-      'base64',
-    ),
-  );
+  await Promise.all([source, workspace, direct, output].map((dir) => mkdir(dir)));
   const image = join(source, 'sample.img');
-  const fd = await open(image, 'wx');
-  try {
-    await fd.truncate(128 * 1024 * 1024);
-  } finally {
-    await fd.close();
-  }
-  execFileSync('mkfs.ext4', ['-q', '-F', '-L', 'e1fixture', '-d', files, image]);
+  await makeExportImage(image, files);
   const scanImage = join(source, 'scan.raw');
   const scanFd = await open(scanImage, 'wx');
   try {
@@ -56,4 +40,27 @@ export async function makeExportFixture(label: string) {
     await scanFd.close();
   }
   return { root, image, scanImage, source, workspace, direct, output };
+}
+
+export async function makeExportImage(image: string, files: string) {
+  if (await copyPrebuiltExt4('lc11-lc13-lc14', image)) return;
+  await mkdir(files);
+  await writeFile(
+    join(files, 'messages.txt'),
+    `${searchMarker}\nAnother line with ${searchMarker}\n`,
+  );
+  await writeFile(
+    join(files, 'picture.png'),
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2WsAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  );
+  const fd = await open(image, 'wx');
+  try {
+    await fd.truncate(128 * 1024 * 1024);
+  } finally {
+    await fd.close();
+  }
+  execFileSync('mkfs.ext4', ['-q', '-F', '-L', 'e1fixture', '-d', files, image]);
 }

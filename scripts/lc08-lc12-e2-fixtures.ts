@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, truncate, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fixturePython } from './fixture-python';
+import { copyPrebuiltExt4 } from './prebuilt-ext4';
 
 export const asciiMarker = 'E2 printable marker';
 export const utf16Marker = '鑑識時間線';
@@ -16,15 +17,24 @@ export async function makeE2Fixtures(label: string) {
   const direct = join(root, 'direct');
   const workspace = join(root, 'workspace');
   const tree = join(root, 'tree');
+  await Promise.all([sources, output, workspace, direct].map((path) => mkdir(path)));
+  const ext4 = join(sources, 'browse.ext4');
+  const ntfs = join(sources, 'timeline.ntfs');
+  await makeE2Image(ext4, tree);
+  execFileSync(fixturePython(), [resolve('scripts/make-lc08-lc12-e2-ntfs.py'), ntfs], {
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+  });
+  const ntfsFile = 'file-with-12345';
+  const ntfsOrigin = 'synthetic testfs1 derivative with resident E2LOG payload';
+  return { root, sources, output, workspace, direct, ext4, ntfs, ntfsOrigin, ntfsFile };
+}
+
+export async function makeE2Image(image: string, tree: string) {
+  if (await copyPrebuiltExt4('lc08-lc12-e2', image)) return;
   await Promise.all(
-    [
-      sources,
-      output,
-      workspace,
-      direct,
-      join(tree, 'sample/inner/deep'),
-      join(tree, 'sample/empty'),
-    ].map((path) => mkdir(path, { recursive: true })),
+    ['sample/inner/deep', 'sample/empty'].map((path) =>
+      mkdir(join(tree, path), { recursive: true }),
+    ),
   );
   await writeFile(
     join(tree, 'sample/a.txt'),
@@ -39,10 +49,8 @@ export async function makeE2Fixtures(label: string) {
     join(tree, 'sample/inner/wide.bin'),
     Buffer.concat([Buffer.alloc(8), Buffer.from(utf16Marker, 'utf16le'), Buffer.alloc(4)]),
   );
-  const ext4 = join(sources, 'browse.ext4');
-  const ntfs = join(sources, 'timeline.ntfs');
-  await writeFile(ext4, '');
-  await truncate(ext4, 16 * 1024 * 1024);
+  await writeFile(image, '');
+  await truncate(image, 16 * 1024 * 1024);
   execFileSync(process.platform === 'win32' ? 'mkfs.ext4' : '/usr/sbin/mkfs.ext4', [
     '-q',
     '-F',
@@ -50,12 +58,6 @@ export async function makeE2Fixtures(label: string) {
     '1024',
     '-d',
     tree,
-    ext4,
+    image,
   ]);
-  execFileSync(fixturePython(), [resolve('scripts/make-lc08-lc12-e2-ntfs.py'), ntfs], {
-    env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
-  });
-  const ntfsFile = 'file-with-12345';
-  const ntfsOrigin = 'synthetic testfs1 derivative with resident E2LOG payload';
-  return { root, sources, output, workspace, direct, ext4, ntfs, ntfsOrigin, ntfsFile };
 }

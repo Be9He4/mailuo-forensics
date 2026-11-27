@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { access, cp, mkdir, mkdtemp, truncate, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fixturePython } from './fixture-python';
+import { copyPrebuiltExt4 } from './prebuilt-ext4';
 
 export const linuxinfoId = 'org.lovelycarve.linuxinfo';
 export const linuxAnalyzer = `${linuxinfoId}/linuxbaseinfo`;
@@ -29,6 +30,8 @@ const contents: Record<string, string> = {
 export async function makePluginFixture(label: string) {
   await mkdir('.work', { recursive: true });
   const root = await mkdtemp(resolve('.work', `lc16-lc17-${label}-`));
+  const image = join(root, 'synthetic-linux.img');
+  const prebuilt = await copyPrebuiltExt4('lc16-lc17', image);
   const upstream = resolve('third-party/LovelyCarve/plugins');
   const target = resolve('.work/lc-plugin-target');
   execFileSync(
@@ -60,23 +63,7 @@ export async function makePluginFixture(label: string) {
   );
   const broken = join(root, 'broken.lcpkg');
   await writeFile(broken, 'not a ZIP archive\n');
-  const files = join(root, 'files');
-  for (const [name, value] of Object.entries(contents)) {
-    await mkdir(join(files, name, '..'), { recursive: true });
-    await writeFile(join(files, name), value);
-  }
-  const image = join(root, 'synthetic-linux.img');
-  await writeFile(image, '');
-  await truncate(image, 32 * 1024 * 1024);
-  execFileSync(windows ? 'mkfs.ext4' : '/usr/sbin/mkfs.ext4', [
-    '-q',
-    '-F',
-    '-L',
-    'lc17fs',
-    '-d',
-    files,
-    image,
-  ]);
+  if (!prebuilt) await generatePluginImage(image, join(root, 'files'));
   const direct = join(root, 'direct');
   await mkdir(direct);
   const discovery = join(root, 'discovery');
@@ -92,4 +79,22 @@ export async function makePluginFixture(label: string) {
     discovery,
     workspace: join(root, 'workspace'),
   };
+}
+
+export async function generatePluginImage(image: string, files: string) {
+  for (const [name, value] of Object.entries(contents)) {
+    await mkdir(join(files, name, '..'), { recursive: true });
+    await writeFile(join(files, name), value);
+  }
+  await writeFile(image, '');
+  await truncate(image, 32 * 1024 * 1024);
+  execFileSync(process.platform === 'win32' ? 'mkfs.ext4' : '/usr/sbin/mkfs.ext4', [
+    '-q',
+    '-F',
+    '-L',
+    'lc17fs',
+    '-d',
+    files,
+    image,
+  ]);
 }

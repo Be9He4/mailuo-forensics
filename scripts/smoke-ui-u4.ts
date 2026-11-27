@@ -1,3 +1,4 @@
+import { makeU4Image } from './ui-ext4-fixtures';
 import { readFile } from 'node:fs/promises';
 import { observeReportIpc, hold, release, requests, waitHeld } from '../tests/report-ipc-timing';
 import {
@@ -9,36 +10,21 @@ import {
 } from './workbench-navigation';
 /** Production Electron on WSLg. Registers only synthetic files in an isolated workspace. */
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, truncate, utimes, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { cp, mkdir, mkdtemp, truncate, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron, expect, type Locator } from 'playwright/test';
 import type { AppRequest, CaseRecord } from '@contracts';
 
-assert(process.env.MAILUO_LC_CLI, 'Set MAILUO_LC_CLI to the fixed Linux CLI');
+assert(process.env.MAILUO_LC_CLI, 'Set MAILUO_LC_CLI to the fixed CLI');
 await mkdir('.work', { recursive: true });
 const output = await mkdtemp(resolve('.work/ui-u4-desktop-'));
 console.log('U4 artifacts:', output);
 const scratch = join(output, 'scratch');
 const tree = join(scratch, 'tree');
-await mkdir(tree, { recursive: true });
-for (let index = 0; index < 32; index++) {
-  await writeFile(
-    join(tree, `entry-${String(index).padStart(2, '0')}.txt`),
-    `Synthetic U4 evidence ${index}\n`,
-  );
-}
-const fixtureMtime = new Date('2024-01-01T00:00:00Z');
-await utimes(join(tree, 'entry-00.txt'), fixtureMtime, fixtureMtime);
-await writeFile(join(tree, 'sample.sqlite'), 'fixture; schema not read');
-await writeFile(join(tree, 'sample.tsv'), 'U4\ttsv\n');
-await mkdir(join(tree, 'nested', 'deep'), { recursive: true });
-await writeFile(join(tree, 'nested', 'deep', 'leaf.txt'), 'synthetic leaf');
 const image = join(scratch, 'dense.ext4');
-await writeFile(image, '');
-await truncate(image, 8 * 1024 * 1024);
-execFileSync('mkfs.ext4', ['-q', '-F', '-d', tree, image]);
+await makeU4Image(image, tree);
 const unknown = join(scratch, 'unclassified.img');
 const mbr = Buffer.alloc(512);
 mbr[450] = 0x83;

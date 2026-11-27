@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, readdir, truncate, writeFile } from 'node:fs/promis
 import { join, resolve } from 'node:path';
 import { fixturePython } from './fixture-python';
 import { sha256 } from './lc08-lc12-fixtures';
+import { copyPrebuiltExt4 } from './prebuilt-ext4';
 
 export const chineseText =
   '电子证据检材检查，原始内容保持不变。\n中华人民共和国中文编码测试。\n'.repeat(5);
@@ -30,7 +31,16 @@ export async function makeInspectFixtures(mode: 'native' | 'desktop') {
     workspace = join(root, 'workspace'),
     direct = join(root, 'direct');
   await Promise.all([source, workspace, direct].map((path) => mkdir(path)));
-  const tree = join(root, 'tree');
+  const image = join(source, 'inspect.ext4');
+  await makeInspectImage(image, join(root, 'tree'));
+  const ios = join(source, 'ios-plain');
+  await cp(iosPlain, ios, { recursive: true });
+  const docker = join(source, 'docker-host.ext4');
+  await makeDockerImage(docker, join(root, 'docker-tree'));
+  return { root, source, workspace, direct, image, ios, docker };
+}
+export async function makeInspectImage(image: string, tree: string) {
+  if (await copyPrebuiltExt4('lc-inspect-e4', image)) return;
   await write(
     tree,
     'gbk.txt',
@@ -59,11 +69,11 @@ export async function makeInspectFixtures(mode: 'native' | 'desktop') {
       'base64',
     ),
   );
-  const image = join(source, 'inspect.ext4');
   await ext4(image, tree);
-  const ios = join(source, 'ios-plain');
-  await cp(iosPlain, ios, { recursive: true });
-  const dockerTree = join(root, 'docker-tree');
+}
+
+export async function makeDockerImage(docker: string, dockerTree: string) {
+  if (await copyPrebuiltExt4('lc-inspect-e4', docker)) return;
   const d = 'var/lib/docker';
   await write(
     dockerTree,
@@ -76,9 +86,7 @@ export async function makeInspectFixtures(mode: 'native' | 'desktop') {
     'e4-overlay\n',
   );
   await write(dockerTree, `${d}/overlay2/e4-overlay/diff/etc/release.txt`, 'synthetic overlay\n');
-  const docker = join(source, 'docker-host.ext4');
   await ext4(docker, dockerTree);
-  return { root, source, workspace, direct, image, ios, docker };
 }
 export async function inspectSourceHashes(source: string) {
   const result: Record<string, string> = {};
