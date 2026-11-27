@@ -1,3 +1,4 @@
+import { resizeSmokeViewport } from './electron-smoke-viewport';
 import { makeU4Image } from './ui-ext4-fixtures';
 import { readFile } from 'node:fs/promises';
 import { observeReportIpc, hold, release, requests, waitHeld } from '../tests/report-ipc-timing';
@@ -77,13 +78,7 @@ async function call<T = unknown>(request: AppRequest) {
 }
 
 async function resize(width: number, height: number) {
-  await app.evaluate(
-    ({ BrowserWindow }, size) => {
-      BrowserWindow.getAllWindows()[0].setContentSize(...size);
-    },
-    [width, height] as [number, number],
-  );
-  await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height]);
+  await resizeSmokeViewport(app, page, width, height);
 }
 
 async function fullyVisibleRows(wrap: Locator, clipSelector: string) {

@@ -87,6 +87,9 @@ try {
   ).toBeVisible();
   await facts.locator('.native-case-guide').getByText('技术详情', { exact: true }).click();
   await facts.getByRole('button', { name: '打开原生案件', exact: true }).click();
+  // Opening the native case remounts the facts panel and refreshes the root.
+  // Do not navigate into the stale root row before that transition.
+  await expect(facts.getByRole('status').filter({ hasText: '没有匹配的原生记录。' })).toBeVisible();
   await cell(volume.name).click();
   await cell('pixel.png').click();
   await expect(pane.locator('.preview-title-row strong')).toHaveText('pixel.png');

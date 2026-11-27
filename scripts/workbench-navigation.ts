@@ -55,7 +55,10 @@ export function dockCategoryTab(
 
 export async function chooseEvidenceEntry(page: Page, entry: '打开原生检材' | '登记文件夹') {
   await page.getByRole('button', { name: '添加检材', exact: true }).click();
-  await page.getByRole('button', { name: entry, exact: true }).click();
+  await page
+    .locator('#add-evidence-options')
+    .getByRole('button', { name: entry, exact: true })
+    .click();
 }
 
 export async function openPreviewProvenance(page: Page) {

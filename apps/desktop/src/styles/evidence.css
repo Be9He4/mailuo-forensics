@@ -695,10 +695,10 @@ pre {
   top: 0;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 30px;
   background: var(--pane);
-  padding: 0 8px;
+  padding: 0 6px;
   color: var(--text-2);
   font-size: var(--fs-sm);
   white-space: nowrap;

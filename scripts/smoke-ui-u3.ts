@@ -1,3 +1,4 @@
+import { resizeSmokeViewport } from './electron-smoke-viewport';
 import { makeU3Image } from './ui-ext4-fixtures';
 import { openDockTab } from './workbench-navigation';
 /** Production Electron on WSLg. Registers only synthetic files in an isolated workspace. */
@@ -55,13 +56,7 @@ async function call<T = unknown>(request: AppRequest) {
 }
 
 async function resize(width: number, height: number) {
-  await app.evaluate(
-    ({ BrowserWindow }, size) => {
-      BrowserWindow.getAllWindows()[0].setContentSize(...size);
-    },
-    [width, height] as [number, number],
-  );
-  await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height]);
+  await resizeSmokeViewport(app, page, width, height);
 }
 
 async function fullyVisibleRows(wrap: Locator, clipSelector: string) {

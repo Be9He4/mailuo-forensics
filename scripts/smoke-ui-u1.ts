@@ -174,12 +174,18 @@ try {
   const collector = page.getByRole('region', { name: '本机现场采集' });
   const collectDetails = page.getByText('查看本机现场采集', { exact: true });
   await expect(heading('已导入报告 0')).toBeVisible();
-  await expect(collector).toBeHidden();
-  await collectDetails.click();
   const collect = expect(collector.getByRole('button', { name: '开始本机采集' }));
-  if (process.platform === 'win32') await collect.toBeEnabled();
-  else await collect.toBeDisabled();
-  await collectDetails.click();
+  if (process.platform === 'win32') {
+    await expect(collectDetails).toHaveCount(0);
+    await expect(collector).toBeVisible();
+    await collect.toBeEnabled();
+  } else {
+    await expect(collector).toBeHidden();
+    await collectDetails.click();
+    await collect.toBeDisabled();
+    await collectDetails.click();
+    await expect(collector).toBeHidden();
+  }
   for (const mode of ['dark', 'light'] as const) {
     await theme(mode);
     await audit('acquisition', mode);
@@ -235,11 +241,16 @@ try {
   await page.keyboard.press('Escape');
   await expect(reference).toBeHidden();
   await expect(help).toBeFocused();
+  assert.equal(
+    (await requests(app)).filter((r) => r.operation === 'acquisition.collect').length,
+    0,
+  );
   assert.deepEqual(pageErrors, []);
   assert(
     Object.entries(counts).every(([view, findings]) =>
-      Object.keys(findings).every((key) => !relevant.has(key) ||
-        (key === 'nested-cards' && !/^(overview|about)-/.test(view))),
+      Object.keys(findings).every(
+        (key) => !relevant.has(key) || (key === 'nested-cards' && !/^(overview|about)-/.test(view)),
+      ),
     ),
     JSON.stringify(counts),
   );

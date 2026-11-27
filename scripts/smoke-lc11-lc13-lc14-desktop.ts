@@ -9,7 +9,9 @@ import { sha256 } from './lc08-lc12-fixtures';
 import { makeExportFixture, searchMarker } from './lc11-lc13-lc14-fixtures';
 
 assert(process.env.MAILUO_LC_CLI, 'Set MAILUO_LC_CLI');
-const f = await makeExportFixture('desktop');
+// Leave time for the renderer's task refresh and a real Pause click before the
+// fixed Windows Release CLI completes the scan. The 51 valid PNGs are unchanged.
+const f = await makeExportFixture('desktop', process.platform === 'win32' ? 96 : 24);
 console.log('Artifacts:', f.root);
 const [imageHash, scanHash] = await Promise.all([sha256(f.image), sha256(f.scanImage)]);
 const env = { ...process.env, MAILUO_DATA_ROOT: f.workspace } as Record<string, string>;

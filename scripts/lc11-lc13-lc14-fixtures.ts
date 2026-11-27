@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { copyPrebuiltExt4 } from './prebuilt-ext4';
 
 export const searchMarker = 'mailuo-e1-unique';
-export async function makeExportFixture(label: string) {
+export async function makeExportFixture(label: string, nearMissMiB = 24) {
   await mkdir('.work', { recursive: true });
   const root = await mkdtemp(resolve('.work', `lc11-lc13-lc14-${label}-`));
   const [source, files, workspace, direct, output] = [
@@ -32,10 +32,11 @@ export async function makeExportFixture(label: string) {
       block.writeUInt32BE(512 * 1024, offset + 8);
       block.write('tEXt', offset + 12);
     }
-    for (let i = 0; i < 24; i++) await scanFd.write(block);
-    await scanFd.truncate(32 * 1024 * 1024);
+    for (let i = 0; i < nearMissMiB; i++) await scanFd.write(block);
+    await scanFd.truncate((nearMissMiB + 8) * 1024 * 1024);
     await scanFd.write(png, 0, png.length, 512 * 10);
-    for (let i = 0; i < 50; i++) await scanFd.write(png, 0, png.length, 25 * 1024 * 1024 + 512 * i);
+    for (let i = 0; i < 50; i++)
+      await scanFd.write(png, 0, png.length, (nearMissMiB + 1) * 1024 * 1024 + 512 * i);
   } finally {
     await scanFd.close();
   }
