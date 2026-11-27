@@ -23,6 +23,7 @@ import type { CollectorPort } from '@domain/ports';
 import { AppError, errorMessage, invariant } from '@domain/errors';
 import { checkedOutputPath } from './output-path';
 import { WinInspectWorkerStream } from './wininspect-worker-stream';
+import { checkWin32ReparsePoints } from './wininspect-worker-reparse';
 import {
   checkedWorkerDirectory,
   readWorkerDiagnostics,
@@ -113,8 +114,10 @@ export class WinInspectWorker implements CollectorPort {
       invariant(options.success, 'WI_WORKER_OPTIONS', '采集天数或附件参数无效');
       job.executableSha256 = await verifyWinInspectWorkerArtifact(this.artifact);
       signal.throwIfAborted();
-      const directory = await this.prepareDirectory(job.id);
-      const original = await checkedWorkerDirectory(directory);
+      const check =
+        this.options.checkReparsePoints ??
+        (process.platform === 'win32' ? checkWin32ReparsePoints : undefined);
+      const { directory, original } = await this.prepareDirectory(job.id, check);
       job.directory = directory;
       job.args = wiWorkerCollectArgs(job.id, directory, options.data);
       const stream = new WinInspectWorkerStream(job.id, options.data, (event: WiWorkerEvent) => {
@@ -160,11 +163,10 @@ export class WinInspectWorker implements CollectorPort {
         job.issues.push(note || 'Worker 报告部分完成');
 
       invariant(
-        sameWorkerFile(original, await checkedWorkerDirectory(directory)),
+        sameWorkerFile(original, await checkedWorkerDirectory(directory, check)),
         'WI_WORKER_PATH',
         '运行目录已被替换',
       );
-      const check = this.options.checkReparsePoints;
       if (terminal.diagnostics) {
         worker.diagnostics = await readWorkerDiagnostics(
           directory,
@@ -212,10 +214,11 @@ export class WinInspectWorker implements CollectorPort {
     }
   }
 
-  private async prepareDirectory(runId: string) {
+  private async prepareDirectory(runId: string, check?: CheckReparsePoints) {
     const workspace = await realpath(this.dataRoot);
     const key = createHash('sha256').update(workspace.toLowerCase()).digest('hex');
     let directory = dirname(workspace);
+    let original!: Awaited<ReturnType<typeof checkedWorkerDirectory>>;
     for (const part of ['collection-runs', key, runId]) {
       const target = await checkedOutputPath(join(directory, part), this.sources());
       invariant(target === join(directory, part), 'WI_WORKER_PATH', '运行目录的父路径已变化');
@@ -224,10 +227,10 @@ export class WinInspectWorker implements CollectorPort {
       } catch (e) {
         if (part === runId || (e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
       }
-      await checkedWorkerDirectory(target, this.options.checkReparsePoints);
+      original = await checkedWorkerDirectory(target, check);
       directory = target;
     }
-    return directory;
+    return { directory, original };
   }
 
   private async runProcess(

@@ -2,8 +2,9 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { linkFileOrJunction } from './file-link.ts';
 
 const [mode, command, ...args] = process.argv.slice(2);
 const protocolVersion = '1.0.0';
@@ -78,6 +79,14 @@ if (command === '--describe') {
     writeFileSync(path + '.tmp', data, { flag: 'wx' });
     renameSync(path + '.tmp', path);
   };
+  const linkArtifact = async (target, name, fallbackName) => {
+    // The relative reference still resolves to the same valid bytes through the junction.
+    const fallback = await linkFileOrJunction(target, join(root, name), async () => {
+      symlinkSync(dirname(target), join(root, fallbackName), 'junction');
+      return fallbackName + '/' + basename(target);
+    });
+    return fallback ?? name;
+  };
   const emit = (pipe, bytes) =>
     new Promise((resolve, reject) =>
       pipe.write(bytes, (error) => (error ? reject(error) : resolve())),
@@ -90,10 +99,11 @@ if (command === '--describe') {
   if (mode === 'not-object') report = Buffer.from('[]');
   if (mode === 'bad-scanreport') report = Buffer.from('{"tool":"not-a-scanreport"}');
   if (mode === 'oversize-file') report = Buffer.alloc(32 * 1024 * 1024 + 1, 32);
-  const reportPath = join(root, 'collection.json');
+  let reportName = 'collection.json';
   if (!['missing-file', 'nonzero-missing', 'failed'].includes(mode)) {
-    if (mode === 'report-link') symlinkSync(process.env.WI_TEST_REPORT, reportPath, 'file');
-    else atomic(reportPath, report);
+    if (mode === 'report-link')
+      reportName = await linkArtifact(process.env.WI_TEST_REPORT, reportName, 'report-link');
+    else atomic(join(root, reportName), report);
   }
   const status = (status, index) => ({
     stage: 'event_log',
@@ -119,11 +129,14 @@ if (command === '--describe') {
       sources: statuses.map(status),
     }),
   );
-  const diagnosticsPath = join(root, 'diagnostics.json');
+  let diagnosticsName = 'diagnostics.json';
   if (mode === 'diag-link') {
-    atomic(join(root, 'actual-diagnostics.json'), diagnostics);
-    symlinkSync(join(root, 'actual-diagnostics.json'), diagnosticsPath, 'file');
-  } else atomic(diagnosticsPath, diagnostics);
+    const actual = join(root, 'actual-diagnostics');
+    mkdirSync(actual);
+    const target = join(actual, diagnosticsName);
+    atomic(target, diagnostics);
+    diagnosticsName = await linkArtifact(target, diagnosticsName, 'diagnostics-link');
+  } else atomic(join(root, diagnosticsName), diagnostics);
   const terminal = frame(3, {
     kind: 'terminal',
     outcome:
@@ -134,8 +147,8 @@ if (command === '--describe') {
           : mode === 'worker-cancelled'
             ? 'cancelled'
             : 'complete',
-    report: ref('collection.json', report),
-    diagnostics: ref('diagnostics.json', diagnostics),
+    report: ref(reportName, report),
+    diagnostics: ref(diagnosticsName, diagnostics),
   });
   if (['missing-ref', 'nonzero-missing', 'failed'].includes(mode)) delete terminal.report;
   if (mode === 'nonzero-missing') terminal.errorCode = 'SYNTHETIC_EXIT';
@@ -166,6 +179,23 @@ if (command === '--describe') {
     symlinkSync(join(root, 'bundle'), join(root, 'bundle-link'), 'junction');
     terminal.bundle.relativePath = 'bundle-link';
   }
+  if (mode.startsWith('win32-junction-')) {
+    const which = mode.slice('win32-junction-'.length);
+    const prefix = '普通 子目录';
+    const link = prefix + '/目录 接合点';
+    mkdirSync(join(root, prefix));
+    if (which === 'bundle') {
+      symlinkSync(join(root, 'bundle'), join(root, link), 'junction');
+      terminal.bundle.relativePath = link;
+    } else {
+      const actual = join(root, 'actual-artifacts');
+      mkdirSync(actual);
+      const ref = which === 'report' ? terminal.report : terminal.diagnostics;
+      renameSync(join(root, ref.relativePath), join(actual, ref.relativePath));
+      symlinkSync(actual, join(root, link), 'junction');
+      ref.relativePath = link + '/' + ref.relativePath;
+    }
+  }
   if (mode === 'crash') process.kill(process.pid, 'SIGTERM');
   else if (mode === 'no-terminal-nonzero') process.exitCode = 9;
   else {
@@ -193,7 +223,7 @@ if (command === '--describe') {
     const stageLine = line(stage, true);
     const final = line(terminal);
     if (mode === 'wait') {
-      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], {
         stdio: 'ignore',
       });
       const childClosed = new Promise((resolve) => child.once('close', resolve));

@@ -77,7 +77,7 @@ stdout 每行一个 UTF-8 JSON 对象，无 BOM、空行或非协议正文；每
 ## 原子发布与导入判定
 
 1. 报告内容继续使用固定 Rust [`ScanReport`](../../third-party/LovelyWinInspect/src/model.rs) 的顶层格式：`tool`、`started`、`finished`、`lookback_days`、`host`、各源记录数组、`stages`、`errors` 等既有 snake_case 字段，不包进协议事件。保留既有源时间和宽整数精度。先在目标同目录写临时文件，完整写入并关闭，再原子重命名至最终相对路径；诊断旁车同样处理。需要附件时先完成包和清单。终态只引用已发布的产物，引用后不再修改。
-2. 结果引用用 `/` 分隔。禁止空路径、绝对路径、空组件、`.`、`..`、设备名、备用数据流、尾随点或空格、链接和任意重解析点；不引用保留日志名。Linux 前置实现逐级用 `lstat` 拒绝链接和非预期类型，用 `realpath` 核对规范路径及 runDir 边界。目录准备与产物读取预留 `checkReparsePoints(root, parts)` 钩子；拒绝或无法核对均报 `WI_WORKER_PATH`。Windows 对接须用非 PowerShell 的 Win32 `GetFileAttributesW` 检查根与各级路径的 [`FILE_ATTRIBUTE_REPARSE_POINT`](https://learn.microsoft.com/en-us/windows/win32/fileio/file-attribute-constants)；接入前，Node 路径校验尚不覆盖所有非符号链接重解析点。附件引用必须是普通目录。
+2. 结果引用用 `/` 分隔。禁止空路径、绝对路径、空组件、`.`、`..`、设备名、备用数据流、尾随点或空格、链接和任意重解析点；不引用保留日志名。目录准备和产物回读在 Windows 默认调用 `checkReparsePoints(root, parts)`，通过 [`GetFileAttributesW`](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfileattributesw) 检查根及每一级相对组件；遇到 `FILE_ATTRIBUTE_REPARSE_POINT`（`0x400`）或 `INVALID_FILE_ATTRIBUTES` 即报 `WI_WORKER_PATH`。保留逐级 `lstat` 类型检查、`realpath` 边界和文件身份核验；非 Windows 使用原有 Node 校验。附件引用必须是普通目录。
 3. 只读回读报告及任何已声明的诊断：必须是大于 0、不超过 **32 MiB** 的普通文件，核对实际大小、SHA-256、读取前后的文件身份、size 与 mtimeNs，并用严格 UTF-8 和无损 JSON 解码。报告须为 JSON 对象，并通过既有 ScanReport 导入校验；旁车须通过自己的 schema 和 runId 校验。导入使用已核验的报告内容，不从结果路径再读一次。附件包继续按清单导入，包内 `report.json` 必须与权威报告摘要一致才能绑定。
 4. 进程退出、标准流和日志收敛后，应用按下表作决定。正常完成输出 `complete`；运行出错但仍有可信、可导入的报告时，必须输出 `partial` 并在终态说明原因。无法提供可信报告则输出 `failed`。应用保留数值退出码、原始日志与通过核验的结构化诊断。
 
@@ -97,5 +97,19 @@ stdout 每行一个 UTF-8 JSON 对象，无 BOM、空行或非协议正文；每
 
 1. 在固定源码上拆出可选 GUI Cargo feature 和 console binary；复用采集、模型、研判和导出逻辑，不链接 GPUI，不串入更新、DXGI、GUI 设置或处置。保留原 GUI / `--json` Release 构建。
 2. 构建 Windows x64 console Release，核对 PE 子系统和依赖，锁定独立二进制 SHA-256。主应用组合时把可信绝对路径和摘要交给 `WinInspectWorker` / `probeWinInspectWorker`；现有 `collectorArtifact` 和默认入口保持原样，直到切换验收。
-3. 先为 `checkReparsePoints` 接入非 PowerShell 的 Win32 `GetFileAttributesW` 实现，再在隔离 Windows x64 上跑真实 `--describe`，验证重定向 stdout/stderr、协议及原子发布，覆盖空源与权限缺失、退出码、非 ASCII 路径、重解析点阻断、使用 `taskkill /T /F` 结束自有子进程树及取消零导入。
-4. 用同一可控场景对比原 GUI、原 `--json` 与 console 输出、差异和回滚入口；通过后再切换默认产物，并复验生产桌面和打包后的采集路径。
+3. **2B 已验证：** [Win32 属性辅助程序](#windows-x64-属性辅助程序)接入默认 Worker 路径检查。Windows x64 用 Junction 和合成标准流／产物验证拒绝、非 ASCII 与长路径、适配器导入和零导入、真实 `taskkill /T /F` 自有进程树停止，以 2A 固定产物只跑真实 `--describe`。
+4. **切换前：** 在明确授权的隔离 Windows x64 环境，用同一可控场景对比原 GUI、原 `--json` 与 console `collect` 的输出、退出码和回滚入口；覆盖空源、权限缺失、原子发布、实际标准流与附件导入。核验最终生产包的辅助程序与 Worker 完整性及执行路径；通过后再切换默认采集器。
+
+### Windows x64 属性辅助程序
+
+[`file-attributes.c`](../../packages/adapters/native/win32-x64/file-attributes.c) 构建为 3 KiB 的独立 x64 Windows Console PE，只导入 `KERNEL32.dll`，不依赖 Node／Electron ABI、VC 运行库或命令解释器。适配器以绝对路径和 `execFile(..., {shell: false})` 启动，通过 stdin 发送 UTF-16LE 根长和扩展路径（`\\?\C:\…` 或 `\\?\UNC\…`）；不依赖当前工作目录、不经命令行转义。辅助程序从根向下逐级检查，单次调用最多 5 秒。UNC 共享根等 Win32 不返回属性的路径按核对失败处理。
+
+固定的 [`file-attributes.exe`](../../packages/adapters/native/win32-x64/file-attributes.exe) SHA-256 为 `592d0bfd373342485f1556cb7322cc16d5c394d1897ff80641ec1e6304f521cf`。源码运行从适配器的 `native/win32-x64` 读取；Windows x64 生产构建先核对摘要，再复制到 `dist/native/win32-x64/file-attributes.exe`。普通包保留整个 `dist`；使用 ASAR 时须将该文件外置到 `resources/app.asar.unpacked/dist/native/win32-x64/`（`asarUnpack`），不从虚拟 ASAR 路径启动。每次启动前验证普通文件及锁定摘要。构建暂存与安装目录应由可信发布方控制；辅助程序是属性预检，后续仍执行文件身份核验。
+
+重建仅在更新辅助程序时需要。在配置好 MSVC x64 14.51.36231 和 Windows SDK 10.0.26100.0 的开发环境中，从仓库根目录执行（先创建 `.work/wi-w1-2b`）：
+
+```powershell
+cl.exe /nologo /W4 /WX /O2 /Fo.work/wi-w1-2b/file-attributes.obj packages/adapters/native/win32-x64/file-attributes.c /link /nologo /NODEFAULTLIB /ENTRY:attributes_entry /SUBSYSTEM:CONSOLE /MACHINE:X64 /Brepro /OUT:.work/wi-w1-2b/file-attributes.exe kernel32.lib
+```
+
+核对 PE 架构、导入和 SHA-256 后再替换固定产物及适配器中的摘要；若发布流程修改 PE 字节，须在确定最终字节后锁定摘要。复验 Electron 45 普通包布局：`pnpm build` 后运行 `node --import tsx scripts/verify-wininspect-worker-electron.ts`。真实探针测试使用 2A 默认路径或 `MAILUO_WI_W1_2A_WORKER` 指定的同一摘要产物；发布源码不附带 2A Worker，没有产物且未指定环境变量时只跳过真实探针用例。

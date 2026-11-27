@@ -28,6 +28,7 @@ async function checkWindowsAttributes(
   try {
     await check?.(root, parts);
   } catch (e) {
+    if (e instanceof AppError && e.code === 'WI_WORKER_PATH') throw e;
     throw new AppError(
       'WI_WORKER_PATH',
       '路径包含 Windows 重解析点或无法核对文件属性：' + errorMessage(e),
@@ -40,13 +41,13 @@ export function sameWorkerFile(a: BigIntStats, b: BigIntStats) {
 }
 
 export async function checkedWorkerDirectory(path: string, check?: CheckReparsePoints) {
+  await checkWindowsAttributes(check, path, []);
   const stat = await lstat(path, { bigint: true });
   invariant(
     stat.isDirectory() && !stat.isSymbolicLink() && !relative(path, await realpath(path)),
     'WI_WORKER_PATH',
     '运行目录必须是普通目录，不接受链接',
   );
-  await checkWindowsAttributes(check, path, []);
   return stat;
 }
 
@@ -63,6 +64,7 @@ async function resolveArtifact(
     'WI_WORKER_PATH',
     '结果引用不得使用采集日志路径',
   );
+  await checkWindowsAttributes(check, root, parts);
   let path = root;
   const rootStat = await lstat(root);
   invariant(
@@ -92,7 +94,6 @@ async function resolveArtifact(
     'WI_WORKER_PATH',
     '文件真实路径越界或经过重解析',
   );
-  await checkWindowsAttributes(check, root, parts);
   return { path, info: info! };
 }
 

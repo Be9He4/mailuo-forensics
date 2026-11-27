@@ -1,23 +1,26 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ChildProcess, execFile, spawn } from 'node:child_process';
+import { ChildProcess, execFile, spawn, type ExecFileOptions } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
-import { writeFileSync } from 'node:fs';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, toNamespacedPath } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { PassThrough } from 'node:stream';
+import { promisify } from 'node:util';
 import type { CollectionJob, EvidenceRecord } from '@contracts';
 import {
   WinInspectWorker,
   probeWinInspectWorker,
   stopWindowsWorker,
 } from '@adapters/wininspect-worker';
+import { checkWin32ReparsePoints } from '@adapters/wininspect-worker-reparse';
 import { SqliteWorkspaceRepository } from '@adapters/sqlite';
 import { AcquisitionService } from '@modules/acquisition/src/service';
 import { BundleImportService } from '@modules/acquisition/src/bundle';
 import { CollectionService } from '@modules/acquisition/src/collection';
 import { syntheticReport } from './report-fixture';
+import { linkFileOrJunction } from './fixtures/file-link';
 
 const peer = resolve('tests/fixtures/wininspect-worker-peer.mjs');
 const locked = Buffer.from('Synthetic binary identity, never executed');
@@ -34,10 +37,11 @@ async function fixture(
   mode = 'ok',
   {
     nativePlatform = false,
+    nativeStop = false,
     bundleMismatch = false,
     checkReparsePoints,
     launch,
-  }: { nativePlatform?: boolean; bundleMismatch?: boolean } & Pick<
+  }: { nativePlatform?: boolean; nativeStop?: boolean; bundleMismatch?: boolean } & Pick<
     WorkerOptions,
     'checkReparsePoints' | 'launch'
   > = {},
@@ -45,12 +49,13 @@ async function fixture(
   const root = await mkdtemp(join(tmpdir(), 'mailuo W1 中文 '));
   const workspace = join(root, 'workspace');
   const artifact = { path: join(root, 'fixture.exe'), sha256: sha256(locked) };
-  const reportSource = join(root, 'synthetic.json');
+  const reportSource = join(root, 'report-source', 'synthetic.json');
   const raw = JSON.stringify({ ...syntheticReport(), errors: [], log_gaps: [] }).replace(
     '"size":"18446744073709551615"',
     '"size":18446744073709551615',
   );
   await mkdir(workspace);
+  await mkdir(join(root, 'report-source'));
   await writeFile(artifact.path, locked);
   await writeFile(reportSource, raw);
   let repository = new SqliteWorkspaceRepository(workspace);
@@ -82,8 +87,9 @@ async function fixture(
   const sources: EvidenceRecord[] = [];
   const worker = new WinInspectWorker(workspace, artifact, () => sources, {
     ...(!nativePlatform ? { platform: 'win32' } : {}),
-    stopProcess,
-    checkReparsePoints,
+    ...(!nativeStop ? { stopProcess } : {}),
+    // Platform-independent protocol fixtures opt out; the native cases below exercise the default.
+    checkReparsePoints: checkReparsePoints ?? (nativePlatform ? undefined : async () => {}),
     launch: (exe, args, options) => {
       expect(exe).toBe(artifact.path);
       expect(options.shell).toBe(false);
@@ -346,7 +352,6 @@ it.each([
   ['nonzero-missing', 'WI_WORKER_FAILED'],
   ['nonzero-size', 'WI_WORKER_SIZE'],
   ['failed', 'WI_WORKER_FAILED'],
-  ['crash', 'WI_WORKER_EXIT'],
   ['no-terminal-nonzero', 'WI_WORKER_PROTOCOL'],
   ['enoent', 'WI_WORKER_START'],
 ])('fails and blocks all imports for %s', async (mode, failureCode) => {
@@ -356,9 +361,36 @@ it.each([
   expect(result.issues).not.toHaveLength(0);
   if (mode.startsWith('nonzero')) expect(result.issues).toContain('采集器退出码：7');
   if (mode === 'no-terminal') expect(result.exitCode).toBe(0);
+  if (mode === 'no-terminal-nonzero') {
+    expect(result.exitCode).toBe(9);
+    expect(result.worker?.terminal).toBeUndefined();
+    expect(result.issues).toContain('采集器退出码：9');
+  }
+  if (mode === 'report-link' || mode === 'diag-link') {
+    expect(result.exitCode).toBe(0);
+    expect(result.worker?.terminal?.outcome).toBe('complete');
+  }
   noImports(f);
   expect(f.launches).toHaveLength(1);
   expect(() => create(f)).not.toThrow();
+});
+
+it('blocks import on a crashing peer using the native process exit status', async () => {
+  const f = await fixture('crash');
+  const result = await run(f);
+  const windows = process.platform === 'win32';
+  // Windows self-termination is a numerical exit, not a POSIX signal.
+  expect(f.children[0]).toMatchObject(
+    windows ? { exitCode: 1, signalCode: null } : { exitCode: null, signalCode: 'SIGTERM' },
+  );
+  expect(result).toMatchObject({
+    state: 'failed',
+    exitCode: windows ? 1 : null,
+    worker: { failureCode: windows ? 'WI_WORKER_PROTOCOL' : 'WI_WORKER_EXIT' },
+  });
+  expect(result.worker?.terminal).toBeUndefined();
+  if (windows) expect(result.issues).toContain('采集器退出码：1');
+  noImports(f);
 });
 
 it.each([
@@ -579,7 +611,7 @@ it.each(['collection.json', 'diagnostics.json', 'bundle'])(
   },
 );
 
-it('rejects stdout.log replaced by a symlink without invoking the reparse-point hook for logs', async () => {
+it('rejects stdout.log replaced by a link without invoking the reparse-point hook for logs', async () => {
   const checkReparsePoints = vi.fn(async () => {});
   const f = await fixture('ok', { checkReparsePoints });
   const result = await run(f);
@@ -590,7 +622,13 @@ it('rejects stdout.log replaced by a symlink without invoking the reparse-point 
     nextOffset: '1',
   });
   await unlink(stdout);
-  await symlink(join(result.directory!, 'collection.json'), stdout, 'file');
+  const target = join(result.directory!, 'collection.json');
+  await linkFileOrJunction(target, stdout, async () => {
+    const directory = join(f.root, 'log-target');
+    await mkdir(directory);
+    await symlink(directory, stdout, 'junction');
+  });
+  expect((await lstat(stdout)).isSymbolicLink()).toBe(true);
   await expect(f.collection.logs(f.caseId, result.id, 'stdout', '0', 16)).rejects.toMatchObject({
     code: 'WI_WORKER_PATH',
   });
@@ -680,3 +718,162 @@ it('does not invoke --describe for unsupported platforms, missing binaries or lo
   expect((await missing.result).state).toBe('unavailable');
   expect(missing.execute).not.toHaveBeenCalled();
 });
+
+const windowsX64 = process.platform === 'win32' && process.arch === 'x64';
+const win32PathError = {
+  code: 'WI_WORKER_PATH',
+  message: expect.stringContaining('GetFileAttributesW：检测到重解析点 (0x400)'),
+};
+
+it.runIf(windowsX64)(
+  'Win32: GetFileAttributesW accepts Chinese/space and >260-unit paths, rejects junction roots, intermediate junctions and absent paths',
+  async () => {
+    const f = await fixture();
+    const longParts = Array.from({ length: 5 }, () => '中文 空格' + '字'.repeat(60));
+    const deep = join(f.root, ...longParts);
+    expect(deep.length).toBeGreaterThan(260);
+    await mkdir(deep, { recursive: true });
+    await writeFile(join(deep, '报告 正常.json'), '{}');
+    await expect(
+      checkWin32ReparsePoints(toNamespacedPath(f.root), [...longParts, '报告 正常.json']),
+    ).resolves.toBeUndefined();
+    await expect(checkWin32ReparsePoints(deep, [])).resolves.toBeUndefined();
+    const junction = join(f.root, '目录 接合点');
+    await symlink(deep, junction, 'junction');
+    await expect(checkWin32ReparsePoints(junction, [])).rejects.toMatchObject(win32PathError);
+    await expect(
+      checkWin32ReparsePoints(f.root, ['目录 接合点', '报告 正常.json']),
+    ).rejects.toMatchObject(win32PathError);
+    await expect(checkWin32ReparsePoints(f.root, ['不存在'])).rejects.toMatchObject({
+      code: 'WI_WORKER_PATH',
+      message: expect.stringContaining('GetFileAttributesW：INVALID_FILE_ATTRIBUTES'),
+    });
+  },
+);
+
+it.runIf(windowsX64)(
+  'Win32: default GetFileAttributesW blocks a junction collection root before spawn, zero imports',
+  async () => {
+    const f = await fixture('ok', { nativePlatform: true });
+    await mkdir(join(f.root, 'root-target'));
+    await symlink(join(f.root, 'root-target'), join(f.root, 'collection-runs'), 'junction');
+    const result = await run(f);
+    expect(result).toMatchObject({ state: 'failed', worker: { failureCode: 'WI_WORKER_PATH' } });
+    expect(result.issues).toContainEqual(win32PathError.message);
+    expect(f.launches).toEqual([]);
+    noImports(f);
+  },
+);
+
+it.runIf(windowsX64).each(['report', 'diagnostics', 'bundle'])(
+  'Win32: default GetFileAttributesW blocks a junction on the %s path, zero imports',
+  async (which) => {
+    const f = await fixture('win32-junction-' + which, { nativePlatform: true });
+    const result = await run(f, create(f, true));
+    expect(result).toMatchObject({
+      state: 'failed',
+      exitCode: 0,
+      worker: { failureCode: 'WI_WORKER_PATH', terminal: { outcome: 'complete' } },
+    });
+    expect(result.issues).toContainEqual(win32PathError.message);
+    noImports(f);
+  },
+);
+
+it.runIf(windowsX64)(
+  'Win32: default GetFileAttributesW imports the synthetic report and diagnostics from a normal Chinese path',
+  async () => {
+    const f = await fixture('ok', { nativePlatform: true });
+    const result = await run(f);
+    expect(result).toMatchObject({
+      state: 'succeeded',
+      directory: expect.stringContaining('mailuo W1 中文 '),
+      worker: { diagnostics: { runId: result.id } },
+    });
+    expect(f.importVerified).toHaveBeenCalledOnce();
+  },
+);
+
+const worker2aPath = resolve(
+  process.env.MAILUO_WI_W1_2A_WORKER ?? '.work/wi-w1-2a/target/release/LovelyWinInspectWorker.exe',
+);
+it.runIf(windowsX64 && (!!process.env.MAILUO_WI_W1_2A_WORKER || existsSync(worker2aPath)))(
+  'Win32: probe performs the locked 2A --describe handshake and rejects digest drift before spawn',
+  async () => {
+    const artifact = {
+      path: worker2aPath,
+      sha256: 'ff7f0fb612423f9c2bf8a6d360c8ee6116f434b4736052cefb03b44d9b43bb84',
+    };
+    const real = await probeWinInspectWorker(artifact);
+    expect(real).toMatchObject({
+      state: 'available',
+      descriptor: {
+        platform: 'win32',
+        protocolVersion: '1.0.0',
+        worker: {
+          subsystem: 'console',
+          upstreamCommit: '525087c48a96967705936ed2de3c736385e69931',
+        },
+        capabilities: { collect: true, responseActions: false },
+      },
+    });
+    expect(real.descriptor?.stages).toHaveLength(10);
+    const execute =
+      vi.fn<NonNullable<NonNullable<Parameters<typeof probeWinInspectWorker>[1]>['execute']>>();
+    await expect(
+      probeWinInspectWorker({ ...artifact, sha256: '0'.repeat(64) }, { execute }),
+    ).resolves.toMatchObject({ state: 'unavailable', errorCode: 'WI_WORKER_CHANGED' });
+    expect(execute).not.toHaveBeenCalled();
+  },
+);
+
+it.runIf(windowsX64)(
+  'Win32: real taskkill /T /F ends the owned parent and grandchild on cancel, zero imports',
+  async () => {
+    const f = await fixture('wait', { nativePlatform: true, nativeStop: true });
+    const abort = controller();
+    const result = await run(f, create(f, true), abort.signal, (update) => {
+      if (update.worker?.progress?.kind === 'stage') abort.abort();
+    });
+    expect(result.state).toBe('cancelled');
+    const grandchild = Number(await readFile(join(result.directory!, 'child-pid'), 'utf8'));
+    const parent = f.children[0].pid!;
+    expect(parent).toBeGreaterThan(0);
+    expect(grandchild).toBeGreaterThan(0);
+    expect(grandchild).not.toBe(parent);
+    await vi.waitFor(() => {
+      for (const pid of [parent, grandchild])
+        expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+    });
+    expect(await readFile(join(result.directory!, 'bundle', 'report.json'), 'utf8')).toBe(f.raw);
+    noImports(f);
+  },
+);
+
+it.runIf(windowsX64)(
+  'Win32: real taskkill exit 128 is excused only after the owned child exits',
+  async () => {
+    const f = await fixture('wait', { nativePlatform: true });
+    const taskkill = vi.fn(async (exe: string, args: string[], options: ExecFileOptions) => {
+      const child = f.children[0];
+      expect(args).toEqual(['/PID', String(child.pid), '/T', '/F']);
+      const closed = new Promise((resolve) => child.once('close', resolve));
+      await f.stopSyntheticTree(child);
+      await closed;
+      expect(child.exitCode).toBe(0);
+      // Reproduce the OS no-such-PID response without targeting a potentially recycled PID.
+      const operation = promisify(execFile)(exe, ['/PID', '4294967295', '/T', '/F'], options);
+      await expect(operation).rejects.toMatchObject({ code: 128 });
+      return operation;
+    });
+    f.stopProcess.mockImplementationOnce((child) => stopWindowsWorker(child, taskkill));
+    const abort = controller();
+    const result = await run(f, create(f, true), abort.signal, (update) => {
+      if (update.worker?.progress?.kind === 'stage') abort.abort();
+    });
+    expect(result.state).toBe('cancelled');
+    expect(result.worker?.failureCode).toBeUndefined();
+    expect(taskkill).toHaveBeenCalledOnce();
+    noImports(f);
+  },
+);

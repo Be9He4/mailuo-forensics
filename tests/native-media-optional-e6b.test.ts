@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, rmdir, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '@domain/errors';
 import {
@@ -16,6 +16,7 @@ import { NativeEvidenceAdapter } from '@adapters/native-evidence';
 import type { EvidenceRecord } from '@contracts';
 import { runInspectTools } from '@adapters/native-inspect-tools';
 import { LovelyCarveSession } from '@adapters/lovelycarve';
+import { linkFileOrJunction } from './fixtures/file-link';
 
 const evidenceId = randomUUID(),
   nodeId = 'opaque:node',
@@ -177,14 +178,20 @@ describe('native media copy ownership', () => {
     ]);
   });
 
-  it('releases an unpublishable wrong-size copy and never unlinks a symlink target', async () => {
+  it('releases an unpublishable wrong-size copy and never unlinks a linked target', async () => {
     await expect(
       leases.create(evidenceId, session, '5', async () => path, current),
     ).rejects.toMatchObject({ code: 'MEDIA_SHORT_READ' });
     await expect(access(path)).rejects.toMatchObject({ code: 'ENOENT' });
-    const outside = join(root, 'source');
+    const outsideDir = join(root, 'source');
+    const outside = join(outsideDir, 'copy.wav');
+    await mkdir(outsideDir);
     await writeFile(outside, 'keep');
-    await symlink(outside, path);
+    await linkFileOrJunction(outside, path, async () => {
+      await rmdir(dirname(path));
+      await symlink(outsideDir, dirname(path), 'junction');
+    });
+    expect(await readFile(path, 'utf8')).toBe('keep');
     await expect(create()).rejects.toMatchObject({ code: 'MEDIA_SCRATCH_PATH' });
     expect(await readFile(outside, 'utf8')).toBe('keep');
     expect(request).toHaveBeenCalledTimes(2);

@@ -1,0 +1,1801 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 570d936..298e62f 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -2,6 +2,7 @@
+ name = "lovely-win-inspect"
+ version = "0.1.1"
+ edition = "2024"
++default-run = "LovelyWinInspect"
+ description = "LovelyWinInspect - Windows 基线核查与入侵应急响应还原工具 (GPUI)"
+ license = "AGPL-3.0-only"
+ repository = "https://github.com/lovelyteams/LovelyWinInspect"
+@@ -13,12 +14,27 @@ categories = ["command-line-utilities", "gui"]
+ [[bin]]
+ name = "LovelyWinInspect"
+ path = "src/main.rs"
++required-features = ["gui"]
++
++[[bin]]
++name = "LovelyWinInspectWorker"
++path = "src/worker_main.rs"
++
++[features]
++default = ["gui"]
++gui = [
++    "dep:gpui",
++    "windows/Win32_Graphics_Direct3D",
++    "windows/Win32_Graphics_Direct3D11",
++    "windows/Win32_Graphics_Dxgi",
++    "windows/Win32_Graphics_Dxgi_Common",
++]
+ 
+ [build-dependencies]
+ embed-resource = "3"
+ 
+ [dependencies]
+-gpui = "0.2.2"
++gpui = { version = "0.2.2", optional = true }
+ anyhow = "1"
+ log = "0.4"
+ serde = { version = "1", features = ["derive"] }
+@@ -34,10 +50,6 @@ features = [
+     "Wdk_System_Threading",
+     "Win32_Foundation",
+     "Win32_Globalization",
+-    "Win32_Graphics_Direct3D",
+-    "Win32_Graphics_Direct3D11",
+-    "Win32_Graphics_Dxgi",
+-    "Win32_Graphics_Dxgi_Common",
+     "Win32_NetworkManagement_Dns",
+     "Win32_NetworkManagement_IpHelper",
+     "Win32_NetworkManagement_Ndis",
+diff --git a/build.rs b/build.rs
+index 7d15fcf..b02044c 100644
+--- a/build.rs
++++ b/build.rs
+@@ -14,8 +14,8 @@ fn main() {
+     }
+ 
+     // exe 图标：GPUI 在 Windows 上以资源 ID 1 作为窗口/任务栏图标
+-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") && Path::new("assets/app.ico").exists() {
+-        embed_resource::compile("assets/app.rc", embed_resource::NONE)
++    if std::env::var_os("CARGO_FEATURE_GUI").is_some() && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") && Path::new("assets/app.ico").exists() {
++        embed_resource::compile_for("assets/app.rc", ["LovelyWinInspect"], embed_resource::NONE)
+             .manifest_optional()
+             .expect("编译图标资源失败");
+     }
+diff --git a/src/assets.rs b/src/assets.rs
+index 79e2553..90340eb 100644
+--- a/src/assets.rs
++++ b/src/assets.rs
+@@ -95,10 +95,6 @@ pub const LOGO_PNG: Option<&[u8]> = Some(include_bytes!("../assets/logo_256.png"
+ pub const LOGO_PNG: Option<&[u8]> = None;
+ 
+ /// HTML 报告内嵌的小尺寸 logo
+-#[cfg(has_logo)]
+-pub const LOGO_SMALL_PNG: Option<&[u8]> = Some(include_bytes!("../assets/logo_64.png"));
+-#[cfg(not(has_logo))]
+-pub const LOGO_SMALL_PNG: Option<&[u8]> = None;
+ 
+ /// 标题栏等处使用的 logo 图片（直接按字节构造，避免 GPUI 把 "logo.png" 误判为 URL）。
+ pub fn logo_image() -> Option<std::sync::Arc<gpui::Image>> {
+diff --git a/src/collect/baseline.rs b/src/collect/baseline.rs
+index af33642..7d973a8 100644
+--- a/src/collect/baseline.rs
++++ b/src/collect/baseline.rs
+@@ -93,8 +93,16 @@ fn audit_label(v: u32) -> &'static str {
+ }
+ 
+ pub fn run(report: &ScanReport) -> Vec<BaselineCheck> {
++    run_with_policy(report, secedit())
++}
++
++/// The console worker does not let secedit write host-side logs or temporary files.
++pub fn run_read_only(report: &ScanReport) -> Vec<BaselineCheck> {
++    run_with_policy(report, None)
++}
++
++fn run_with_policy(report: &ScanReport, sec: Option<HashMap<String, HashMap<String, String>>>) -> Vec<BaselineCheck> {
+     let mut b = Builder(Vec::new());
+-    let sec = secedit();
+     let sa = sec.as_ref().and_then(|s| s.get("System Access"));
+     let rights = sec.as_ref().and_then(|s| s.get("Privilege Rights"));
+     let sa_u32 = |k: &str| sa.and_then(|m| m.get(k)).and_then(|v| v.parse::<i64>().ok());
+diff --git a/src/collect/eventlog.rs b/src/collect/eventlog.rs
+index 3d8ae6f..d267f16 100644
+--- a/src/collect/eventlog.rs
++++ b/src/collect/eventlog.rs
+@@ -36,7 +36,34 @@ impl Drop for EvtHandle {
+     }
+ }
+ 
+-pub fn query(channel: &str, xpath: &str, max: usize) -> Result<Vec<RawEvent>, String> {
++struct QueryIssue {
++    status: &'static str,
++    detail: String,
++}
++
++pub fn observe_windows_error(error: &windows::core::Error) -> (&'static str, String) {
++    let code = error.code().0 as u32;
++    (
++        match code {
++            0x8007_0005 => "access-denied",
++            0x8007_3a9f => "channel-missing", // ERROR_EVT_CHANNEL_NOT_FOUND (15007)
++            _ => "error",
++        },
++        format!("0x{code:08X}: {}", error.message()),
++    )
++}
++
++fn windows_issue(error: &windows::core::Error) -> QueryIssue {
++    let (status, detail) = observe_windows_error(error);
++    QueryIssue { status, detail }
++}
++
++fn query(
++    channel: &str,
++    xpath: &str,
++    max: usize,
++    mut observe: impl FnMut(QueryIssue),
++) -> Result<Vec<RawEvent>, String> {
+     let wc = wide(channel);
+     let wq = wide(xpath);
+     let mut out = Vec::new();
+@@ -47,13 +74,22 @@ pub fn query(channel: &str, xpath: &str, max: usize) -> Result<Vec<RawEvent>, St
+             PCWSTR(wq.as_ptr()),
+             EvtQueryChannelPath.0 | EvtQueryReverseDirection.0,
+         )
+-        .map_err(|e| format!("{channel}: {}", e.message()))?;
++        .map_err(|e| {
++            observe(windows_issue(&e));
++            format!("{channel}: {}", e.message())
++        })?;
+         let h = EvtHandle(h);
+         let mut handles = [0isize; 64];
+         let mut buf: Vec<u16> = vec![0; 8192];
+         'outer: loop {
+             let mut returned = 0u32;
+-            if EvtNext(h.0, &mut handles, 2000, 0, &mut returned).is_err() || returned == 0 {
++            if let Err(e) = EvtNext(h.0, &mut handles, 2000, 0, &mut returned) {
++                if e.code().0 as u32 != 0x8007_0103 { // ERROR_NO_MORE_ITEMS
++                    observe(windows_issue(&e));
++                }
++                break;
++            }
++            if returned == 0 {
+                 break;
+             }
+             for &raw in &handles[..returned as usize] {
+@@ -91,10 +127,15 @@ pub fn query(channel: &str, xpath: &str, max: usize) -> Result<Vec<RawEvent>, St
+                     let xml = String::from_utf16_lossy(&buf[..n]);
+                     if let Some(e) = parse_xml(xml.trim_end_matches('\0')) {
+                         out.push(e);
++                    } else {
++                        observe(QueryIssue { status: "parse-failed", detail: "事件 XML 无法解析".into() });
+                     }
++                } else {
++                    observe(QueryIssue { status: "error", detail: "EvtRender 无法读取事件 XML".into() });
+                 }
+             }
+             if out.len() >= max {
++                observe(QueryIssue { status: "truncated", detail: format!("达到查询上限 {max}；未验证后续事件") });
+                 break 'outer;
+             }
+         }
+@@ -241,10 +282,34 @@ pub struct EventCollection {
+ }
+ 
+ pub fn collect(days: u32) -> EventCollection {
++    collect_observed(days, |_, _, _, _, _| {})
++}
++
++/// Observe each query before projection, including failures and limits hidden by the legacy report.
++pub fn collect_observed(
++    days: u32,
++    mut observe: impl FnMut(u32, &str, &'static str, Option<usize>, Option<String>),
++) -> EventCollection {
+     let mut events = Vec::new();
+     let mut errors = Vec::new();
+-    let run = |channel: &str, xpath: String, max: usize, errors: &mut Vec<String>| -> Vec<RawEvent> {
+-        match query(channel, &xpath, max) {
++    let mut index = 0;
++    let mut run = |channel: &str, xpath: String, max: usize, errors: &mut Vec<String>| -> Vec<RawEvent> {
++        index += 1;
++        let mut issues = Vec::<QueryIssue>::new();
++        let result = query(channel, &xpath, max, |issue| {
++            if !issues.iter().any(|i| i.status == issue.status) {
++                issues.push(issue);
++            }
++        });
++        let count = result.as_ref().ok().map(Vec::len);
++        if issues.is_empty() {
++            observe(index, channel, if count == Some(0) { "empty" } else { "ok" }, count, None);
++        } else {
++            for issue in issues {
++                observe(index, channel, issue.status, count, Some(issue.detail));
++            }
++        }
++        match result {
+             Ok(v) => v,
+             Err(e) => {
+                 errors.push(e);
+@@ -761,6 +826,10 @@ fn task_command(xml: &str) -> Option<String> {
+ 
+ /// 将关键日志通道导出为 .evtx 原始证据。
+ pub fn export_evtx(channel: &str, target: &std::path::Path) -> Result<(), String> {
++    export_evtx_result(channel, target).map_err(|e| e.message().to_string())
++}
++
++pub fn export_evtx_result(channel: &str, target: &std::path::Path) -> windows::core::Result<()> {
+     let wc = wide(channel);
+     let wq = wide("*");
+     let wt = wide(&target.display().to_string());
+@@ -772,6 +841,5 @@ pub fn export_evtx(channel: &str, target: &std::path::Path) -> Result<(), String
+             PCWSTR(wt.as_ptr()),
+             EvtExportLogChannelPath.0 | EvtExportLogOverwrite.0,
+         )
+-        .map_err(|e| e.message().to_string())
+     }
+ }
+diff --git a/src/collect/mod.rs b/src/collect/mod.rs
+index 9cdbf1c..474a972 100644
+--- a/src/collect/mod.rs
++++ b/src/collect/mod.rs
+@@ -6,6 +6,7 @@ mod baseline_ext;
+ mod certs;
+ pub mod eventlog;
+ pub mod files;
++#[cfg(feature = "gui")]
+ pub mod fsbrowse;
+ pub mod host;
+ pub mod lnk;
+@@ -24,6 +25,15 @@ pub mod util;
+ use crate::model::{ScanReport, Stage};
+ 
+ pub fn run_stage(stage: Stage, report: &mut ScanReport) -> String {
++    run_stage_with(stage, report, eventlog::collect, baseline::run)
++}
++
++pub fn run_stage_with(
++    stage: Stage,
++    report: &mut ScanReport,
++    events: impl FnOnce(u32) -> eventlog::EventCollection,
++    baseline: impl FnOnce(&ScanReport) -> Vec<crate::model::BaselineCheck>,
++) -> String {
+     let since = util::days_ago(report.lookback_days);
+     match stage {
+         Stage::Host => {
+@@ -64,7 +74,7 @@ pub fn run_stage(stage: Stage, report: &mut ScanReport) -> String {
+             format!("{} 个账户 / {} 个会话", report.accounts.len(), report.sessions.len())
+         }
+         Stage::EventLog => {
+-            let c = eventlog::collect(report.lookback_days);
++            let c = events(report.lookback_days);
+             report.errors.extend(c.errors.into_iter().map(|e| format!("日志: {e}")));
+             report.events = c.events;
+             format!("关键事件 {} 条", report.events.len())
+@@ -78,7 +88,7 @@ pub fn run_stage(stage: Stage, report: &mut ScanReport) -> String {
+             }
+         }
+         Stage::Baseline => {
+-            report.baseline = baseline::run(report);
++            report.baseline = baseline(report);
+             let fail = report
+                 .baseline
+                 .iter()
+diff --git a/src/collect/util.rs b/src/collect/util.rs
+index fd67102..408909d 100644
+--- a/src/collect/util.rs
++++ b/src/collect/util.rs
+@@ -69,7 +69,12 @@ pub fn parse_rfc3339_local(s: &str) -> Option<Time> {
+ }
+ 
+ pub fn days_ago(days: u32) -> Time {
+-    Local::now() - chrono::Duration::days(days as i64)
++    Local::now()
++        .checked_sub_signed(chrono::Duration::days(i64::from(days)))
++        .unwrap_or_else(|| {
++            (chrono::DateTime::<chrono::Utc>::MIN_UTC + chrono::Duration::days(1))
++                .with_timezone(&Local)
++        })
+ }
+ 
+ /// 静默执行系统命令并取得标准输出（UTF-8 / 有损）。
+diff --git a/src/main.rs b/src/main.rs
+index 6899c26..54bd4fa 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -7,6 +7,7 @@ mod collect;
+ mod fallback;
+ mod model;
+ mod report;
++mod report_snapshot;
+ mod settings;
+ mod theme;
+ mod ui;
+diff --git a/src/report.rs b/src/report.rs
+index c46dbbe..eda5d96 100644
+--- a/src/report.rs
++++ b/src/report.rs
+@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
+ 
+ use crate::collect::{eventlog, files, util};
+ use crate::model::*;
++use crate::report_snapshot::{csv_tables, fmt, with_bom};
++pub use crate::report_snapshot::{html, noteworthy_persist};
+ 
+ #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+ #[serde(default)]
+@@ -176,285 +178,6 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf, u64)>)
+     }
+ }
+ 
+-fn with_bom(s: &str) -> Vec<u8> {
+-    let mut v = vec![0xEF, 0xBB, 0xBF];
+-    v.extend_from_slice(s.as_bytes());
+-    v
+-}
+-
+-fn fmt(t: Option<Time>) -> String {
+-    t.map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_default()
+-}
+-
+-// ---------------------------------------------------------------- CSV
+-
+-fn csv_line(fields: &[String]) -> String {
+-    let mut s = fields
+-        .iter()
+-        .map(|f| format!("\"{}\"", f.replace('"', "\"\"").replace(['\r', '\n'], " ")))
+-        .collect::<Vec<_>>()
+-        .join(",");
+-    s.push_str("\r\n");
+-    s
+-}
+-
+-fn csv_tables(r: &ScanReport) -> Vec<(&'static str, Vec<u8>)> {
+-    let mut v = Vec::new();
+-    let table = |head: &[&str], rows: Vec<Vec<String>>| -> Vec<u8> {
+-        let mut s = csv_line(&head.iter().map(|h| h.to_string()).collect::<Vec<_>>());
+-        for row in rows {
+-            s.push_str(&csv_line(&row));
+-        }
+-        with_bom(&s)
+-    };
+-    v.push(("findings.csv", table(
+-        &["时间", "类型", "风险", "对象", "描述", "路径/目标", "ATT&CK 战术", "技术", "详情", "处置建议"],
+-        r.findings.iter().map(|f| vec![fmt(f.time), f.category.label().into(), f.severity.label().into(), f.object.clone(), f.title.clone(), f.target.clone(), f.tactic.map(|t| t.label().to_string()).unwrap_or_default(), f.technique.clone(), f.detail.clone(), f.advice.clone()]).collect(),
+-    )));
+-    v.push(("baseline.csv", table(
+-        &["编号", "分类", "检查项", "期望值", "当前值", "结果", "风险", "加固建议"],
+-        r.baseline.iter().map(|b| vec![b.id.clone(), b.group.clone(), b.title.clone(), b.expected.clone(), b.actual.clone(), b.status.label().into(), b.severity.label().into(), b.advice.clone()]).collect(),
+-    )));
+-    v.push(("timeline.csv", table(
+-        &["时间", "来源", "风险", "战术", "事件", "详情"],
+-        r.timeline.iter().map(|e| vec![e.time.format("%Y-%m-%d %H:%M:%S").to_string(), e.source.clone(), e.severity.label().into(), e.tactic.map(|t| t.label().to_string()).unwrap_or_default(), e.title.clone(), e.detail.clone()]).collect(),
+-    )));
+-    v.push(("processes.csv", table(
+-        &["PID", "PPID", "进程", "父进程", "用户", "启动时间", "签名", "外联数", "风险", "原因", "路径", "命令行"],
+-        r.processes.iter().map(|p| vec![p.pid.to_string(), p.ppid.to_string(), p.name.clone(), p.parent_name.clone(), p.user.clone(), fmt(p.start_time), p.sign.label().into(), p.net_conns.to_string(), p.risk.label().into(), p.reasons.join("；"), p.path.clone(), p.cmdline.clone()]).collect(),
+-    )));
+-    v.push(("connections.csv", table(
+-        &["协议", "本地地址", "本地端口", "远程地址", "远程端口", "域名(DNS 缓存)", "状态", "PID", "进程", "外联", "风险", "原因", "路径"],
+-        r.connections.iter().map(|c| vec![c.proto.clone(), c.local_addr.clone(), c.local_port.to_string(), c.remote_addr.clone(), c.remote_port.to_string(), c.domain.clone(), c.state.clone(), c.pid.to_string(), c.process.clone(), if c.external { "是" } else { "否" }.into(), c.risk.label().into(), c.reasons.join("；"), c.path.clone()]).collect(),
+-    )));
+-    v.push(("dns_cache.csv", table(
+-        &["域名", "类型", "解析结果", "TTL", "风险", "原因"],
+-        r.dns_cache.iter().map(|d| vec![d.name.clone(), d.rtype.clone(), d.data.clone(), d.ttl.to_string(), d.risk.label().into(), d.reasons.join("；")]).collect(),
+-    )));
+-    v.push(("neighbors.csv", table(
+-        &["IP 地址", "MAC 地址", "接口", "状态", "静态", "网关", "风险", "原因"],
+-        r.neighbors.iter().map(|n| vec![n.ip.clone(), n.mac.clone(), n.interface.clone(), n.state.clone(), if n.is_static { "是" } else { "否" }.into(), if n.is_gateway { "是" } else { "否" }.into(), n.risk.label().into(), n.reasons.join("；")]).collect(),
+-    )));
+-    if let Some(list) = &r.shadow_copies {
+-        v.push(("shadow_copies.csv", table(
+-            &["ID", "卷", "设备对象", "创建时间"],
+-            list.iter().map(|s| vec![s.id.clone(), s.volume.clone(), s.device.clone(), fmt(s.created)]).collect(),
+-        )));
+-    }
+-    v.push(("persistence.csv", table(
+-        &["类型", "名称", "位置", "命令", "目标文件", "签名", "启用", "时间", "风险", "原因", "附加信息"],
+-        r.persistence.iter().map(|i| vec![i.kind.label().into(), i.name.clone(), i.location.clone(), i.command.clone(), i.image.clone(), i.sign.label().into(), if i.enabled { "是" } else { "否" }.into(), fmt(i.time), i.risk.label().into(), i.reasons.join("；"), i.extra.clone()]).collect(),
+-    )));
+-    v.push(("accounts.csv", table(
+-        &["用户名", "全名", "RID", "管理员", "禁用", "最后登录", "登录次数", "密码使用天数", "所属组", "风险", "原因"],
+-        r.accounts.iter().map(|a| vec![a.name.clone(), a.full_name.clone(), a.rid.to_string(), if a.is_admin { "是" } else { "否" }.into(), if a.disabled { "是" } else { "否" }.into(), fmt(a.last_logon), a.num_logons.to_string(), a.pwd_age_days.to_string(), a.groups.join(", "), a.risk.label().into(), a.reasons.join("；")]).collect(),
+-    )));
+-    v.push(("events.csv", table(
+-        &["时间", "通道", "事件ID", "事件", "用户", "来源IP", "登录类型", "进程", "详情", "风险"],
+-        r.events.iter().map(|e| vec![fmt(e.time), e.channel.clone(), e.event_id.to_string(), e.title.clone(), e.user.clone(), e.source_ip.clone(), e.logon_type.clone(), e.process.clone(), e.detail.clone(), e.severity.label().into()]).collect(),
+-    )));
+-    v.push(("files.csv", table(
+-        &["类型", "文件名", "路径", "大小", "创建时间", "修改时间", "签名", "SHA256", "说明", "下载来源", "备用数据流", "风险", "原因"],
+-        r.files.iter().map(|f| vec![f.kind.label().into(), f.name.clone(), f.path.clone(), f.size.to_string(), fmt(f.created), fmt(f.modified), f.sign.label().into(), f.sha256.clone(), f.note.clone(), f.origin.clone(), f.streams.join("; "), f.risk.label().into(), f.reasons.join("；")]).collect(),
+-    )));
+-    if !r.marks.is_empty() {
+-        v.push(("marks.csv", table(
+-            &["模块", "对象", "标签", "备注", "标记时间", "记录标识"],
+-            r.marks.iter().map(|m| vec![m.category.clone(), m.object.clone(), m.tag.map(|t| t.label()).unwrap_or("").into(), m.note.clone(), fmt(Some(m.time)), m.key.clone()]).collect(),
+-        )));
+-    }
+-    v
+-}
+-
+-// ---------------------------------------------------------------- HTML
+-
+-fn base64(data: &[u8]) -> String {
+-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+-    for chunk in data.chunks(3) {
+-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+-        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+-        out.push(T[(n >> 18) as usize & 63] as char);
+-        out.push(T[(n >> 12) as usize & 63] as char);
+-        out.push(if chunk.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+-        out.push(if chunk.len() > 2 { T[n as usize & 63] as char } else { '=' });
+-    }
+-    out
+-}
+-
+-fn esc(s: &str) -> String {
+-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+-}
+-
+-fn sev_tag(s: Severity) -> String {
+-    let cls = match s {
+-        Severity::Critical => "crit",
+-        Severity::High => "high",
+-        Severity::Medium => "med",
+-        Severity::Low => "low",
+-        Severity::Info => "info",
+-    };
+-    format!("<span class=\"tag {cls}\">{}</span>", s.label())
+-}
+-
+-fn table_html(head: &[&str], rows: impl Iterator<Item = Vec<String>>) -> String {
+-    let mut s = String::from("<div class=\"tw\"><table><thead><tr>");
+-    for h in head {
+-        let _ = write!(s, "<th>{}</th>", esc(h));
+-    }
+-    s.push_str("</tr></thead><tbody>");
+-    for row in rows {
+-        s.push_str("<tr>");
+-        for cell in row {
+-            let _ = write!(s, "<td>{cell}</td>");
+-        }
+-        s.push_str("</tr>");
+-    }
+-    s.push_str("</tbody></table></div>");
+-    s
+-}
+-
+-pub fn html(r: &ScanReport) -> String {
+-    let h = &r.host;
+-    let score = r.baseline_score().map(|s| format!("{s}%")).unwrap_or("-".into());
+-    let mut body = String::new();
+-    let _ = write!(
+-        body,
+-        "<header>{}<h1>LovelyWinInspect 应急响应报告</h1><p>主机 <b>{}</b> · {} {} ({}) · IP {} · 采集时间 {} · 回溯 {} 天</p></header>",
+-        crate::assets::LOGO_SMALL_PNG
+-            .map(|b| format!("<img class=\"logo\" alt=\"logo\" src=\"data:image/png;base64,{}\">", base64(b)))
+-            .unwrap_or_default(),
+-        esc(&h.hostname), esc(&h.os_name), esc(&h.os_version), esc(&h.build), esc(&h.ip), fmt(r.finished.or(r.started)), r.lookback_days
+-    );
+-    let _ = write!(
+-        body,
+-        "<section class=\"stats\"><div><b>{}</b><span>高危及以上发现</span></div><div><b>{}</b><span>基线合规率</span></div><div><b>{}</b><span>可疑持久化项</span></div><div><b>{}</b><span>外联连接</span></div><div><b>{}</b><span>时间线事件</span></div></section>",
+-        r.count_findings(Severity::High),
+-        score,
+-        r.persistence.iter().filter(|p| p.risk >= Severity::Medium).count(),
+-        r.connections.iter().filter(|c| c.external && c.state != "LISTEN").count(),
+-        r.timeline.len()
+-    );
+-
+-    body.push_str("<h2>主机信息</h2>");
+-    body.push_str(&table_html(&["项目", "值"], [
+-        ("主机名", h.hostname.clone()), ("操作系统", format!("{} {} ({})", h.os_name, h.os_version, h.build)), ("系统类型", h.arch.clone()),
+-        ("IP / MAC", format!("{} / {}", h.ip, h.mac)), ("工作组/域", h.domain.clone()), ("当前用户", h.current_user.clone()),
+-        ("启动时间", fmt(h.boot_time)), ("安装时间", fmt(h.install_date)), ("时区", h.timezone.clone()), ("安全软件", format!("{} (实时防护: {})", h.av_product, if h.av_realtime == Some(true) { "开启" } else { "关闭" })),
+-    ].into_iter().map(|(k, v)| vec![esc(k), esc(&v)])));
+-
+-    if !r.log_gaps.is_empty() {
+-        let _ = write!(body, "<p class=\"warn\">⚠ 审计/日志配置不完整，日志类结论可能缺失：{}</p>", esc(&r.log_gaps.join("；")));
+-    }
+-    body.push_str("<h2>调查发现</h2>");
+-    body.push_str(&table_html(&["时间", "类型", "风险", "对象", "描述", "路径/目标", "战术", "处置建议"], r.findings.iter().map(|f| vec![
+-        fmt(f.time), f.category.label().into(), sev_tag(f.severity), esc(&f.object), esc(&f.title), esc(&f.target), f.tactic.map(|t| t.label()).unwrap_or("-").into(), esc(&f.advice),
+-    ])));
+-
+-    if !r.marks.is_empty() {
+-        body.push_str("<h2>分析人员研判标记</h2>");
+-        body.push_str(&table_html(&["模块", "对象", "标签", "备注", "标记时间"], r.marks.iter().map(|m| {
+-            let tag = match m.tag {
+-                Some(t) => {
+-                    let cls = match t { MarkTag::Malicious => "crit", MarkTag::Suspicious => "med", MarkTag::FalsePositive => "info", MarkTag::Handled => "pass" };
+-                    format!("<span class=\"tag {cls}\">{}</span>", t.label())
+-                }
+-                None => "-".into(),
+-            };
+-            vec![esc(&m.category), esc(&m.object), tag, esc(&m.note), fmt(Some(m.time))]
+-        })));
+-    }
+-
+-    body.push_str("<h2>入侵时间线</h2>");
+-    body.push_str(&table_html(&["时间", "来源", "风险", "战术", "事件", "详情"], r.timeline.iter().filter(|e| e.severity >= Severity::Low).take(1500).map(|e| vec![
+-        e.time.format("%Y-%m-%d %H:%M:%S").to_string(), esc(&e.source), sev_tag(e.severity), e.tactic.map(|t| t.label()).unwrap_or("-").into(), esc(&e.title), esc(&e.detail.chars().take(300).collect::<String>()),
+-    ])));
+-
+-    body.push_str("<h2>安全基线核查</h2>");
+-    body.push_str(&table_html(&["编号", "分类", "检查项", "期望值", "当前值", "结果", "加固建议"], r.baseline.iter().map(|b| {
+-        let cls = match b.status { CheckStatus::Pass => "pass", CheckStatus::Fail => "high", CheckStatus::Warn => "med", CheckStatus::Unknown => "info" };
+-        vec![esc(&b.id), esc(&b.group), esc(&b.title), esc(&b.expected), esc(&b.actual), format!("<span class=\"tag {cls}\">{}</span>", b.status.label()), esc(&b.advice)]
+-    })));
+-
+-    body.push_str("<h2>可疑进程</h2>");
+-    body.push_str(&table_html(&["PID", "进程", "风险", "签名", "用户", "父进程", "原因", "路径 / 命令行"], r.processes.iter().filter(|p| p.risk >= Severity::Low).map(|p| vec![
+-        p.pid.to_string(), esc(&p.name), sev_tag(p.risk), p.sign.label().into(), esc(&p.user), esc(&p.parent_name), esc(&p.reasons.join("；")), format!("{}<br><small>{}</small>", esc(&p.path), esc(&p.cmdline)),
+-    ])));
+-
+-    body.push_str("<h2>外联连接</h2>");
+-    body.push_str(&table_html(&["协议", "本地", "远程", "状态", "进程", "风险", "原因"], r.connections.iter().filter(|c| c.external && c.state != "LISTEN").map(|c| vec![
+-        esc(&c.proto),
+-        format!("{}:{}", esc(&c.local_addr), c.local_port),
+-        format!("{}:{}{}", esc(&c.remote_addr), c.remote_port, if c.domain.is_empty() { String::new() } else { format!("<br><small>{}</small>", esc(&c.domain)) }),
+-        esc(&c.state), format!("{} ({})", esc(&c.process), c.pid), sev_tag(c.risk), esc(&c.reasons.join("；")),
+-    ])));
+-
+-    body.push_str("<h2>ARP / 邻居表</h2>");
+-    body.push_str(&table_html(&["IP 地址", "MAC 地址", "接口", "状态", "网关", "风险", "说明"], r.neighbors.iter().map(|n| vec![
+-        esc(&n.ip), esc(&n.mac), esc(&n.interface), esc(&n.state), if n.is_gateway { "是" } else { "" }.into(), sev_tag(n.risk), esc(&n.reasons.join("；")),
+-    ])));
+-
+-    let dns_shown = 500;
+-    let _ = write!(body, "<h2>DNS 缓存（共 {} 条{}）</h2>", r.dns_cache.len(), if r.dns_cache.len() > dns_shown { format!("，此处列出前 {dns_shown} 条，完整内容见 CSV") } else { String::new() });
+-    body.push_str(&table_html(&["域名", "类型", "解析结果", "TTL", "风险", "原因"], r.dns_cache.iter().take(dns_shown).map(|d| vec![
+-        esc(&d.name), esc(&d.rtype), esc(&d.data), d.ttl.to_string(), sev_tag(d.risk), esc(&d.reasons.join("；")),
+-    ])));
+-
+-    body.push_str("<h2>持久化项（低风险及以上 / 非微软）</h2>");
+-    body.push_str(&table_html(&["类型", "名称", "风险", "签名", "命令", "原因", "时间"], r.persistence.iter().filter(|i| noteworthy_persist(i)).map(|i| vec![
+-        i.kind.label().into(), esc(&i.name), sev_tag(i.risk), i.sign.label().into(), esc(&i.command), esc(&i.reasons.join("；")), fmt(i.time),
+-    ])));
+-
+-    body.push_str("<h2>账户</h2>");
+-    body.push_str(&table_html(&["用户名", "RID", "管理员", "状态", "最后登录", "所属组", "风险", "原因"], r.accounts.iter().map(|a| vec![
+-        esc(&a.name), a.rid.to_string(), if a.is_admin { "是" } else { "否" }.into(), if a.disabled { "禁用" } else { "启用" }.into(), fmt(a.last_logon), esc(&a.groups.join(", ")), sev_tag(a.risk), esc(&a.reasons.join("；")),
+-    ])));
+-
+-    body.push_str("<h2>当前会话</h2>");
+-    body.push_str(&table_html(&["类型", "会话", "用户", "状态", "客户端", "来源地址", "风险", "说明"], r.sessions.iter().map(|s| vec![
+-        esc(&s.kind), s.id.to_string(), esc(&s.user), esc(&s.state), esc(&s.client), esc(&s.client_ip), sev_tag(s.risk), esc(&s.reasons.join("；")),
+-    ])));
+-
+-    body.push_str("<h2>文件痕迹（低风险及以上）</h2>");
+-    body.push_str(&table_html(&["类型", "文件", "风险", "修改时间", "SHA256", "原因"], r.files.iter().filter(|f| f.risk >= Severity::Low).map(|f| {
+-        let mut extra = Vec::new();
+-        if !f.origin.is_empty() {
+-            extra.push(format!("下载自 {}", f.origin));
+-        }
+-        if !f.streams.is_empty() {
+-            extra.push(format!("备用数据流: {}", f.streams.join(", ")));
+-        }
+-        let path = if extra.is_empty() { esc(&f.path) } else { format!("{}<br><small>{}</small>", esc(&f.path), esc(&extra.join(" · "))) };
+-        vec![f.kind.label().into(), path, sev_tag(f.risk), fmt(f.modified), esc(&f.sha256), esc(&f.reasons.join("；"))]
+-    })));
+-
+-    format!(
+-        r#"<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LovelyWinInspect 报告 - {}</title><style>
+-body{{font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;margin:0;background:#f4f6fa;color:#1f2329;font-size:13px}}
+-header{{background:#1f6feb;color:#fff;padding:24px 32px}}header .logo{{float:left;width:52px;height:52px;border-radius:12px;margin-right:14px;background:#fff}}header h1{{margin:0 0 6px;font-size:22px}}header p{{margin:0;opacity:.9}}
+-main{{padding:16px 32px 48px}}@media(max-width:700px){{main{{padding:12px 16px 32px}}header{{padding:18px 16px}}}}h2{{font-size:16px;margin:28px 0 10px}}
+-.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:16px}}.stats div{{background:#fff;border:1px solid #e4e8f0;border-radius:10px;padding:14px 16px}}.stats b{{display:block;font-size:26px}}.stats span{{color:#646a73}}
+-.tw{{overflow-x:auto;border:1px solid #e4e8f0;border-radius:8px;background:#fff}}table{{width:100%;min-width:760px;border-collapse:collapse;background:#fff}}th{{background:#f7f8fb;color:#646a73;font-weight:500;text-align:left;padding:8px 10px;border-bottom:1px solid #e4e8f0}}td{{padding:7px 10px;border-bottom:1px solid #eef1f6;vertical-align:top;word-break:break-all}}small{{color:#8f959e}}
+-.warn{{background:#fff1e0;color:#b45309;border-radius:8px;padding:10px 14px;margin:16px 0 0}}.tag{{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;white-space:nowrap}}.crit{{background:#efe9ff;color:#7c4dff}}.high{{background:#fdecec;color:#e5484d}}.med{{background:#fff1e0;color:#e8730c}}.low{{background:#e6eeff;color:#3370ff}}.info{{background:#eff1f5;color:#646a73}}.pass{{background:#e3f6e8;color:#2ea043}}
+-</style></head><body>{}</body></html>"#,
+-        esc(&h.hostname),
+-        body.replacen("</header>", "</header><main>", 1) + "</main>"
+-    )
+-}
+-
+-pub fn noteworthy_persist(i: &PersistItem) -> bool {
+-    if i.risk >= Severity::Low {
+-        return true;
+-    }
+-    match i.kind {
+-        PersistKind::Service => false,
+-        PersistKind::ScheduledTask => !i.name.to_ascii_lowercase().starts_with("\\microsoft\\"),
+-        PersistKind::Lsa | PersistKind::BootExecute | PersistKind::Accessibility | PersistKind::Winlogon | PersistKind::RootCert => false,
+-        _ => true,
+-    }
+-}
+-
+-// Persist only warnings actually reported by this exporter; absence in older packages is unknown.
+ fn write_export_warnings(dir: &Path, warnings: &[String]) -> Result<(), String> {
+     let value = serde_json::json!({"warnings": warnings});
+     let bytes = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+diff --git a/src/report_snapshot.rs b/src/report_snapshot.rs
+new file mode 100644
+index 0000000..d317511
+--- /dev/null
++++ b/src/report_snapshot.rs
+@@ -0,0 +1,288 @@
++//! Pure report rendering shared by the GUI and console worker.
++use std::fmt::Write as _;
++use crate::model::*;
++
++#[cfg(has_logo)]
++const LOGO_SMALL_PNG: Option<&[u8]> = Some(include_bytes!("../assets/logo_64.png"));
++#[cfg(not(has_logo))]
++const LOGO_SMALL_PNG: Option<&[u8]> = None;
++
++pub(crate) fn with_bom(s: &str) -> Vec<u8> {
++    let mut v = vec![0xEF, 0xBB, 0xBF];
++    v.extend_from_slice(s.as_bytes());
++    v
++}
++
++pub(crate) fn fmt(t: Option<Time>) -> String {
++    t.map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_default()
++}
++
++// ---------------------------------------------------------------- CSV
++
++fn csv_line(fields: &[String]) -> String {
++    let mut s = fields
++        .iter()
++        .map(|f| format!("\"{}\"", f.replace('"', "\"\"").replace(['\r', '\n'], " ")))
++        .collect::<Vec<_>>()
++        .join(",");
++    s.push_str("\r\n");
++    s
++}
++
++pub(crate) fn csv_tables(r: &ScanReport) -> Vec<(&'static str, Vec<u8>)> {
++    let mut v = Vec::new();
++    let table = |head: &[&str], rows: Vec<Vec<String>>| -> Vec<u8> {
++        let mut s = csv_line(&head.iter().map(|h| h.to_string()).collect::<Vec<_>>());
++        for row in rows {
++            s.push_str(&csv_line(&row));
++        }
++        with_bom(&s)
++    };
++    v.push(("findings.csv", table(
++        &["时间", "类型", "风险", "对象", "描述", "路径/目标", "ATT&CK 战术", "技术", "详情", "处置建议"],
++        r.findings.iter().map(|f| vec![fmt(f.time), f.category.label().into(), f.severity.label().into(), f.object.clone(), f.title.clone(), f.target.clone(), f.tactic.map(|t| t.label().to_string()).unwrap_or_default(), f.technique.clone(), f.detail.clone(), f.advice.clone()]).collect(),
++    )));
++    v.push(("baseline.csv", table(
++        &["编号", "分类", "检查项", "期望值", "当前值", "结果", "风险", "加固建议"],
++        r.baseline.iter().map(|b| vec![b.id.clone(), b.group.clone(), b.title.clone(), b.expected.clone(), b.actual.clone(), b.status.label().into(), b.severity.label().into(), b.advice.clone()]).collect(),
++    )));
++    v.push(("timeline.csv", table(
++        &["时间", "来源", "风险", "战术", "事件", "详情"],
++        r.timeline.iter().map(|e| vec![e.time.format("%Y-%m-%d %H:%M:%S").to_string(), e.source.clone(), e.severity.label().into(), e.tactic.map(|t| t.label().to_string()).unwrap_or_default(), e.title.clone(), e.detail.clone()]).collect(),
++    )));
++    v.push(("processes.csv", table(
++        &["PID", "PPID", "进程", "父进程", "用户", "启动时间", "签名", "外联数", "风险", "原因", "路径", "命令行"],
++        r.processes.iter().map(|p| vec![p.pid.to_string(), p.ppid.to_string(), p.name.clone(), p.parent_name.clone(), p.user.clone(), fmt(p.start_time), p.sign.label().into(), p.net_conns.to_string(), p.risk.label().into(), p.reasons.join("；"), p.path.clone(), p.cmdline.clone()]).collect(),
++    )));
++    v.push(("connections.csv", table(
++        &["协议", "本地地址", "本地端口", "远程地址", "远程端口", "域名(DNS 缓存)", "状态", "PID", "进程", "外联", "风险", "原因", "路径"],
++        r.connections.iter().map(|c| vec![c.proto.clone(), c.local_addr.clone(), c.local_port.to_string(), c.remote_addr.clone(), c.remote_port.to_string(), c.domain.clone(), c.state.clone(), c.pid.to_string(), c.process.clone(), if c.external { "是" } else { "否" }.into(), c.risk.label().into(), c.reasons.join("；"), c.path.clone()]).collect(),
++    )));
++    v.push(("dns_cache.csv", table(
++        &["域名", "类型", "解析结果", "TTL", "风险", "原因"],
++        r.dns_cache.iter().map(|d| vec![d.name.clone(), d.rtype.clone(), d.data.clone(), d.ttl.to_string(), d.risk.label().into(), d.reasons.join("；")]).collect(),
++    )));
++    v.push(("neighbors.csv", table(
++        &["IP 地址", "MAC 地址", "接口", "状态", "静态", "网关", "风险", "原因"],
++        r.neighbors.iter().map(|n| vec![n.ip.clone(), n.mac.clone(), n.interface.clone(), n.state.clone(), if n.is_static { "是" } else { "否" }.into(), if n.is_gateway { "是" } else { "否" }.into(), n.risk.label().into(), n.reasons.join("；")]).collect(),
++    )));
++    if let Some(list) = &r.shadow_copies {
++        v.push(("shadow_copies.csv", table(
++            &["ID", "卷", "设备对象", "创建时间"],
++            list.iter().map(|s| vec![s.id.clone(), s.volume.clone(), s.device.clone(), fmt(s.created)]).collect(),
++        )));
++    }
++    v.push(("persistence.csv", table(
++        &["类型", "名称", "位置", "命令", "目标文件", "签名", "启用", "时间", "风险", "原因", "附加信息"],
++        r.persistence.iter().map(|i| vec![i.kind.label().into(), i.name.clone(), i.location.clone(), i.command.clone(), i.image.clone(), i.sign.label().into(), if i.enabled { "是" } else { "否" }.into(), fmt(i.time), i.risk.label().into(), i.reasons.join("；"), i.extra.clone()]).collect(),
++    )));
++    v.push(("accounts.csv", table(
++        &["用户名", "全名", "RID", "管理员", "禁用", "最后登录", "登录次数", "密码使用天数", "所属组", "风险", "原因"],
++        r.accounts.iter().map(|a| vec![a.name.clone(), a.full_name.clone(), a.rid.to_string(), if a.is_admin { "是" } else { "否" }.into(), if a.disabled { "是" } else { "否" }.into(), fmt(a.last_logon), a.num_logons.to_string(), a.pwd_age_days.to_string(), a.groups.join(", "), a.risk.label().into(), a.reasons.join("；")]).collect(),
++    )));
++    v.push(("events.csv", table(
++        &["时间", "通道", "事件ID", "事件", "用户", "来源IP", "登录类型", "进程", "详情", "风险"],
++        r.events.iter().map(|e| vec![fmt(e.time), e.channel.clone(), e.event_id.to_string(), e.title.clone(), e.user.clone(), e.source_ip.clone(), e.logon_type.clone(), e.process.clone(), e.detail.clone(), e.severity.label().into()]).collect(),
++    )));
++    v.push(("files.csv", table(
++        &["类型", "文件名", "路径", "大小", "创建时间", "修改时间", "签名", "SHA256", "说明", "下载来源", "备用数据流", "风险", "原因"],
++        r.files.iter().map(|f| vec![f.kind.label().into(), f.name.clone(), f.path.clone(), f.size.to_string(), fmt(f.created), fmt(f.modified), f.sign.label().into(), f.sha256.clone(), f.note.clone(), f.origin.clone(), f.streams.join("; "), f.risk.label().into(), f.reasons.join("；")]).collect(),
++    )));
++    if !r.marks.is_empty() {
++        v.push(("marks.csv", table(
++            &["模块", "对象", "标签", "备注", "标记时间", "记录标识"],
++            r.marks.iter().map(|m| vec![m.category.clone(), m.object.clone(), m.tag.map(|t| t.label()).unwrap_or("").into(), m.note.clone(), fmt(Some(m.time)), m.key.clone()]).collect(),
++        )));
++    }
++    v
++}
++
++// ---------------------------------------------------------------- HTML
++
++fn base64(data: &[u8]) -> String {
++    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
++    for chunk in data.chunks(3) {
++        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
++        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
++        out.push(T[(n >> 18) as usize & 63] as char);
++        out.push(T[(n >> 12) as usize & 63] as char);
++        out.push(if chunk.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
++        out.push(if chunk.len() > 2 { T[n as usize & 63] as char } else { '=' });
++    }
++    out
++}
++
++fn esc(s: &str) -> String {
++    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
++}
++
++fn sev_tag(s: Severity) -> String {
++    let cls = match s {
++        Severity::Critical => "crit",
++        Severity::High => "high",
++        Severity::Medium => "med",
++        Severity::Low => "low",
++        Severity::Info => "info",
++    };
++    format!("<span class=\"tag {cls}\">{}</span>", s.label())
++}
++
++fn table_html(head: &[&str], rows: impl Iterator<Item = Vec<String>>) -> String {
++    let mut s = String::from("<div class=\"tw\"><table><thead><tr>");
++    for h in head {
++        let _ = write!(s, "<th>{}</th>", esc(h));
++    }
++    s.push_str("</tr></thead><tbody>");
++    for row in rows {
++        s.push_str("<tr>");
++        for cell in row {
++            let _ = write!(s, "<td>{cell}</td>");
++        }
++        s.push_str("</tr>");
++    }
++    s.push_str("</tbody></table></div>");
++    s
++}
++
++pub fn html(r: &ScanReport) -> String {
++    let h = &r.host;
++    let score = r.baseline_score().map(|s| format!("{s}%")).unwrap_or("-".into());
++    let mut body = String::new();
++    let _ = write!(
++        body,
++        "<header>{}<h1>LovelyWinInspect 应急响应报告</h1><p>主机 <b>{}</b> · {} {} ({}) · IP {} · 采集时间 {} · 回溯 {} 天</p></header>",
++        LOGO_SMALL_PNG
++            .map(|b| format!("<img class=\"logo\" alt=\"logo\" src=\"data:image/png;base64,{}\">", base64(b)))
++            .unwrap_or_default(),
++        esc(&h.hostname), esc(&h.os_name), esc(&h.os_version), esc(&h.build), esc(&h.ip), fmt(r.finished.or(r.started)), r.lookback_days
++    );
++    let _ = write!(
++        body,
++        "<section class=\"stats\"><div><b>{}</b><span>高危及以上发现</span></div><div><b>{}</b><span>基线合规率</span></div><div><b>{}</b><span>可疑持久化项</span></div><div><b>{}</b><span>外联连接</span></div><div><b>{}</b><span>时间线事件</span></div></section>",
++        r.count_findings(Severity::High),
++        score,
++        r.persistence.iter().filter(|p| p.risk >= Severity::Medium).count(),
++        r.connections.iter().filter(|c| c.external && c.state != "LISTEN").count(),
++        r.timeline.len()
++    );
++
++    body.push_str("<h2>主机信息</h2>");
++    body.push_str(&table_html(&["项目", "值"], [
++        ("主机名", h.hostname.clone()), ("操作系统", format!("{} {} ({})", h.os_name, h.os_version, h.build)), ("系统类型", h.arch.clone()),
++        ("IP / MAC", format!("{} / {}", h.ip, h.mac)), ("工作组/域", h.domain.clone()), ("当前用户", h.current_user.clone()),
++        ("启动时间", fmt(h.boot_time)), ("安装时间", fmt(h.install_date)), ("时区", h.timezone.clone()), ("安全软件", format!("{} (实时防护: {})", h.av_product, if h.av_realtime == Some(true) { "开启" } else { "关闭" })),
++    ].into_iter().map(|(k, v)| vec![esc(k), esc(&v)])));
++
++    if !r.log_gaps.is_empty() {
++        let _ = write!(body, "<p class=\"warn\">⚠ 审计/日志配置不完整，日志类结论可能缺失：{}</p>", esc(&r.log_gaps.join("；")));
++    }
++    body.push_str("<h2>调查发现</h2>");
++    body.push_str(&table_html(&["时间", "类型", "风险", "对象", "描述", "路径/目标", "战术", "处置建议"], r.findings.iter().map(|f| vec![
++        fmt(f.time), f.category.label().into(), sev_tag(f.severity), esc(&f.object), esc(&f.title), esc(&f.target), f.tactic.map(|t| t.label()).unwrap_or("-").into(), esc(&f.advice),
++    ])));
++
++    if !r.marks.is_empty() {
++        body.push_str("<h2>分析人员研判标记</h2>");
++        body.push_str(&table_html(&["模块", "对象", "标签", "备注", "标记时间"], r.marks.iter().map(|m| {
++            let tag = match m.tag {
++                Some(t) => {
++                    let cls = match t { MarkTag::Malicious => "crit", MarkTag::Suspicious => "med", MarkTag::FalsePositive => "info", MarkTag::Handled => "pass" };
++                    format!("<span class=\"tag {cls}\">{}</span>", t.label())
++                }
++                None => "-".into(),
++            };
++            vec![esc(&m.category), esc(&m.object), tag, esc(&m.note), fmt(Some(m.time))]
++        })));
++    }
++
++    body.push_str("<h2>入侵时间线</h2>");
++    body.push_str(&table_html(&["时间", "来源", "风险", "战术", "事件", "详情"], r.timeline.iter().filter(|e| e.severity >= Severity::Low).take(1500).map(|e| vec![
++        e.time.format("%Y-%m-%d %H:%M:%S").to_string(), esc(&e.source), sev_tag(e.severity), e.tactic.map(|t| t.label()).unwrap_or("-").into(), esc(&e.title), esc(&e.detail.chars().take(300).collect::<String>()),
++    ])));
++
++    body.push_str("<h2>安全基线核查</h2>");
++    body.push_str(&table_html(&["编号", "分类", "检查项", "期望值", "当前值", "结果", "加固建议"], r.baseline.iter().map(|b| {
++        let cls = match b.status { CheckStatus::Pass => "pass", CheckStatus::Fail => "high", CheckStatus::Warn => "med", CheckStatus::Unknown => "info" };
++        vec![esc(&b.id), esc(&b.group), esc(&b.title), esc(&b.expected), esc(&b.actual), format!("<span class=\"tag {cls}\">{}</span>", b.status.label()), esc(&b.advice)]
++    })));
++
++    body.push_str("<h2>可疑进程</h2>");
++    body.push_str(&table_html(&["PID", "进程", "风险", "签名", "用户", "父进程", "原因", "路径 / 命令行"], r.processes.iter().filter(|p| p.risk >= Severity::Low).map(|p| vec![
++        p.pid.to_string(), esc(&p.name), sev_tag(p.risk), p.sign.label().into(), esc(&p.user), esc(&p.parent_name), esc(&p.reasons.join("；")), format!("{}<br><small>{}</small>", esc(&p.path), esc(&p.cmdline)),
++    ])));
++
++    body.push_str("<h2>外联连接</h2>");
++    body.push_str(&table_html(&["协议", "本地", "远程", "状态", "进程", "风险", "原因"], r.connections.iter().filter(|c| c.external && c.state != "LISTEN").map(|c| vec![
++        esc(&c.proto),
++        format!("{}:{}", esc(&c.local_addr), c.local_port),
++        format!("{}:{}{}", esc(&c.remote_addr), c.remote_port, if c.domain.is_empty() { String::new() } else { format!("<br><small>{}</small>", esc(&c.domain)) }),
++        esc(&c.state), format!("{} ({})", esc(&c.process), c.pid), sev_tag(c.risk), esc(&c.reasons.join("；")),
++    ])));
++
++    body.push_str("<h2>ARP / 邻居表</h2>");
++    body.push_str(&table_html(&["IP 地址", "MAC 地址", "接口", "状态", "网关", "风险", "说明"], r.neighbors.iter().map(|n| vec![
++        esc(&n.ip), esc(&n.mac), esc(&n.interface), esc(&n.state), if n.is_gateway { "是" } else { "" }.into(), sev_tag(n.risk), esc(&n.reasons.join("；")),
++    ])));
++
++    let dns_shown = 500;
++    let _ = write!(body, "<h2>DNS 缓存（共 {} 条{}）</h2>", r.dns_cache.len(), if r.dns_cache.len() > dns_shown { format!("，此处列出前 {dns_shown} 条，完整内容见 CSV") } else { String::new() });
++    body.push_str(&table_html(&["域名", "类型", "解析结果", "TTL", "风险", "原因"], r.dns_cache.iter().take(dns_shown).map(|d| vec![
++        esc(&d.name), esc(&d.rtype), esc(&d.data), d.ttl.to_string(), sev_tag(d.risk), esc(&d.reasons.join("；")),
++    ])));
++
++    body.push_str("<h2>持久化项（低风险及以上 / 非微软）</h2>");
++    body.push_str(&table_html(&["类型", "名称", "风险", "签名", "命令", "原因", "时间"], r.persistence.iter().filter(|i| noteworthy_persist(i)).map(|i| vec![
++        i.kind.label().into(), esc(&i.name), sev_tag(i.risk), i.sign.label().into(), esc(&i.command), esc(&i.reasons.join("；")), fmt(i.time),
++    ])));
++
++    body.push_str("<h2>账户</h2>");
++    body.push_str(&table_html(&["用户名", "RID", "管理员", "状态", "最后登录", "所属组", "风险", "原因"], r.accounts.iter().map(|a| vec![
++        esc(&a.name), a.rid.to_string(), if a.is_admin { "是" } else { "否" }.into(), if a.disabled { "禁用" } else { "启用" }.into(), fmt(a.last_logon), esc(&a.groups.join(", ")), sev_tag(a.risk), esc(&a.reasons.join("；")),
++    ])));
++
++    body.push_str("<h2>当前会话</h2>");
++    body.push_str(&table_html(&["类型", "会话", "用户", "状态", "客户端", "来源地址", "风险", "说明"], r.sessions.iter().map(|s| vec![
++        esc(&s.kind), s.id.to_string(), esc(&s.user), esc(&s.state), esc(&s.client), esc(&s.client_ip), sev_tag(s.risk), esc(&s.reasons.join("；")),
++    ])));
++
++    body.push_str("<h2>文件痕迹（低风险及以上）</h2>");
++    body.push_str(&table_html(&["类型", "文件", "风险", "修改时间", "SHA256", "原因"], r.files.iter().filter(|f| f.risk >= Severity::Low).map(|f| {
++        let mut extra = Vec::new();
++        if !f.origin.is_empty() {
++            extra.push(format!("下载自 {}", f.origin));
++        }
++        if !f.streams.is_empty() {
++            extra.push(format!("备用数据流: {}", f.streams.join(", ")));
++        }
++        let path = if extra.is_empty() { esc(&f.path) } else { format!("{}<br><small>{}</small>", esc(&f.path), esc(&extra.join(" · "))) };
++        vec![f.kind.label().into(), path, sev_tag(f.risk), fmt(f.modified), esc(&f.sha256), esc(&f.reasons.join("；"))]
++    })));
++
++    format!(
++        r#"<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LovelyWinInspect 报告 - {}</title><style>
++body{{font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;margin:0;background:#f4f6fa;color:#1f2329;font-size:13px}}
++header{{background:#1f6feb;color:#fff;padding:24px 32px}}header .logo{{float:left;width:52px;height:52px;border-radius:12px;margin-right:14px;background:#fff}}header h1{{margin:0 0 6px;font-size:22px}}header p{{margin:0;opacity:.9}}
++main{{padding:16px 32px 48px}}@media(max-width:700px){{main{{padding:12px 16px 32px}}header{{padding:18px 16px}}}}h2{{font-size:16px;margin:28px 0 10px}}
++.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:16px}}.stats div{{background:#fff;border:1px solid #e4e8f0;border-radius:10px;padding:14px 16px}}.stats b{{display:block;font-size:26px}}.stats span{{color:#646a73}}
++.tw{{overflow-x:auto;border:1px solid #e4e8f0;border-radius:8px;background:#fff}}table{{width:100%;min-width:760px;border-collapse:collapse;background:#fff}}th{{background:#f7f8fb;color:#646a73;font-weight:500;text-align:left;padding:8px 10px;border-bottom:1px solid #e4e8f0}}td{{padding:7px 10px;border-bottom:1px solid #eef1f6;vertical-align:top;word-break:break-all}}small{{color:#8f959e}}
++.warn{{background:#fff1e0;color:#b45309;border-radius:8px;padding:10px 14px;margin:16px 0 0}}.tag{{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;white-space:nowrap}}.crit{{background:#efe9ff;color:#7c4dff}}.high{{background:#fdecec;color:#e5484d}}.med{{background:#fff1e0;color:#e8730c}}.low{{background:#e6eeff;color:#3370ff}}.info{{background:#eff1f5;color:#646a73}}.pass{{background:#e3f6e8;color:#2ea043}}
++</style></head><body>{}</body></html>"#,
++        esc(&h.hostname),
++        body.replacen("</header>", "</header><main>", 1) + "</main>"
++    )
++}
++
++pub fn noteworthy_persist(i: &PersistItem) -> bool {
++    if i.risk >= Severity::Low {
++        return true;
++    }
++    match i.kind {
++        PersistKind::Service => false,
++        PersistKind::ScheduledTask => !i.name.to_ascii_lowercase().starts_with("\\microsoft\\"),
++        PersistKind::Lsa | PersistKind::BootExecute | PersistKind::Accessibility | PersistKind::Winlogon | PersistKind::RootCert => false,
++        _ => true,
++    }
++}
++
++// Persist only warnings actually reported by this exporter; absence in older packages is unknown.
+diff --git a/src/worker/mod.rs b/src/worker/mod.rs
+new file mode 100644
+index 0000000..303a2a8
+--- /dev/null
++++ b/src/worker/mod.rs
+@@ -0,0 +1,399 @@
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::{Component, Path, PathBuf, Prefix};
++use std::process::ExitCode;
++use std::time::Instant;
++
++use chrono::{Local, Utc};
++use serde_json::{Value, json};
++
++use crate::collect;
++use crate::model::{ScanReport, Stage, StageLog, StageStatus};
++
++mod output;
++#[cfg(test)]
++mod tests;
++
++const VERSION: &str = "1.0.0";
++const UPSTREAM_COMMIT: &str = "525087c48a96967705936ed2de3c736385e69931";
++const NAME: &str = "LovelyWinInspect";
++const FILE_LIMIT: usize = 32 * 1024 * 1024;
++
++#[derive(Debug, PartialEq, Eq)]
++struct Options {
++    run_id: String,
++    run_dir: PathBuf,
++    days: u32,
++    attachments: bool,
++    evtx: bool,
++}
++
++#[derive(Debug, PartialEq, Eq)]
++enum Command {
++    Describe,
++    Collect(Options),
++}
++
++fn valid_uuid(id: &str) -> bool {
++    id.len() == 36
++        && id.bytes().enumerate().all(|(i, b)| {
++            if [8, 13, 18, 23].contains(&i) {
++                b == b'-'
++            } else {
++                b.is_ascii_hexdigit()
++            }
++        })
++        && (id.eq_ignore_ascii_case("00000000-0000-0000-0000-000000000000")
++            || id.eq_ignore_ascii_case("ffffffff-ffff-ffff-ffff-ffffffffffff")
++            || (matches!(id.as_bytes()[14], b'1'..=b'8')
++                && matches!(
++                    id.as_bytes()[19].to_ascii_lowercase(),
++                    b'8' | b'9' | b'a' | b'b'
++                )))
++}
++
++fn valid_run_dir(path: &Path) -> bool {
++    let mut components = path.components();
++    let prefix = matches!(components.next(), Some(Component::Prefix(p)) if
++        matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_) | Prefix::UNC(..) | Prefix::VerbatimUNC(..)));
++    path.is_absolute()
++        && prefix
++        && path.parent().is_some()
++        && components.all(|c| match c {
++            Component::RootDir => true,
++            Component::Normal(s) => {
++                let s = s.to_string_lossy();
++                !s.contains([':', '\0']) && !s.ends_with(['.', ' '])
++            }
++            _ => false,
++        })
++}
++
++fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, &'static str> {
++    let mut args = args.into_iter();
++    match args.next().as_deref().and_then(|s| s.to_str()) {
++        Some("--describe") if args.next().is_none() => return Ok(Command::Describe),
++        Some("collect") => {}
++        _ => return Err("expected --describe or collect"),
++    }
++    let (mut run_id, mut run_dir, mut days) = (None, None, None);
++    let (mut attachments, mut evtx) = (false, false);
++    while let Some(arg) = args.next() {
++        match arg.to_str() {
++            Some("--run-id") if run_id.is_none() => {
++                let id = args
++                    .next()
++                    .and_then(|a| a.into_string().ok())
++                    .ok_or("invalid --run-id")?;
++                if !valid_uuid(&id) {
++                    return Err("invalid --run-id");
++                }
++                run_id = Some(id);
++            }
++            Some("--run-dir") if run_dir.is_none() => {
++                let path = PathBuf::from(args.next().ok_or("missing --run-dir value")?);
++                if !valid_run_dir(&path) {
++                    return Err("--run-dir must be an absolute directory");
++                }
++                run_dir = Some(path);
++            }
++            Some("--days") if days.is_none() => {
++                let value = args
++                    .next()
++                    .and_then(|a| a.into_string().ok())
++                    .ok_or("invalid --days")?;
++                if !value.bytes().all(|b| b.is_ascii_digit()) {
++                    return Err("invalid --days");
++                }
++                days = Some(
++                    value
++                        .parse::<u32>()
++                        .ok()
++                        .filter(|&n| n > 0)
++                        .ok_or("invalid --days")?,
++                );
++            }
++            Some("--attachments") if !attachments => attachments = true,
++            Some("--evtx") if !evtx => evtx = true,
++            _ => return Err("unknown or duplicate collect argument"),
++        }
++    }
++    if evtx && !attachments {
++        return Err("--evtx requires --attachments");
++    }
++    Ok(Command::Collect(Options {
++        run_id: run_id.ok_or("missing --run-id")?,
++        run_dir: run_dir.ok_or("missing --run-dir")?,
++        days: days.ok_or("missing --days")?,
++        attachments,
++        evtx,
++    }))
++}
++
++fn key(stage: Stage) -> &'static str {
++    match stage {
++        Stage::Host => "host",
++        Stage::Registry => "registry",
++        Stage::Process => "process",
++        Stage::Network => "network",
++        Stage::Persistence => "persistence",
++        Stage::Account => "account",
++        Stage::EventLog => "event_log",
++        Stage::File => "file",
++        Stage::Baseline => "baseline",
++        Stage::Analysis => "analysis",
++    }
++}
++
++fn timestamp() -> String {
++    Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
++}
++
++fn describe() -> Value {
++    json!({
++        "protocol": "wininspect-worker-jsonl",
++        "protocolVersion": VERSION,
++        "worker": {
++            "name": NAME, "version": env!("CARGO_PKG_VERSION"),
++            "upstreamCommit": UPSTREAM_COMMIT, "subsystem": "console",
++        },
++        "platform": "win32",
++        "capabilities": {
++            "collect": true, "attachments": true, "evtx": true,
++            "structuredProgress": true, "diagnosticsSidecar": true, "responseActions": false,
++        },
++        "stages": Stage::ALL.map(|s| json!({"key": key(s), "label": s.label()})),
++    })
++}
++
++fn write_line(out: &mut impl Write, value: &Value) -> io::Result<()> {
++    let mut bytes = serde_json::to_vec(value)?;
++    bytes.push(b'\n');
++    out.write_all(&bytes)?;
++    out.flush()
++}
++
++struct Wire<W> {
++    out: W,
++    seq: u64,
++    start: Instant,
++}
++
++impl<W: Write> Wire<W> {
++    fn send(&mut self, options: &Options, mut event: Value) -> io::Result<()> {
++        self.seq += 1;
++        event["protocolVersion"] = json!(VERSION);
++        event["runId"] = json!(options.run_id);
++        event["seq"] = json!(self.seq);
++        event["timestamp"] = json!(timestamp());
++        event["elapsedMs"] = json!(self.start.elapsed().as_millis().to_string());
++        write_line(&mut self.out, &event)
++    }
++}
++
++fn short(text: &str) -> String {
++    let mut units = 0;
++    text.chars()
++        .take_while(|ch| {
++            units += ch.len_utf16();
++            units <= 1024
++        })
++        .collect()
++}
++
++fn source(stage: Stage, id: &str, label: &str, status: &str, detail: Option<&str>) -> Value {
++    let mut value = json!({"stage": key(stage), "sourceId": id, "label": label, "status": status});
++    if let Some(detail) = detail {
++        value["detail"] = json!(detail);
++    }
++    value
++}
++
++// Keep the existing projection, but do not infer successful reads from an empty array.
++fn collect_stage(stage: Stage, report: &mut ScanReport, sources: &mut Vec<Value>) -> String {
++    let summary = collect::run_stage_with(
++        stage,
++        report,
++        |days| {
++            collect::eventlog::collect_observed(days, |index, channel, status, count, detail| {
++                let mut row = source(
++                    stage,
++                    &format!("query-{index}-{status}"),
++                    channel,
++                    status,
++                    detail.as_deref(),
++                );
++                if let Some(n) = count {
++                    row["recordCount"] = json!(n.to_string());
++                }
++                if status == "truncated" {
++                    row["truncated"] = json!(true);
++                }
++                sources.push(row);
++            })
++        },
++        collect::baseline::run_read_only,
++    );
++    match stage {
++        Stage::EventLog | Stage::Analysis => {}
++        Stage::Baseline => sources.push(source(
++            stage,
++            "secedit",
++            "本地安全策略导出",
++            "unsupported",
++            Some("Console Worker 不运行可能在运行目录之外写日志的 secedit；相关项按未知记录。"),
++        )),
++        _ => {}
++    }
++    if !matches!(stage, Stage::EventLog | Stage::Analysis) {
++        sources.push(source(
++            stage,
++            "legacy-source-observability",
++            stage.label(),
++            "unsupported",
++            Some(
++                "固定采集器未逐源返回读取结果；报告保留已取得数据，但不将缺失或空结果解释为正常。",
++            ),
++        ));
++    }
++    summary
++}
++
++fn issues(sources: &[Value]) -> usize {
++    sources
++        .iter()
++        .filter(|s| {
++            !matches!(s["status"].as_str(), Some("ok" | "empty"))
++                || s["truncated"].as_bool() == Some(true)
++        })
++        .count()
++}
++
++fn run<W: Write>(
++    options: &Options,
++    out: W,
++    mut stage: impl FnMut(Stage, &mut ScanReport, &mut Vec<Value>) -> String,
++    bundle: impl FnOnce(&Path, &ScanReport, &[u8], bool, &mut Vec<Value>) -> io::Result<()>,
++) -> io::Result<u8> {
++    let mut wire = Wire {
++        out,
++        seq: 0,
++        start: Instant::now(),
++    };
++    wire.send(options, json!({
++        "kind": "started", "days": options.days, "attachments": options.attachments, "evtx": options.evtx,
++    }))?;
++    let output_dir = match output::prepare(&options.run_dir) {
++        Ok(path) => path,
++        Err(error) => {
++            eprintln!("Worker run directory: {error}");
++            wire.send(
++                options,
++                json!({
++                    "kind": "terminal", "outcome": "failed",
++                    "errorCode": "RUN_DIRECTORY", "errorMessage": short(&error.to_string()),
++                }),
++            )?;
++            return Ok(1);
++        }
++    };
++    let mut report = ScanReport {
++        tool: format!("{NAME} {}", env!("CARGO_PKG_VERSION")),
++        lookback_days: options.days,
++        started: Some(Local::now()),
++        ..Default::default()
++    };
++    let mut sources = Vec::new();
++    for step in Stage::ALL {
++        let start = Local::now();
++        let elapsed = Instant::now();
++        let next = sources.len();
++        let summary = stage(step, &mut report, &mut sources);
++        let count = issues(&sources[next..]);
++        report.stages.push(StageLog {
++            stage: step,
++            status: StageStatus::Done,
++            started: Some(start),
++            elapsed_ms: elapsed.elapsed().as_millis() as u64,
++            summary: summary.clone(),
++        });
++        wire.send(options, json!({
++            "kind": "stage", "stage": key(step), "status": if count > 0 { "partial" } else { "done" },
++            "summary": short(&summary), "sourceIssues": count.to_string(),
++        }))?;
++    }
++    report.finished = Some(Local::now());
++    let published = publish(options, &output_dir, &report, &mut sources, bundle);
++    let (terminal, code) = match published {
++        Ok(terminal) => (terminal, 0),
++        Err(error) => {
++            eprintln!("Worker artifact publication: {error}");
++            (
++                json!({"kind": "terminal", "outcome": "failed",
++                "errorCode": "ARTIFACT_WRITE", "errorMessage": short(&error.to_string())}),
++                1,
++            )
++        }
++    };
++    wire.send(options, terminal)?;
++    Ok(code)
++}
++
++fn publish(
++    opts: &Options,
++    root: &Path,
++    report: &ScanReport,
++    sources: &mut Vec<Value>,
++    bundle: impl FnOnce(&Path, &ScanReport, &[u8], bool, &mut Vec<Value>) -> io::Result<()>,
++) -> io::Result<Value> {
++    let bytes = serde_json::to_vec_pretty(report)?;
++    let mut terminal = json!({
++        "kind": "terminal",
++        "report": output::publish_ref(root, "collection.json", &bytes)?,
++    });
++    if opts.attachments {
++        match bundle(root, report, &bytes, opts.evtx, sources) {
++            Ok(()) => terminal["bundle"] = json!({"relativePath": "worker-output/bundle"}),
++            Err(e) => sources.push(source(
++                Stage::Analysis,
++                "bundle",
++                "附件包",
++                "error",
++                Some(&e.to_string()),
++            )),
++        }
++    }
++    let diagnostics = serde_json::to_vec(&json!({
++        "protocolVersion": VERSION, "runId": opts.run_id, "generatedAt": timestamp(),
++        "sources": sources,
++    }))?;
++    terminal["diagnostics"] = output::publish_ref(root, "diagnostics.json", &diagnostics)?;
++    let partial = issues(sources) > 0 || !report.errors.is_empty() || !report.log_gaps.is_empty();
++    terminal["outcome"] = json!(if partial { "partial" } else { "complete" });
++    if partial {
++        terminal["summary"] = json!("部分来源不可读、受限或未能确认完整性；见诊断旁车与报告。");
++    }
++    Ok(terminal)
++}
++
++pub fn main() -> ExitCode {
++    let command = match parse(std::env::args_os().skip(1)) {
++        Ok(command) => command,
++        Err(e) => {
++            eprintln!("LovelyWinInspectWorker: {e}");
++            return ExitCode::from(2);
++        }
++    };
++    let stdout = io::stdout();
++    let result = match command {
++        Command::Describe => write_line(&mut stdout.lock(), &describe()).map(|_| 0),
++        Command::Collect(options) => run(&options, stdout.lock(), collect_stage, output::bundle),
++    };
++    match result {
++        Ok(code) => ExitCode::from(code),
++        Err(e) => {
++            eprintln!("LovelyWinInspectWorker: {e}");
++            ExitCode::FAILURE
++        }
++    }
++}
+diff --git a/src/worker/output.rs b/src/worker/output.rs
+new file mode 100644
+index 0000000..fd8c4dd
+--- /dev/null
++++ b/src/worker/output.rs
+@@ -0,0 +1,197 @@
++use std::fs::{self, File, OpenOptions};
++use std::io::{self, Read, Write};
++use std::os::windows::fs::MetadataExt;
++use std::path::{Path, PathBuf};
++
++use serde_json::{Value, json};
++use sha2::{Digest, Sha256};
++use windows::Win32::Storage::FileSystem::{
++    FILE_ATTRIBUTE_REPARSE_POINT, MOVEFILE_WRITE_THROUGH, MoveFileExW,
++};
++use windows::core::PCWSTR;
++
++use super::{FILE_LIMIT, source};
++use crate::collect::eventlog;
++use crate::model::{ScanReport, Stage};
++use crate::report_snapshot;
++
++const OUTPUT: &str = "worker-output";
++const CHANNELS: &[&str] = &[
++    "Security",
++    "System",
++    "Application",
++    "Microsoft-Windows-PowerShell/Operational",
++    "Windows PowerShell",
++    "Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational",
++    "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational",
++    "Microsoft-Windows-Windows Defender/Operational",
++    "Microsoft-Windows-TaskScheduler/Operational",
++    "Microsoft-Windows-WMI-Activity/Operational",
++];
++
++pub(super) fn prepare(root: &Path) -> io::Result<PathBuf> {
++    // The application supplies a private directory. Walk from the root before creating anything.
++    for ancestor in root.ancestors().collect::<Vec<_>>().into_iter().rev() {
++        let data = fs::symlink_metadata(ancestor)?;
++        if !data.is_dir() || data.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidInput,
++                "run directory contains a non-directory or reparse point",
++            ));
++        }
++    }
++    let output = root.join(OUTPUT);
++    fs::create_dir(&output)?;
++    Ok(output)
++}
++
++fn move_new(from: &Path, to: &Path) -> io::Result<()> {
++    use std::os::windows::ffi::OsStrExt;
++    let wide = |path: &Path| {
++        path.as_os_str()
++            .encode_wide()
++            .chain([0])
++            .collect::<Vec<_>>()
++    };
++    let from = wide(from);
++    let to = wide(to);
++    // No REPLACE_EXISTING or COPY_ALLOWED: never overwrite another object or move volumes.
++    unsafe {
++        MoveFileExW(
++            PCWSTR(from.as_ptr()),
++            PCWSTR(to.as_ptr()),
++            MOVEFILE_WRITE_THROUGH,
++        )
++    }
++    .map_err(io::Error::other)
++}
++
++fn publish_file(root: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
++    let tmp = root.join(format!("{name}.tmp"));
++    let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
++    let written = file.write_all(bytes).and_then(|()| file.sync_all());
++    drop(file);
++    let result = written.and_then(|()| move_new(&tmp, &root.join(name)));
++    if result.is_err() {
++        let _ = fs::remove_file(tmp);
++    }
++    result
++}
++
++pub(super) fn publish_ref(root: &Path, name: &str, bytes: &[u8]) -> io::Result<Value> {
++    if bytes.is_empty() || bytes.len() > FILE_LIMIT {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "worker result must be 1 B to 32 MiB",
++        ));
++    }
++    publish_file(root, name, bytes)?;
++    Ok(json!({
++        "relativePath": format!("{OUTPUT}/{name}"), "sizeBytes": bytes.len().to_string(),
++        "sha256": format!("{:x}", Sha256::digest(bytes)),
++    }))
++}
++
++fn manifest_record(manifest: &mut String, relative: &str, size: u64, sha256: &str) {
++    use std::fmt::Write as _;
++    let _ = writeln!(manifest, "{relative}\t{size}\t{sha256}");
++}
++
++fn bundle_bytes(root: &Path, name: &str, bytes: &[u8], manifest: &mut String) -> io::Result<()> {
++    publish_file(root, name, bytes)?;
++    manifest_record(
++        manifest,
++        name,
++        bytes.len() as u64,
++        &format!("{:x}", Sha256::digest(bytes)),
++    );
++    Ok(())
++}
++
++fn file_digest(path: &Path) -> io::Result<(u64, String)> {
++    let mut file = File::open(path)?;
++    let mut hash = Sha256::new();
++    let mut buffer = [0; 32 * 1024];
++    let mut size = 0u64;
++    loop {
++        let n = file.read(&mut buffer)?;
++        if n == 0 {
++            break;
++        }
++        size += n as u64;
++        hash.update(&buffer[..n]);
++    }
++    Ok((size, format!("{:x}", hash.finalize())))
++}
++
++/// Build only snapshot-derived artifacts plus explicitly requested original event logs.
++pub(super) fn bundle(
++    root: &Path,
++    report: &ScanReport,
++    bytes: &[u8],
++    evtx: bool,
++    sources: &mut Vec<Value>,
++) -> io::Result<()> {
++    let staging = root.join("bundle.tmp");
++    fs::create_dir(&staging)?;
++    let mut manifest = String::from("LovelyWinInspect 证据清单\n\n文件\t大小\tSHA256\n");
++    bundle_bytes(&staging, "report.json", bytes, &mut manifest)?;
++    bundle_bytes(
++        &staging,
++        "report.html",
++        report_snapshot::html(report).as_bytes(),
++        &mut manifest,
++    )?;
++    fs::create_dir(staging.join("csv"))?;
++    for (name, bytes) in report_snapshot::csv_tables(report) {
++        bundle_bytes(&staging, &format!("csv/{name}"), &bytes, &mut manifest)?;
++    }
++    let mut warnings = Vec::new();
++    if evtx {
++        fs::create_dir(staging.join("evtx"))?;
++        for (index, channel) in CHANNELS.iter().enumerate() {
++            let name = format!("evtx/{}.evtx", channel.replace(['/', ' '], "_"));
++            let path = staging.join(&name);
++            match eventlog::export_evtx_result(channel, &path) {
++                Ok(()) => {
++                    OpenOptions::new().write(true).open(&path)?.sync_all()?;
++                    let (size, hash) = file_digest(&path)?;
++                    manifest_record(&mut manifest, &name, size, &hash);
++                    sources.push(source(
++                        Stage::EventLog,
++                        &format!("evtx-{index}"),
++                        channel,
++                        "ok",
++                        None,
++                    ));
++                }
++                Err(e) => {
++                    let (status, detail) = eventlog::observe_windows_error(&e);
++                    if path.is_file() {
++                        fs::remove_file(&path)?;
++                    }
++                    warnings.push(format!("{channel}: {detail}"));
++                    sources.push(source(
++                        Stage::EventLog,
++                        &format!("evtx-{index}"),
++                        channel,
++                        status,
++                        Some(&detail),
++                    ));
++                }
++            }
++        }
++    }
++    bundle_bytes(
++        &staging,
++        "export_warnings.json",
++        &serde_json::to_vec(&json!({"warnings": warnings}))?,
++        &mut manifest,
++    )?;
++    publish_file(
++        &staging,
++        "manifest_sha256.txt",
++        &report_snapshot::with_bom(&manifest),
++    )?;
++    move_new(&staging, &root.join("bundle"))
++}
+diff --git a/src/worker/tests.rs b/src/worker/tests.rs
+new file mode 100644
+index 0000000..f12fc5b
+--- /dev/null
++++ b/src/worker/tests.rs
+@@ -0,0 +1,258 @@
++use super::*;
++use std::fs;
++use std::sync::atomic::{AtomicU32, Ordering};
++
++const ID: &str = "11223344-1234-4567-8123-112233445566";
++
++struct Temp(PathBuf);
++impl Temp {
++    fn new() -> Self {
++        static COUNTER: AtomicU32 = AtomicU32::new(0);
++        let root = std::env::temp_dir().join(format!(
++            "lwi-worker-{}-{}-测试",
++            std::process::id(),
++            COUNTER.fetch_add(1, Ordering::Relaxed)
++        ));
++        fs::create_dir(&root).unwrap();
++        Self(root)
++    }
++}
++
++impl Drop for Temp {
++    fn drop(&mut self) {
++        fs::remove_dir_all(&self.0).unwrap();
++    }
++}
++
++fn args(items: &[&str]) -> Result<Command, &'static str> {
++    parse(items.iter().map(OsString::from))
++}
++
++#[test]
++fn describes_a_single_utf8_line_with_exact_stages_and_no_actions() {
++    let mut bytes = Vec::new();
++    write_line(&mut bytes, &describe()).unwrap();
++    assert_eq!(bytes.iter().filter(|&&b| b == b'\n').count(), 1);
++    assert_eq!(bytes[0], b'{');
++    let v: Value = serde_json::from_slice(&bytes).unwrap();
++    assert_eq!(v["worker"]["subsystem"], "console");
++    assert_eq!(v["capabilities"]["responseActions"], false);
++    assert_eq!(v["stages"].as_array().unwrap().len(), Stage::ALL.len());
++    assert_eq!(
++        v["stages"][6],
++        json!({"key": "event_log", "label": "系统日志"})
++    );
++    assert_eq!(args(&["--describe"]), Ok(Command::Describe));
++    assert!(args(&["--describe", "collect"]).is_err());
++}
++
++#[test]
++fn validates_all_arguments_before_collection() {
++    for days in ["1", "4294967295"] {
++        assert!(matches!(
++            args(&["collect", "--run-id", ID, "--run-dir", r"C:\证据结果", "--days", days, "--attachments", "--evtx"]),
++            Ok(Command::Collect(o)) if o.days.to_string() == days && o.attachments && o.evtx
++        ));
++    }
++    for days in ["0", "4294967296", "-1", "+1", "1.5", ""] {
++        assert!(
++            args(&[
++                "collect",
++                "--run-id",
++                ID,
++                "--run-dir",
++                r"C:\fixture",
++                "--days",
++                days
++            ])
++            .is_err()
++        );
++    }
++    for dir in [
++        "relative",
++        r"C:relative",
++        r"\not-absolute",
++        r"\\.\C:\fixture",
++        r"C:\",
++        r"C:\root\..\elsewhere",
++    ] {
++        assert!(
++            args(&["collect", "--run-id", ID, "--run-dir", dir, "--days", "1"]).is_err(),
++            "{dir}"
++        );
++    }
++    for id in [
++        "wrong",
++        "11223344-1234-0567-8123-112233445566",
++        "11223344-1234-4567-7123-112233445566",
++    ] {
++        assert!(
++            args(&[
++                "collect",
++                "--run-id",
++                id,
++                "--run-dir",
++                r"C:\fixture",
++                "--days",
++                "1"
++            ])
++            .is_err()
++        );
++    }
++    let valid = [
++        "collect",
++        "--run-id",
++        ID,
++        "--run-dir",
++        r"C:\fixture",
++        "--days",
++        "1",
++    ];
++    for tail in [
++        vec!["--evtx"],
++        vec!["--days", "2"],
++        vec!["--attachments", "--attachments"],
++        vec!["--unknown"],
++    ] {
++        assert!(args(&[valid.to_vec(), tail].concat()).is_err());
++    }
++    assert!(args(&valid[..6]).is_err());
++    assert!(collect::util::days_ago(u32::MAX) < collect::util::days_ago(1));
++}
++
++fn opts(root: &Temp) -> Options {
++    Options {
++        run_id: ID.into(),
++        run_dir: root.0.clone(),
++        days: 1,
++        attachments: true,
++        evtx: false,
++    }
++}
++
++#[test]
++fn publishes_synthetic_snapshot_and_diagnostics_after_ordered_frames() {
++    let root = Temp::new();
++    let options = opts(&root);
++    let mut wire = Vec::new();
++    let code = run(
++        &options,
++        &mut wire,
++        |stage, report, sources| {
++            if matches!(stage, Stage::Host) {
++                report.host.hostname = "夹具".into();
++            }
++            if matches!(stage, Stage::EventLog) {
++                for (i, status) in [
++                    "ok",
++                    "empty",
++                    "access-denied",
++                    "channel-missing",
++                    "truncated",
++                    "parse-failed",
++                    "unsupported",
++                    "error",
++                ]
++                .iter()
++                .enumerate()
++                {
++                    sources.push(source(stage, &format!("test-{i}"), "fixture", status, None));
++                }
++            }
++            "合成阶段".into()
++        },
++        output::bundle,
++    )
++    .unwrap();
++    assert_eq!(code, 0);
++    let text = std::str::from_utf8(&wire).unwrap();
++    assert!(text.ends_with('\n'));
++    let frames: Vec<Value> = text
++        .lines()
++        .map(|s| serde_json::from_str(s).unwrap())
++        .collect();
++    assert_eq!(frames.len(), 12);
++    for (i, frame) in frames.iter().enumerate() {
++        assert_eq!(frame["seq"], i + 1);
++        assert_eq!(frame["runId"], ID);
++        assert!(frame["elapsedMs"].as_str().unwrap().parse::<u64>().is_ok());
++    }
++    assert_eq!(frames[0]["kind"], "started");
++    for (frame, stage) in frames[1..11].iter().zip(Stage::ALL) {
++        assert_eq!(frame["kind"], "stage");
++        assert_eq!(frame["stage"], key(stage));
++    }
++    assert_eq!(frames[7]["sourceIssues"], "6");
++    let terminal = &frames[11];
++    assert_eq!(terminal["kind"], "terminal");
++    assert_eq!(terminal["outcome"], "partial");
++    use sha2::{Digest, Sha256};
++    let read_ref = |name: &str| {
++        let v = &terminal[name];
++        let bytes = fs::read(root.0.join(v["relativePath"].as_str().unwrap())).unwrap();
++        assert_eq!(v["sizeBytes"], bytes.len().to_string());
++        assert_eq!(v["sha256"], format!("{:x}", Sha256::digest(&bytes)));
++        bytes
++    };
++    let bytes = read_ref("report");
++    let report: ScanReport = serde_json::from_slice(&bytes).unwrap();
++    assert_eq!(report.host.hostname, "夹具");
++    assert_eq!(report.stages.len(), 10);
++    let diag: Value = serde_json::from_slice(&read_ref("diagnostics")).unwrap();
++    assert_eq!(diag["runId"], ID);
++    assert_eq!(diag["sources"].as_array().unwrap().len(), 8);
++    let bundle = root
++        .0
++        .join(terminal["bundle"]["relativePath"].as_str().unwrap());
++    assert_eq!(fs::read(bundle.join("report.json")).unwrap(), bytes);
++    let manifest = fs::read_to_string(bundle.join("manifest_sha256.txt")).unwrap();
++    assert!(manifest.contains(&format!(
++        "report.json\t{}\t{}",
++        bytes.len(),
++        terminal["report"]["sha256"].as_str().unwrap()
++    )));
++    assert!(!root.0.join("worker-output/bundle.tmp").exists());
++    assert!(!root.0.join("worker-output/collection.json.tmp").exists());
++}
++
++#[test]
++fn refuses_existing_run_output_and_never_overwrites_published_results() {
++    let root = Temp::new();
++    let nested = output::prepare(&root.0).unwrap();
++    assert!(output::prepare(&root.0).is_err());
++    let mut wire = Vec::new();
++    assert_eq!(
++        run(
++            &opts(&root),
++            &mut wire,
++            |_, _, _| panic!("must not collect when preparation fails"),
++            |_, _, _, _, _| unreachable!(),
++        )
++        .unwrap(),
++        1
++    );
++    let frames: Vec<Value> = std::str::from_utf8(&wire)
++        .unwrap()
++        .lines()
++        .map(|line| serde_json::from_str(line).unwrap())
++        .collect();
++    assert_eq!(frames.len(), 2);
++    assert_eq!(frames[0]["kind"], "started");
++    assert_eq!(frames[1]["kind"], "terminal");
++    assert_eq!(frames[1]["outcome"], "failed");
++    assert_eq!(frames[1]["errorCode"], "RUN_DIRECTORY");
++    assert!(output::publish_ref(&nested, "collection.json", b"").is_err());
++    output::publish_ref(&nested, "collection.json", b"original").unwrap();
++    assert!(output::publish_ref(&nested, "collection.json", b"replacement").is_err());
++    assert_eq!(
++        fs::read(nested.join("collection.json")).unwrap(),
++        b"original"
++    );
++    assert!(!nested.join("collection.json.tmp").exists());
++    fs::write(nested.join("diagnostics.json.tmp"), b"previous").unwrap();
++    assert!(output::publish_ref(&nested, "diagnostics.json", b"new").is_err());
++    assert_eq!(
++        fs::read(nested.join("diagnostics.json.tmp")).unwrap(),
++        b"previous"
++    );
++}
+diff --git a/src/worker_main.rs b/src/worker_main.rs
+new file mode 100644
+index 0000000..2b8c054
+--- /dev/null
++++ b/src/worker_main.rs
+@@ -0,0 +1,14 @@
++#![windows_subsystem = "console"]
++// These are the same read-only collectors, model and renderers used by the GUI.
++// Deliberately do not include actions, fallback, assets, settings, theme, UI or update.
++#![allow(dead_code)]
++
++mod analysis;
++mod collect;
++mod model;
++mod report_snapshot;
++mod worker;
++
++fn main() -> std::process::ExitCode {
++    worker::main()
++}
