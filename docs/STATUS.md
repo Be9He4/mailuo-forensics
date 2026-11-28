@@ -4,7 +4,9 @@
 
 **2026-11-28 · 基于 `main` 的 `d915561`。** 第 27 份锁定补丁为独立 x64 Console `LovelyWinInspectResponse.exe` 增加实时目标签发、Windows 防火墙规则／缓存对账、15 个确认动作的无写预检、身份复核和执行后回读。生产桌面默认只读；用户核对当前主机、令牌及锁定摘要后，授权单次预检，再确认指纹。采集 Worker 仍报告 `responseActions: false`，旧 GUI 与 SQLite schema v10 不变。
 
-25 项 Rust 单元／合成测试、原生只读探针、Electron 45.0.0 的生产只读拦截／合成执行闭环／生产原生预检、强制原生模式的 `pnpm check` 及 27 份补丁 CRLF 回放均通过。生产原生探针展示确认指纹后取消，未派发执行。W4-2B 全部原生动作与生产端口开发及合成验证完成，已具备 VM-3B 隔离提权真机验收条件。本阶段真实 Windows 处置写入 **0 次**；WI14 真机写验收 **0／19，未运行**。[协议](acceptance/WI-W4-RESPONSE-PROTOCOL.md) · [验证回执](../.work/w4-2b-20261128/w4-2b-result.json)
+27 项 Rust 单元／合成测试、原生只读探针、Electron 45.0.0 的生产只读拦截／合成执行闭环／生产原生预检、强制原生模式的 `pnpm check` 及 27 份补丁 CRLF 回放均通过。防火墙库存保留其他所有者的规则，但只用当前主机及用户的自有持久规则对账；服务停止回读区分已停、停止中和未确认。生产原生探针展示确认指纹后取消，未派发执行。W4-2B 全部原生动作与生产端口开发及合成验证完成，已具备 VM-3B 隔离提权真机验收条件。本阶段真实 Windows 处置写入 **0 次**；WI14 真机写验收 **0／19，未运行**。[协议](acceptance/WI-W4-RESPONSE-PROTOCOL.md) · [验证回执](../.work/w4-2b-20261128/w4-2b-result.json)
+
+> VM-3B 预检补充：已将固定 `packages/adapters/native/win32-x64/file-attributes.exe` 摘要（`592d0bfd373342485f1556cb7322cc16d5c394d1897ff80641ec1e6304f521cf`）同步登记至 `baseline.lock.json`（`fileAttributesArtifact`），使三件套摘要均可在基线锁中统一核验。
 
 ### W4-2A（历史）：只读原生入口与桌面合成闭环
 

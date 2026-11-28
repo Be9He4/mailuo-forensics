@@ -735,7 +735,7 @@
     {
       "source": "LovelyWinInspect",
       "path": "third-party/patches/wininspect-w4-response-actions.patch",
-      "sha256": "24d190b6a96f5e3d98cdcd5c768fdac14b865e1fdef84738f44f0a485a7acc25",
+      "sha256": "48894b56265da13dcb311fb8a16b28530b9bb0925f9ed030fd5c39871fae06bf",
       "files": {
         "src/response_main.rs": {
           "sha256Lf": "5c03982c3af7f8f277c6d951abe7ba9ac2891419bd5c70a1597806a7ccfea020"
@@ -756,13 +756,13 @@
           "sha256Lf": "876f8263683dbac9fd8d7a6bfeb43049bce6cf54e347b8fcd6f2287cc8c2639b"
         },
         "src/response_actions/policy.rs": {
-          "sha256Lf": "3c0f1545a6270e84a278535bf127f868ae38bf2598c1582312e9daa19f47a896"
+          "sha256Lf": "076570450ca76120ba6341261e56eb931f4f5260dcd8e6c3a08f04def068e168"
         },
         "src/response_actions/registry.rs": {
           "sha256Lf": "e7c4cf4af1e4b0821311a1cd947309fcdaece85f1a1a2af7faaa336ca80595d6"
         },
         "src/response_actions/services.rs": {
-          "sha256Lf": "e70dc970f7d407c9a64f02438ce80a46c7acd37bc57aeea9eed9039b8500c39a"
+          "sha256Lf": "02e95f515054e0b58e3472bf421d233a15ff1298ec7e925bb54e419870e91699"
         }
       }
     }
@@ -800,6 +800,10 @@
   },
   "responseArtifact": {
     "path": ".work/w4-2b-20261128/LovelyWinInspectResponse.exe",
-    "sha256": "702180a05cc495cdbc4abeee6e242379b70b7f4042164d662ff640976b1b9fdd"
+    "sha256": "40b319d4f9376b644ac45864a1739172d01bf31ccc9f560f3c79de37233b0a91"
+  },
+  "fileAttributesArtifact": {
+    "path": "packages/adapters/native/win32-x64/file-attributes.exe",
+    "sha256": "592d0bfd373342485f1556cb7322cc16d5c394d1897ff80641ec1e6304f521cf"
   }
 }
