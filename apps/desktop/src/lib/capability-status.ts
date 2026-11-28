@@ -1,5 +1,5 @@
 // Each row is a desktop entry point. The platform scope follows the matching ledger in STATUS.md.
-type Verification = 'both' | 'linux' | 'limited';
+type Verification = 'both' | 'linux' | 'windows' | 'limited';
 type Group = readonly [Verification, string, readonly number[]];
 
 const groups = [
@@ -60,8 +60,8 @@ const groups = [
   ['limited', '任务中心 → 取消正在运行的原生任务', [132]],
   ['limited', '案件概览 → 工作区案件会话 / 原生派生案件', [138, 139, 140, 141, 144, 145]],
   ['limited', '检材搜索 → 准备索引（核对索引发布）', [152]],
-  ['limited', '检材分析 → 添加检材 → 物理磁盘枚举', [11]],
-  ['limited', '检材分析 → 案件检材 → 只读挂载与共享', [90, 91, 92, 93, 94, 95, 96, 97]],
+  ['windows', '检材分析 → 添加检材 → 物理磁盘枚举', [11]],
+  ['windows', '检材分析 → 案件检材 → 只读挂载与共享', [90, 91, 92, 93, 94, 95, 96, 97]],
 ] as const satisfies readonly Group[];
 
 export const capabilityEntries = groups.flatMap(([verification, entry, ids]) =>
@@ -73,15 +73,10 @@ export const capabilityEntries = groups.flatMap(([verification, entry, ids]) =>
 );
 
 export const capabilityById = new Map(capabilityEntries.map((item) => [item.id, item]));
-export const e6cCapabilities = new Set([
-  'LC-011',
-  ...Array.from({ length: 8 }, (_, i) => 'LC-0' + (90 + i)),
-]);
-export const e6cVerification =
-  '已有端到端入口与受控契约／非提权边界验证；真实物理盘读取、Dokany 挂载与 SMB 共享需授权隔离 Windows 环境实测。';
 export const capabilityLabels = {
   both: '双平台已验',
   linux: 'Linux 差分已验 · Windows 待复验',
+  windows: 'Windows x64 · 隔离 VM 实测通过',
   limited: '平台范围见验证回执',
 } satisfies Record<Verification, string>;
 

@@ -31,7 +31,7 @@ describe('desktop capability matrix', () => {
     });
   });
 
-  it('records E6-B and maps the entire inventory with Windows-specific E6-C limited', () => {
+  it('records E6-B and maps the entire inventory with E6-C verified on Windows', () => {
     for (const id of ['050', '051', '052'])
       expect(capabilityById.get(`LC-${id}`)?.verification).toBe('linux');
     for (const id of ['111', '112'])
@@ -49,13 +49,13 @@ describe('desktop capability matrix', () => {
       'LC-096',
       'LC-097',
     ])
-      expect(capabilityById.get(id)?.verification, id).toBe('limited');
+      expect(capabilityById.get(id)?.verification, id).toBe('windows');
   });
 
   it('matches the complete STATUS.md integration ledger, including platform scope', () => {
     const status = readFileSync(new URL('../docs/STATUS.md', import.meta.url), 'utf8');
     const ledger = status.split('### U2 能力矩阵接入台账')[1]?.split('台账共接入')[0] ?? '';
-    const documented = [...ledger.matchAll(/^\| (both|linux|limited) \| ([\d ]+) \|/gm)].flatMap(
+    const documented = [...ledger.matchAll(/^\| (both|linux|windows|limited) \| ([\d ]+) \|/gm)].flatMap(
       ([, verification, numbers]) =>
         numbers!.split(' ').map((number) => `LC-${number}:${verification}`),
     );

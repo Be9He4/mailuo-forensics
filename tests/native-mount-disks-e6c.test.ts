@@ -50,24 +50,49 @@ const disk = {
   model: null,
   is_removable: false,
 };
+const wireDisk = {
+  path: disk.path,
+  display: disk.display,
+  sizeBytes: disk.size_bytes,
+  sectorSize: disk.sector_size,
+  model: disk.model,
+  isRemovable: disk.is_removable,
+};
+const wireShare = {
+  mountId,
+  shareName: share.share_name,
+  localPath: share.local_path,
+  uncPath: share.unc_path,
+  running: true,
+};
+const wireView = {
+  id: mountId,
+  imageId: view.image_id,
+  rootNodeId: view.root_node_id,
+  mountPoint: local,
+  running: true,
+  share: null,
+};
 const commands = [
-  ['disks.list', 'disks list', {}, disk],
+  ['disks.list', 'disks list', {}, [wireDisk], [{ ...disk, sector_size: '4096' }]],
   [
     'mounts.create',
     'mounts create',
     { imageId: 'image-0', nodeId: 'root', mountPoint: local },
+    wireView,
     view,
   ],
-  ['mounts.delete', 'mounts delete', { mountId }, null],
-  ['mounts.list', 'mounts list', {}, [view]],
-  ['mounts.share', 'mounts share', { mountId, shareName: 'LC_trial' }, share],
-  ['mounts.unshare', 'mounts unshare', { mountId }, null],
-  ['mounts.pointsGet', 'mounts points get', {}, local],
-  ['mounts.pointsList', 'mounts points list', {}, [local]],
+  ['mounts.delete', 'mounts delete', { mountId }, null, null],
+  ['mounts.list', 'mounts list', {}, [{ ...wireView, share: wireShare }], [{ ...view, share }]],
+  ['mounts.share', 'mounts share', { mountId, shareName: 'LC_trial' }, wireShare, share],
+  ['mounts.unshare', 'mounts unshare', { mountId }, null, null],
+  ['mounts.pointsGet', 'mounts points get', {}, local, local],
+  ['mounts.pointsList', 'mounts points list', {}, [local], [local]],
   [
     'mounts.pointsCreate',
     'mounts points create',
     { root: 'D:\\scratch', imageId: 'image-0', name: 'point' },
+    'D:\\scratch\\image-0\\point',
     'D:\\scratch\\image-0\\point',
   ],
 ] as const;
@@ -112,12 +137,9 @@ it.each(requests)('checks request shape: $operation', (request) => {
 
 it.each(commands)(
   'maps %s, validates the reply and preserves native errors',
-  async (op, cmd, args, result) => {
-    const raw = op === 'disks.list' ? [disk] : result;
+  async (op, cmd, args, raw, expected) => {
     const send = vi.fn().mockResolvedValue(raw);
-    expect(await runMountDisk({ request: send }, op, args)).toEqual(
-      op === 'disks.list' ? [{ ...disk, sector_size: '4096' }] : raw,
-    );
+    expect(await runMountDisk({ request: send }, op, args)).toEqual(expected);
     expect(send).toHaveBeenCalledWith(
       cmd,
       args,
@@ -137,16 +159,16 @@ it.each(commands)(
 );
 
 it('decodes full u64 and u32 source fields without trusting rounded Numbers', () => {
-  const line = JSON.stringify([disk]).replace('"18446744073709551615"', '18446744073709551615');
+  const line = JSON.stringify([wireDisk]).replace('"18446744073709551615"', '18446744073709551615');
   expect(nativeMountResponses['disks.list'].parse(parseLosslessJson(line))).toEqual([
     { ...disk, sector_size: '4096' },
   ]);
   for (const invalid of [Number.MAX_SAFE_INTEGER + 1, '-1', '1e5', '18446744073709551616'])
     expect(
-      nativeMountResponses['disks.list'].safeParse([{ ...disk, size_bytes: invalid }]).success,
+      nativeMountResponses['disks.list'].safeParse([{ ...wireDisk, sizeBytes: invalid }]).success,
     ).toBe(false);
   expect(
-    nativeMountResponses['disks.list'].safeParse([{ ...disk, sector_size: '4294967296' }]).success,
+    nativeMountResponses['disks.list'].safeParse([{ ...wireDisk, sectorSize: '4294967296' }]).success,
   ).toBe(false);
   expect(() => requireWindowsMounts('linux')).toThrow(
     expect.objectContaining({ code: 'PLATFORM_UNSUPPORTED' }),
@@ -157,8 +179,8 @@ it('does not admit external paths or unknown IDs and passes a confirmed share na
   const send = vi
     .fn()
     .mockResolvedValueOnce([local])
-    .mockResolvedValueOnce(view)
-    .mockResolvedValueOnce(share)
+    .mockResolvedValueOnce(wireView)
+    .mockResolvedValueOnce(wireShare)
     .mockResolvedValueOnce(null);
   const mounts = new NativeMountSession({ request: send });
   const current = () => {};
@@ -204,7 +226,7 @@ it('rolls back a successful mount arriving from a superseded view', async () => 
   const rejected = expect(pending).rejects.toMatchObject({ code: 'NATIVE_VIEW_CHANGED' });
   await entered.promise;
   current = false;
-  reply.resolve(view);
+  reply.resolve(wireView);
   await rejected;
   await mounts.close();
   expect(send.mock.calls.map(([cmd]) => cmd)).toEqual([
@@ -295,7 +317,7 @@ describe.skipIf(process.platform !== 'win32')(
         }
       | undefined;
     let closeFault: AppError | undefined;
-    const nativeReplies = [view, { ...view, id: 'second-mount' }];
+    const nativeReplies = [wireView, { ...wireView, id: 'second-mount' }];
     let nextMount = 0;
     beforeEach(async () => {
       root = await mkdtemp(join(tmpdir(), 'lc-e6c-lifecycle-'));
@@ -343,7 +365,7 @@ describe.skipIf(process.platform !== 'win32')(
       });
     });
     afterEach(async () => {
-      held?.response.resolve(view);
+      held?.response.resolve(wireView);
       await app?.close().catch(() => undefined);
       await rm(root, { recursive: true, force: true });
     });
@@ -382,7 +404,7 @@ describe.skipIf(process.platform !== 'win32')(
       await expect(call({ operation: 'mounts.list', evidenceId: owner.id })).rejects.toMatchObject({
         code: 'ENGINE_SESSION_CLOSED',
       });
-      held.response.resolve(view);
+      held.response.resolve(wireView);
       await Promise.all([rejected, releasing]);
       spy.mockRestore();
       expect(send.mock.calls.map(([op]) => op).slice(-2)).toEqual([

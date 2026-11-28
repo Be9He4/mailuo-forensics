@@ -5,8 +5,6 @@ import { recognitionBuild, type EngineModules } from '@contracts';
 import {
   capabilityById,
   capabilityLabels,
-  e6cCapabilities,
-  e6cVerification,
   recognitionFeatureLabel,
 } from '../lib/capability-status';
 import { moduleSummaries } from '../lib/native-summary';
@@ -258,11 +256,11 @@ const domainCounts = computed(() => {
             </td>
             <td>
               <template v-if="capability">
-                <UiStatus :tone="capability.verification === 'both' ? 'ok' : 'neutral'"
+                <UiStatus
+                  :tone="['both', 'windows'].includes(capability.verification) ? 'ok' : 'neutral'"
                   >已接入</UiStatus
                 >
-                <small v-if="e6cCapabilities.has(item.id)">limited · {{ e6cVerification }}</small>
-                <small v-else>{{ capabilityLabels[capability.verification] }}</small>
+                <small>{{ capabilityLabels[capability.verification] }}</small>
               </template>
               <UiStatus v-else tone="unverified">已盘点（待接入）</UiStatus>
             </td>

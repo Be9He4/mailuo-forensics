@@ -119,7 +119,26 @@
 
 ### E6-C：Windows 物理磁盘与只读挂载
 
-**2026-11-27 · 第 5 步。** LovelyCarve 台账接入 **153／153**（31 `both`、93 `linux`、29 `limited`）。本阶段九项均为 `limited`：桌面入口与受控契约已接通，提权和驱动成功态另验。
+**2026-11-28 · VM-2：[9／9 项通过](../.work/vm-e6c-mount-disks-20261127/vm-2-acceptance.json)。** VMware Windows 11 企业版 LTSC x64（10.0.26100）；[MSI 安装和驱动回执](../.work/vm-e6c-mount-disks-20261127/elevated-d96287f7/elevated-result.json)记录有效 Authenticode 签名、安装退出码 0 和 `dokan2` 服务运行；系统 DLL／SYS 均为 Dokany 2.0.6.1000。提权复验继续使用相同的 Windows x64 Release CLI，`MAILUO_LC_CLI` 路径和 SHA-256 均与第 3 步基线一致。能力矩阵仅将这九项标为 Windows x64 实测通过。
+
+| 编号 | 真机验收证据 |
+| --- | --- |
+| LC-011 | 普通令牌 CLI 返回空数组，应用明确报 `DISK_ENUMERATION_INCONCLUSIVE`；管理员令牌 CLI、应用和桌面一致显示 `\\.\PhysicalDrive0`、VMware Virtual NVMe Disk、429496729600 字节、512 字节／扇区、不可移动。容量在应用中为精确十进制字符串；u64 极值另由 JSONL 契约测试校验。二次确认后没有自动添加检材、任务或采集记录。 |
+| LC-090 | 在 `H:\` 与专用 NTFS 空目录挂载同一合成 FAT12 卷，`KNOWN.TXT`（56 字节）逐字节一致；创建新文件和以写权限打开已有文件均被拒绝。 |
+| LC-091 | 卸载后盘符不可访问，NTFS 挂载点恢复为空目录；应用和 CLI 均不再列出已卸载项。 |
+| LC-092 | `mounts list` 核对挂载前为空、挂载后为运行中、共享时有共享记录、取消共享后本地挂载仍在、卸载后为空。 |
+| LC-093 | 盘符与 NTFS 目录均成功创建 SMB 共享；`net share` 可见，本机 UNC 读回相同字节，拒绝创建文件与写权限打开。 |
+| LC-094 | 取消共享后 `net share` 找不到该名称，UNC 返回 Win32 67（`ERROR_BAD_NET_NAME`）；本地挂载保留到显式卸载。 |
+| LC-095 | 应用与 CLI 同时推荐 `H:\`，实际用该盘符挂载成功。 |
+| LC-096 | 应用与 CLI 的可用盘符清单一致；实挂后 `H:\` 从清单消失，卸载后重新出现。 |
+| LC-097 | 应用拒绝证据根、工作区和程序目录；专用 NTFS 空目录可以挂载、读取和拒写，卸载后恢复为空目录。 |
+
+- **生命周期：** 释放检材会话、关闭案件和生产 Electron 正常退出分别在挂载与 SMB 存活时触发；各自挂载及共享均被撤销，无残留。[主回执](../.work/vm-e6c-mount-disks-20261127/elevated-afcb54e4/live-result.json)含释放和退出；关案在新会话重新创建专用挂载点后[单独通过](../.work/vm-e6c-mount-disks-20261127/elevated-b3e06513/live-result.json)，补齐主回执中使用已释放会话的挂载点导致的单项失败。模拟清理故障与 `mount-cleanup.jsonl` 由既有契约测试覆盖。
+- **生产 Electron 45.0.0：** 真实 IPC，`0 pageErrors`。[枚举](../.work/vm-e6c-mount-disks-20261127/elevated-afcb54e4/02-disks-admin.png) · [盘符共享](../.work/vm-e6c-mount-disks-20261127/elevated-afcb54e4/04-smb-shared.png) · [取消共享](../.work/vm-e6c-mount-disks-20261127/elevated-afcb54e4/05-smb-revoked.png) · [盘符卸载](../.work/vm-e6c-mount-disks-20261127/elevated-afcb54e4/06-drive-unmounted.png) · [NTFS 文件夹挂载](../.work/vm-e6c-mount-disks-20261127/elevated-afcb54e4/07-folder-mounted.png)。两轮合成 FAT12 源镜像 SHA-256 前后均为 `0cb45b3d3dd1c7def0518fefb10db537a492b66fa3f074dab4622a0274e42d9f`。未写真实物理磁盘、未扫描宿主业务数据、未执行 WI14。
+- **真机发现并修复：** 固定 CLI v3 的成功回包是 camelCase；应用此前按 snake_case 校验，导致提权枚举和实际挂载被误报 `ENGINE_SCHEMA`。现按 CLI 字段校验并转换为原应用接口字段，未改 schema v10、固定 CLI 或 25 份上游补丁。[首轮失败回执](../.work/vm-e6c-mount-disks-20261127/elevated-d96287f7/live-result.json)。
+- **最终基线：** [`pnpm check`](../.work/vm-e6c-mount-disks-20261127/pnpm-check-final.log) 通过（598 项通过、3 项跳过）；[上游补丁校验](../.work/vm-e6c-mount-disks-20261127/upstream-patches-continued.log)通过。生产 Electron [矩阵回执](../.work/vm-e6c-mount-disks-20261127/matrix-6oiBV6/matrix-result.json)和[截图](../.work/vm-e6c-mount-disks-20261127/matrix-6oiBV6/matrix-windows-x64.png)确认九行均标为 Windows x64 实测通过。
+
+**2026-11-27 · 第 5 步（历史记录）。** LovelyCarve 台账接入 **153／153**（31 `both`、93 `linux`、29 `limited`）。当时 E6-C 九项已接通桌面入口和受控契约，仍待验证提权和驱动成功态。
 
 | 编号 | 桌面入口 | 受控行为 |
 | --- | --- | --- |
@@ -131,7 +150,25 @@
 - **固定 Windows x64 Release CLI：** [差分回执](../.work/windows-lc-e6c-20261127/native-YYCvT2/result.json)核对第 3 步二进制 SHA-256，在非管理员进程下通过挂载列表、盘符推荐／列表、隔离文件夹创建及证据／工作区边界。不存在的目录和未登记共享 ID 分别返回原生 `notFound`；未知 ID 的原生卸载和取消共享返回 `null`（没有执行清理），应用明确拒绝非本会话 ID。固定 `disks list` 会尝试打开 `PhysicalDrive` 句柄取得几何信息，按宿主机零设备打开约束未运行；确认拒绝与传输契约使用无硬件夹具验证。
 - **生产 Electron 45.0.0：** [冒烟回执与截图](../.work/windows-lc-e6c-20261127/desktop-3kHiCw/)验证独立 profile、可见入口、二次确认、失败提示、能力矩阵和 960×720 布局，0 `pageErrors`。SMB／卸载按钮以测试夹具显示，确认后由真实应用拒绝未归属 ID；宿主机未执行实际挂载、共享或驱动操作。
 - **全量基线：** [`pnpm check`](../.work/windows-lc-e6c-20261127/pnpm-check.log)（含边界检查；582 项测试通过、3 项跳过）与 [`upstream_patches.py`](../.work/windows-lc-e6c-20261127/upstream-patches.log)均通过。本阶段未改动 `third-party/`、固定基线锁、子模块指针或 schema v10。
-- **待授权隔离 Windows VM：** 用专用授权设备验证普通与管理员令牌下的枚举、IOCTL 几何信息及只读设备读取；用 Dokany 验证盘符和 NTFS 空目录挂载、只读拒写与断开；用隔离 SMB 客户端核验访问权限、共享／取消共享，以及挂载仍在使用、驱动失效或权限不足时的清理和残留。当前不宣称通过这些场景。
+#### VM-2：普通权限实测完成，驱动和提权闭环受阻
+
+**2026-11-27 · 0／9 项完成本轮全部真机验收，九项保持 `limited`。** [环境预检](../.work/vm-e6c-mount-disks-20261127/preflight.json)：VMware Windows 11 企业版 LTSC x64（10.0.26100），当前进程没有管理员令牌；未注册 Dokan 驱动服务，系统目录未见 `dokan2.dll`／`dokan2.sys`。CLI 同目录有 `dokan2.dll`，不能替代内核驱动。固定 Windows x64 Release CLI 通过 `MAILUO_LC_CLI` 指定，SHA-256 与第 3 步基线一致（`ad766684f403923ab8521fa1d9a12c88d07e6fb97def47d5d227e61256a66e1a`）。续验需在快照 VM 内准备与 `0.3.1+dokan206` 构建基线对应的 [Dokany 2.0.6.1000 x64](https://github.com/dokan-dev/dokany/releases/tag/v2.0.6.1000) 用户态库和驱动，并从管理员令牌启动 CLI 和生产 Electron。
+
+| 编号 | 本轮真机实测 | 待完成 |
+| --- | --- | --- |
+| LC-011 | 普通令牌下真实 CLI 返回 `[]`；应用与生产 Electron 确认后均明确报告 `DISK_ENUMERATION_INCONCLUSIVE`，未自动新增检材、任务或采集记录。未确认的应用请求被拒绝。原生代码以只读方式打开设备，仅查询几何与描述符，不读盘面或写盘；本轮没有运行全盘扫描。 | 提权后核对路径、型号、容量、扇区大小、可移动标志及桌面成功展示。空回包没有可用于验证真实容量传输的设备行；u64 极值仍由契约测试覆盖。 |
+| LC-090 | 未创建实际挂载。 | 对合成镜像创建盘符和 NTFS 文件夹挂载，校验已知文件字节并确认拒绝创建／写入。 |
+| LC-091 | 未运行有活动挂载的卸载。 | 盘符彻底消失、NTFS 挂载点恢复为空目录。 |
+| LC-092 | 固定 CLI 与应用均返回初始空列表。 | 活动挂载清单与卸载后清单。 |
+| LC-093 | 未创建 SMB 共享。 | 核对 `net share`／共享状态及本机 UNC 读一致、拒写。 |
+| LC-094 | 未撤销真实 SMB 共享。 | 取消后核对共享定义和 UNC 访问均消失。 |
+| LC-095 | CLI 与应用一致推荐 `H:\`。 | 在实际挂载闭环中确认推荐盘符可用。 |
+| LC-096 | CLI 与应用一致列出 23 个候选盘符。 | 核对实际挂载占用及卸载释放。 |
+| LC-097 | CLI 与应用分别创建了专用 NTFS 空文件夹；应用明确拒绝证据根（`EVIDENCE_WRITE`）和工作区（`MOUNT_WORKSPACE_OVERLAP`）。 | 将受控目录用于真实挂载，验证读取、拒写及卸载后的空目录状态。 |
+
+- **生产 Electron 45.0.0：** 使用独立配置和真实 IPC，完成普通权限枚举的确认、关闭后焦点回归和错误展示，`0 pageErrors`。[确认截图](../.work/vm-e6c-mount-disks-20261127/non-elevated-xj3pLC/01-disks-consent.png) · [结果截图](../.work/vm-e6c-mount-disks-20261127/non-elevated-xj3pLC/02-disks-result.png) · [实测回执](../.work/vm-e6c-mount-disks-20261127/non-elevated-xj3pLC/result.json)。合成 FAT12 源镜像前后 SHA-256 一致（`263927a3735b9fe26de5615298f85384f01f876987931dfa6d969c751ecc3c2e`）；该校验覆盖本轮未挂载的流程。
+- **待补生命周期：** 先建立活动挂载和共享，再分别触发释放检材会话、关闭案件、应用退出；核对挂载和共享均消失。若模拟清理失败，核对 `mount-cleanup.jsonl`。本轮没有活动挂载或 SMB 共享，未生成真机清理失败回执；没有执行 WI14。
+- **基线：** [`pnpm check`](../.work/vm-e6c-mount-disks-20261127/pnpm-check.log) 通过（598 项通过、3 项跳过）；[`python scripts/upstream_patches.py`](../.work/vm-e6c-mount-disks-20261127/upstream-patches.log) 通过（25 份固定补丁）。未改产品代码、能力矩阵或 schema v10。
 
 **2026-11-27 · 第 4B 步：Windows 核心回归与 Electron 125%／150% 缩放**
 
@@ -352,9 +389,9 @@ Windows x64 共 **33/33 项通过：24 项通过，9 项修复后通过，0 项�
 | limited | 001 002 088 | BCP／CSV 已接入原生预览；[Windows 结构化预览](acceptance/STRUCTURED-PREVIEW-GATE-0.10.0.md)覆盖所列样本。 |
 | limited | 098 099 100 103 132 138 139 140 141 144 145 152 | BitLocker／iOS 后台解锁、任务取消、逐检材原生案件／索引准备；[逐入口证据](acceptance/LC-ENTRY-EVIDENCE-0.10.0.md)、[核心与自动索引](acceptance/LC-CORE-REVIEW-0.10.0.md)记录各自的验证范围。 |
 | limited | 057 | 递归目录导出走应用任务与原生读端口，不调用 files directories export，见 0.7.1 与阶段 1.3。 |
-| limited | 011 090 091 092 093 094 095 096 097 | E6-C：检材分析 → 添加检材 → 物理磁盘枚举；案件检材 → 只读挂载与共享。真实驱动和提权边界需隔离 Windows 验证。 |
+| windows | 011 090 091 092 093 094 095 096 097 | E6-C：检材分析 → 添加检材 → 物理磁盘枚举；案件检材 → 只读挂载与共享。Windows x64 VM-2 真机实测通过。 |
 
-台账共接入 153／153 项（31 `both`、93 `linux`、29 `limited`，含替代流程）；接入不等于完整平台或构建验收。
+台账共接入 153／153 项（31 `both`、93 `linux`、9 `windows`、20 `limited`，含替代流程）；接入不等于完整平台或构建验收。
 
 **2026-11-24 · 阶段 U1：桌面无障碍与组件收口**
 

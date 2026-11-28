@@ -65,12 +65,58 @@ export const nativeMount = z.object({
   running: z.boolean(),
   share: nativeMountShare.nullable(),
 });
+
+// CLI v3 serializes struct fields in camelCase. Normalize at the transport
+// boundary without changing the application port or coercing integers to Number.
+const wireDisk = physicalDisk
+  .pick({ path: true, display: true, model: true })
+  .extend({
+    sizeBytes: physicalDisk.shape.size_bytes,
+    sectorSize: physicalDisk.shape.sector_size,
+    isRemovable: physicalDisk.shape.is_removable,
+  })
+  .transform(({ sizeBytes, sectorSize, isRemovable, ...disk }) => ({
+    ...disk,
+    size_bytes: sizeBytes,
+    sector_size: sectorSize,
+    is_removable: isRemovable,
+  }));
+const wireShare = nativeMountShare
+  .pick({ running: true })
+  .extend({
+    mountId: nativeMountShare.shape.mount_id,
+    shareName: nativeMountShare.shape.share_name,
+    localPath: nativeMountShare.shape.local_path,
+    uncPath: nativeMountShare.shape.unc_path,
+  })
+  .transform(({ mountId, shareName, localPath, uncPath, running }) => ({
+    mount_id: mountId,
+    share_name: shareName,
+    local_path: localPath,
+    unc_path: uncPath,
+    running,
+  }));
+const wireMount = nativeMount
+  .pick({ id: true, running: true })
+  .extend({
+    imageId: nativeMount.shape.image_id,
+    rootNodeId: nativeMount.shape.root_node_id,
+    mountPoint: nativeMount.shape.mount_point,
+    share: wireShare.nullable(),
+  })
+  .transform(({ imageId, rootNodeId, mountPoint, ...mount }) => ({
+    ...mount,
+    image_id: imageId,
+    root_node_id: rootNodeId,
+    mount_point: mountPoint,
+  }));
+
 export const nativeMountResponses = {
-  'disks.list': physicalDisks,
-  'mounts.create': nativeMount,
+  'disks.list': z.array(wireDisk),
+  'mounts.create': wireMount,
   'mounts.delete': z.null(),
-  'mounts.list': z.array(nativeMount),
-  'mounts.share': nativeMountShare,
+  'mounts.list': z.array(wireMount),
+  'mounts.share': wireShare,
   'mounts.unshare': z.null(),
   'mounts.pointsGet': text,
   'mounts.pointsList': z.array(text),

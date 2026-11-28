@@ -153,11 +153,11 @@ try {
     await query.fill('LC-' + id);
     const row = page.getByRole('row').filter({ hasText: 'LC-' + id });
     await expect(row.getByText('已接入', { exact: true })).toBeVisible();
-    await expect(row.getByText(/limited · .*需授权隔离 Windows 环境实测/)).toBeVisible();
+    await expect(row.getByText('Windows x64 · 隔离 VM 实测通过', { exact: true })).toBeVisible();
   }
   await page.getByRole('row').filter({ hasText: 'LC-097' }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(log, '04-matrix.png') });
-  checks.push('Matrix: 153/153 mapped, all nine E6-C rows limited');
+  checks.push('Matrix: 153/153 mapped, nine E6-C rows labeled Windows x64 VM-verified');
 
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]!.setContentSize(960, 720),
