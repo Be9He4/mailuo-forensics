@@ -1,5 +1,11 @@
 # 开发状态
 
+### VM-3 / WI W4：默认关闭门禁已验证，现场处置尚未验收
+
+**2026-11-28 · WI14 真机矩阵 0／19。** 生产 Electron 45.0.0 使用合成离线报告，实测 IPC 拒绝本机处置与定位请求，错误码为 `WI_RESPONSE_MODE_FORBIDDEN`；无渲染异常，报告前后 SHA-256 一致。应用服务也独立拒绝请求；主机核对、一次性预检确认及审计故障语义用合成端口验证。[协议与接入状态](acceptance/WI-W4-RESPONSE-PROTOCOL.md) · [验收回执](../.work/vm-wi-w4-response-20261128/vm-3-acceptance.json)
+
+固定 Worker 的 `--describe` 继续报告 `responseActions: false`；固定旧 GUI 与 Worker 的产物摘要匹配锁值，25 份补丁通过 CRLF 逐阶段回放。旧 GUI 交互未重跑。独立处置 EXE、第 26 份补丁、审计落盘和生产现场处置界面未交付。操作者已确认拍摄快照；来宾仍挂载 VMware 宿主共享盘 `Z:`，当前令牌未提升，本轮未对现场对象写入。续验需在不挂载宿主共享的隔离 VM 中提供管理员入口。
+
 ### 第 4A 补验：Windows x64 预置 ext4 与生产 Electron 45.0.0
 
 **2026-11-27 · 16／16 项通过（8 项直接通过、8 项修复后通过）。** `main` 快进至 `df61cef`，补齐早先因 `mkfs.ext4`／`debugfs` 受阻的 12 项，再核验 U1–U4。所有脚本通过 `MAILUO_PREBUILT_EXT4_DIR` 使用 [预置目录](../.work/prebuilt-ext4-fixtures/) 的独立副本，并通过 `MAILUO_LC_CLI` 使用第 3 步固定 [Windows x64 Release CLI](../.work/windows-lc-release-20261127/target/x86_64-pc-windows-msvc/release/lovelycarve-cli.exe)，实测 SHA-256 为 `ad766684f403923ab8521fa1d9a12c88d07e6fb97def47d5d227e61256a66e1a`。[环境记录](../.work/windows-ext4-16-20261127/environment.log) · [逐项退出码、终态及原始失败日志索引](../.work/windows-ext4-16-20261127/results.tsv)。

@@ -109,7 +109,7 @@ describe('real filesystem and SQLite application workflows', () => {
     });
     expect(await app.invoke({ operation: 'response.killProcess', pid: 1 })).toMatchObject({
       ok: false,
-      error: { code: 'INVALID_REQUEST' },
+      error: { code: 'WI_RESPONSE_MODE_FORBIDDEN' },
     });
   });
   it.skipIf(process.platform === 'win32')(

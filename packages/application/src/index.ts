@@ -59,6 +59,7 @@ import { CollectionService } from '@modules/acquisition/src/collection';
 import { createWindowsCollection } from '@adapters/wininspect-collection';
 import { AcquisitionService } from '@modules/acquisition/src/service';
 import { OfflineReportService } from '@modules/acquisition/src/offline';
+import { responseModeRejection } from '@modules/response/src/mode-policy';
 import { TaskService } from '@modules/tasks/src/service';
 import { SequentialReads } from '@modules/tasks/src/sequential-reads';
 import { FileOperationService } from '@modules/evidence/src/file-operations';
@@ -436,6 +437,10 @@ export async function createApplication(options: {
     let sqliteRead = false;
     try {
       if (closed) throw new AppError('WORKSPACE_CLOSED', '工作区已关闭');
+      // This workbench has no active live-response session. Never infer a
+      // session or a target from a report or an IPC payload.
+      const responseRejection = responseModeRejection(raw, 'read-only-case');
+      if (responseRejection) return responseRejection;
       const parsed = requestSchema.safeParse(raw);
       if (!parsed.success)
         throw new AppError(

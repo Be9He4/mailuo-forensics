@@ -3,6 +3,7 @@ import { join, resolve, relative, isAbsolute, extname } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createApplication, type Application } from '@application';
+import { responseModeRejection } from '@modules/response/src/mode-policy';
 
 let application: Application;
 let window: BrowserWindow | undefined;
@@ -95,7 +96,7 @@ async function main(): Promise<void> {
   });
   ipcMain.handle('mailuo:invoke', (event, request: unknown) => {
     guard(event);
-    return application.invoke(request);
+    return responseModeRejection(request, 'read-only-case') ?? application.invoke(request);
   });
   ipcMain.handle('mailuo:choose-directory', async (event) => {
     guard(event);

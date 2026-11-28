@@ -1035,3 +1035,4 @@ export * from './source-ref';
 
 export * from './wininspect-worker';
 export * from './wininspect-offline';
+export * from './wininspect-response';
