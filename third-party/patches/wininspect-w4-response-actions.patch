@@ -2059,10 +2059,10 @@ index 0000000000000000000000000000000000000000..3d0c9df0ebe6ded60d78916f33cfc569
 +}
 diff --git a/src/response_actions/policy.rs b/src/response_actions/policy.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..55bed18b8cdb8cc38cbd418a08aaafa0d2de7b93
+index 0000000000000000000000000000000000000000..b4e5ecd2f46acbb87fb81289d65e3725b7b7de39
 --- /dev/null
 +++ b/src/response_actions/policy.rs
-@@ -0,0 +1,525 @@
+@@ -0,0 +1,588 @@
 +use super::*;
 +use crate::response_actions::files;
 +
@@ -2288,10 +2288,14 @@ index 0000000000000000000000000000000000000000..55bed18b8cdb8cc38cbd418a08aaafa0
 +}
 +
 +fn marker(config: &Config) -> String {
++    host_marker(&config.host)
++}
++
++fn host_marker(host: &Value) -> String {
 +    format!(
 +        "{OWNER_PREFIX}{}:{}",
-+        config.host["machineId"].as_str().unwrap(),
-+        config.host["userSid"].as_str().unwrap()
++        host["machineId"].as_str().unwrap(),
++        host["userSid"].as_str().unwrap()
 +    )
 +}
 +fn rule_id(owner: &str, ip: IpAddr, direction: &str) -> String {
@@ -2519,12 +2523,31 @@ index 0000000000000000000000000000000000000000..55bed18b8cdb8cc38cbd418a08aaafa0
 +
 +pub(in crate::response_actions) fn blocked_inventory(root: Option<&Path>) -> Result<Value> {
 +    let (status, cache) = read_cache(root);
++    let owner = root
++        .map(|_| inspect().map(|host| host_marker(&host)))
++        .transpose()?;
 +    let rows = firewall_rows()?;
++    Ok(blocked_inventory_from_rows(
++        status,
++        &cache,
++        &rows,
++        owner.as_deref(),
++    ))
++}
++
++fn blocked_inventory_from_rows(
++    status: &str,
++    cache: &BTreeSet<String>,
++    rows: &[Rule],
++    cache_owner: Option<&str>,
++) -> Value {
 +    let mut actual = BTreeSet::new();
 +    let inventory: Vec<_> = rows.iter().filter(|row| row.action == "Block").map(|row| {
 +        let ip = canonical_rule_ip(row);
 +        let owner = if row.marker.starts_with(OWNER_PREFIX) && ip.is_some_and(|ip| owned_shape(row, &row.marker, ip, &row.direction)) {
-+            if row.store == "PersistentStore" { actual.insert(ip.unwrap().to_string()); }
++            if row.store == "PersistentStore" && cache_owner == Some(row.marker.as_str()) {
++                actual.insert(ip.unwrap().to_string());
++            }
 +            row.marker.as_str()
 +        } else { row.windows_owner.as_str() };
 +        json!({"id": row.id, "displayName": row.display_name, "owner": owner,
@@ -2532,13 +2555,12 @@ index 0000000000000000000000000000000000000000..55bed18b8cdb8cc38cbd418a08aaafa0
 +            "remoteAddresses": row.remote_addresses, "profile": row.profile, "store": row.store,
 +            "storeSource": row.store_source, "storeType": row.store_type })
 +    }).collect();
-+    let cache_only: Vec<_> = cache.difference(&actual).collect();
-+    let system_only: Vec<_> = actual.difference(&cache).collect();
-+    Ok(
-+        json!({"rules": inventory, "cache": {"status": status, "ips": cache},
++    let comparable = cache_owner.is_some() && status != "unreadable";
++    let cache_only: Vec<_> = cache.difference(&actual).filter(|_| comparable).collect();
++    let system_only: Vec<_> = actual.difference(cache).filter(|_| comparable).collect();
++    json!({"rules": inventory, "cache": {"status": status, "ips": cache},
 +        "mismatch": {"cacheOnly": cache_only, "systemOnly": system_only,
-+            "comparable": status != "unreadable"}}),
-+    )
++        "comparable": comparable}})
 +}
 +
 +#[cfg(test)]
@@ -2586,6 +2608,47 @@ index 0000000000000000000000000000000000000000..55bed18b8cdb8cc38cbd418a08aaafa0
 +        };
 +        assert!(owned_shape(&own, owner, ip, "Inbound"));
 +        assert!(!owned_shape(&own, owner, ip, "Outbound"));
++    }
++
++    #[test]
++    fn inventory_preserves_other_owners_but_only_reconciles_current_owners_persistent_rules() {
++        let owner = "mailuo.wininspect.response.v1:machine:S-1-5-21";
++        let other_owner = "mailuo.wininspect.response.v1:machine:S-1-5-22";
++        let rule = |ip: &str, marker: &str, store: &str| Rule {
++            id: rule_id(marker, ip.parse().unwrap(), "Inbound"),
++            display_name: "same".into(),
++            marker: marker.into(),
++            windows_owner: String::new(),
++            direction: "Inbound".into(),
++            action: "Block".into(),
++            enabled: true,
++            profile: "Any".into(),
++            store: store.into(),
++            store_source: String::new(),
++            store_type: "Local".into(),
++            remote_addresses: vec![format!("{ip}/32")],
++        };
++        let rows = [
++            rule("192.0.2.1", owner, "PersistentStore"),
++            rule("192.0.2.2", other_owner, "PersistentStore"),
++            rule("192.0.2.3", owner, "ActiveStore"),
++        ];
++        let cache = BTreeSet::from(["192.0.2.2".to_string()]);
++        let result = blocked_inventory_from_rows("indexed", &cache, &rows, Some(owner));
++        assert_eq!(result["rules"][1]["owner"], other_owner);
++        assert_eq!(result["rules"][2]["store"], "ActiveStore");
++        assert_eq!(result["rules"][0]["normalizedIp"], "192.0.2.1");
++        assert_eq!(
++            result["mismatch"],
++            json!({"cacheOnly":["192.0.2.2"], "systemOnly":["192.0.2.1"], "comparable":true})
++        );
++        for (status, owner) in [("unreadable", Some(owner)), ("missing", None)] {
++            let result = blocked_inventory_from_rows(status, &BTreeSet::new(), &rows, owner);
++            assert_eq!(
++                result["mismatch"],
++                json!({"cacheOnly":[], "systemOnly":[], "comparable":false})
++            );
++        }
 +    }
 +}
 diff --git a/src/response_actions/registry.rs b/src/response_actions/registry.rs
@@ -3003,10 +3066,10 @@ index 0000000000000000000000000000000000000000..d941b48d798d5b64415428172d8bfb32
 +}
 diff --git a/src/response_actions/services.rs b/src/response_actions/services.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..9c42402412a553292b3e7e7cbf4ca58eae51969e
+index 0000000000000000000000000000000000000000..dc8f3d3931e52e5adbe6c6189da3236d135120d8
 --- /dev/null
 +++ b/src/response_actions/services.rs
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,324 @@
 +use super::*;
 +use windows::{
 +    Win32::System::Services::*,
@@ -3140,20 +3203,43 @@ index 0000000000000000000000000000000000000000..9c42402412a553292b3e7e7cbf4ca58e
 +    Ok(())
 +}
 +
++fn stop_readback(observed: &Value, expected: &Value, out: &mut Outcome) {
++    out.fact("runtime", observed["runtime"].clone());
++    if observed["configuration"] != expected["configuration"] {
++        out.residual("service", "回读时配置已变化");
++        return;
++    }
++    match observed["runtime"]["state"].as_u64() {
++        Some(state) if state == u64::from(SERVICE_STOPPED.0) => {
++            out.status = "succeeded";
++            out.detail = "已回读服务停止".into();
++        }
++        Some(state) if state == u64::from(SERVICE_STOP_PENDING.0) => {
++            out.status = "requested";
++            out.detail = "服务已报告停止中；尚未停止".into();
++        }
++        _ => out.residual("runtime", "已提交停止请求；回读未报告已停止或停止中"),
++    }
++}
++
 +pub(in crate::response_actions) fn apply_service(
 +    name: &str,
 +    action: Action,
 +    expected: &Value,
 +) -> Result<Outcome> {
 +    let handle = open(name, extra(action))?;
-+    verify_identity(expected, &read(name, handle.0)?)?;
++    let before = read(name, handle.0)?;
++    verify_identity(expected, &before)?;
 +    if action == Action::StopService {
-+        let state = runtime(handle.0)?.dwCurrentState;
-+        if state == SERVICE_STOPPED {
-+            return Ok(Outcome::new("no_change", "服务已停止"));
++        if before["runtime"]["state"] == SERVICE_STOPPED.0 {
++            let mut out = Outcome::new("no_change", "服务已停止");
++            out.fact("runtime", before["runtime"].clone());
++            return Ok(out);
 +        }
-+        if state == SERVICE_STOP_PENDING {
-+            return Ok(Outcome::new("requested", "服务已在停止中，未重复派发"));
++        if before["runtime"]["state"] == SERVICE_STOP_PENDING.0 {
++            let mut out = Outcome::new("requested", "服务已在停止中，未重复派发");
++            out.fact("runtime", before["runtime"].clone());
++            return Ok(out);
 +        }
 +        let mut ignored = SERVICE_STATUS::default();
 +        unsafe {
@@ -3164,23 +3250,14 @@ index 0000000000000000000000000000000000000000..9c42402412a553292b3e7e7cbf4ca58e
 +        loop {
 +            match service_identity(name) {
 +                Ok(v) => {
-+                    if v["configuration"] != expected["configuration"] {
-+                        out.residual("service", "回读时配置已变化");
-+                    } else {
-+                        let stopped = v["runtime"]["state"] == SERVICE_STOPPED.0;
-+                        if !stopped && std::time::Instant::now() < deadline {
-+                            std::thread::sleep(std::time::Duration::from_millis(150));
-+                            continue;
-+                        }
-+                        out.status = if stopped { "succeeded" } else { "requested" };
-+                        out.detail = if stopped {
-+                            "已回读服务停止"
-+                        } else {
-+                            "已请求停止；服务尚未报告停止"
-+                        }
-+                        .into();
++                    if v["configuration"] == expected["configuration"]
++                        && v["runtime"]["state"] != SERVICE_STOPPED.0
++                        && std::time::Instant::now() < deadline
++                    {
++                        std::thread::sleep(std::time::Duration::from_millis(150));
++                        continue;
 +                    }
-+                    out.fact("runtime", v["runtime"].clone());
++                    stop_readback(&v, expected, &mut out);
 +                }
 +                Err(e) => out.residual("service readback", e),
 +            }
@@ -3235,6 +3312,33 @@ index 0000000000000000000000000000000000000000..9c42402412a553292b3e7e7cbf4ca58e
 +        Err(e) => out.residual("service readback", e),
 +    }
 +    Ok(out)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn stop_readback_distinguishes_stopped_pending_running_and_identity_drift() {
++        let expected = json!({"configuration": {"imagePath":"before.exe"}});
++        for (state, image, status) in [
++            (SERVICE_STOPPED, "before.exe", "succeeded"),
++            (SERVICE_STOP_PENDING, "before.exe", "requested"),
++            (SERVICE_RUNNING, "before.exe", "unconfirmed"),
++            (SERVICE_STOPPED, "replaced.exe", "unconfirmed"),
++        ] {
++            let observed =
++                json!({"configuration":{"imagePath":image}, "runtime":{"state":state.0}});
++            let mut out = Outcome::new("unconfirmed", "pending readback");
++            stop_readback(&observed, &expected, &mut out);
++            assert_eq!(out.status, status);
++            assert_eq!(
++                out.after,
++                vec![fact("runtime", observed["runtime"].clone())]
++            );
++            assert_eq!(out.residuals.is_empty(), status != "unconfirmed");
++        }
++    }
 +}
 +
 +pub(super) fn enumerate(issue: &mut Issue<'_>) -> Result<()> {
