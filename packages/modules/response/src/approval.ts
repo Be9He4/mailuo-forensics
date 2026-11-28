@@ -7,6 +7,7 @@ import {
   type WiResponseHost,
   type WiResponsePreflight,
   type WiResponseRequest,
+  type WiResponseTarget,
 } from '@contracts';
 import { errorMessage, invariant } from '@domain/errors';
 
@@ -19,6 +20,10 @@ export interface ResponseApprovalPort {
   preflight(request: PreflightRequest, host: WiResponseHost): Promise<WiResponsePreflight>;
   /** Independently validate the binding and read back the resulting state. */
   execute(snapshot: WiResponsePreflight): Promise<WiResponseActionReceipt>;
+}
+
+export interface ResponseWorkbenchPort extends ResponseApprovalPort {
+  targets(host: WiResponseHost): Promise<WiResponseTarget[]>;
 }
 
 export interface ResponseAuditPort {
@@ -84,6 +89,10 @@ export class ResponseApproval {
     invariant(!this.busy, 'WI_RESPONSE_BUSY', '处置请求尚未收敛。');
     this.session = undefined;
     this.pending = undefined;
+  }
+
+  currentHost(sessionId: string): WiResponseHost {
+    return { ...this.requireSession(sessionId) };
   }
 
   async preflight(input: PreflightRequest): Promise<WiResponsePreflight> {

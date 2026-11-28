@@ -6,6 +6,7 @@ import { bridge } from '../lib/bridge';
 import ReportBrowser from './ReportBrowser.vue';
 import BundleBrowser from './BundleBrowser.vue';
 import Collector from './Collector.vue';
+import ResponseAudit from './ResponseAudit.vue';
 import UiStatus from '../ui/UiStatus.vue';
 import UiDisclosure from '../ui/UiDisclosure.vue';
 
@@ -173,6 +174,8 @@ function open(id: string) {
       <Collector v-if="store.activeCaseId" :case-id="store.activeCaseId" @open-report="open" />
       <p v-else class="muted">本机采集仅在 Windows 上可用。可在当前平台导入已有报告。</p>
     </UiDisclosure>
+
+    <ResponseAudit />
 
     <UiDialog
       v-if="importOpen"

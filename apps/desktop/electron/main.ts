@@ -3,7 +3,6 @@ import { join, resolve, relative, isAbsolute, extname } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createApplication, type Application } from '@application';
-import { responseModeRejection } from '@modules/response/src/mode-policy';
 
 let application: Application;
 let window: BrowserWindow | undefined;
@@ -39,9 +38,15 @@ function guard(event: Electron.IpcMainInvokeEvent): void {
   if (!trusted(event)) throw new Error('Untrusted bridge caller');
 }
 
-async function main(): Promise<void> {
+export async function startDesktop(
+  responseOptions: Pick<
+    Parameters<typeof createApplication>[0],
+    'responseBackend' | 'responseAuditFile'
+  > = {},
+): Promise<void> {
   await app.whenReady();
   application = await createApplication({
+    ...responseOptions,
     dataRoot: process.env.MAILUO_DATA_ROOT ?? join(app.getPath('userData'), 'workspace'),
     desktopProfileRoot: app.getPath('userData'),
     repoRoot: root,
@@ -96,7 +101,7 @@ async function main(): Promise<void> {
   });
   ipcMain.handle('mailuo:invoke', (event, request: unknown) => {
     guard(event);
-    return responseModeRejection(request, 'read-only-case') ?? application.invoke(request);
+    return application.responseBoundary(request) ?? application.invoke(request);
   });
   ipcMain.handle('mailuo:choose-directory', async (event) => {
     guard(event);
@@ -160,7 +165,3 @@ async function main(): Promise<void> {
       .finally(() => app.quit());
   });
 }
-void main().catch((error) => {
-  console.error(error);
-  app.exit(1);
-});

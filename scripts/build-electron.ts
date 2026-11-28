@@ -21,6 +21,7 @@ if (process.platform === 'win32' && process.arch === 'x64') {
   for (const [key, supplied] of [
     ['offlineWorkerArtifact', process.env.MAILUO_WI_WORKER_ARTIFACT],
     ['collectorArtifact', process.env.MAILUO_WI_LEGACY_ARTIFACT],
+    ['responseArtifact', process.env.MAILUO_WI_RESPONSE_ARTIFACT],
   ] as const) {
     const artifact = winInspectArtifact(root, lock, key, false);
     if (supplied) artifact.path = resolve(supplied);
@@ -46,7 +47,7 @@ if (process.platform === 'win32' && process.arch === 'x64') {
 }
 
 await build({
-  entryPoints: ['apps/desktop/electron/main.ts'],
+  entryPoints: ['apps/desktop/electron/entry.ts'],
   outfile: 'dist/main.cjs',
   bundle: true,
   platform: 'node',

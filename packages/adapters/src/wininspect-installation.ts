@@ -7,6 +7,7 @@ import type { WinInspectWorkerArtifact } from './wininspect-worker-probe';
 const fileNames = {
   collectorArtifact: 'LovelyWinInspect.exe',
   offlineWorkerArtifact: 'LovelyWinInspectWorker.exe',
+  responseArtifact: 'LovelyWinInspectResponse.exe',
 } as const;
 
 export type WinInspectArtifactKey = keyof typeof fileNames;
@@ -25,12 +26,13 @@ export function winInspectArtifact(
   installed = typeof __dirname === 'string' && !import.meta.url,
 ): WinInspectWorkerArtifact {
   const pin = lock[key] as Partial<WinInspectWorkerArtifact> | undefined;
-  const buildError = key === 'collectorArtifact' ? 'COLLECTOR_BUILD' : 'WI_WORKER_BUILD';
-  invariant(
-    pin && typeof pin.path === 'string',
-    buildError,
-    '缺少固定产物记录：' + fileNames[key],
-  );
+  const buildError =
+    key === 'collectorArtifact'
+      ? 'COLLECTOR_BUILD'
+      : key === 'responseArtifact'
+        ? 'WI_RESPONSE_ARTIFACT'
+        : 'WI_WORKER_BUILD';
+  invariant(pin && typeof pin.path === 'string', buildError, '缺少固定产物记录：' + fileNames[key]);
   const hash = wiWorkerSha256Schema.safeParse(pin.sha256);
   invariant(hash.success, buildError, '固定产物 SHA-256 不匹配：锁定摘要格式无效');
   return {

@@ -50,7 +50,11 @@ export const wiResponseRequestSchema = z.discriminatedUnion('operation', [
   }),
   z.strictObject({
     operation: z.literal('response.readAudit'),
-    runId: z.uuid(),
+    runId: z.uuid().optional(),
+  }),
+  z.strictObject({
+    operation: z.literal('response.targets'),
+    sessionId: z.uuid(),
   }),
 ]);
 
@@ -111,3 +115,52 @@ export type WiResponseHost = z.infer<typeof wiResponseHostSchema>;
 export type WiResponsePreflight = z.infer<typeof wiResponsePreflightSchema>;
 export type WiResponseActionReceipt = z.infer<typeof wiResponseActionReceiptSchema>;
 export type WiResponseRequest = z.infer<typeof wiResponseRequestSchema>;
+
+export const wiModeRequestSchema = z.discriminatedUnion('operation', [
+  z.strictObject({ operation: z.literal('wiMode.get') }),
+  z.strictObject({ operation: z.literal('wiMode.inspect') }),
+  z.strictObject({
+    operation: z.literal('wiMode.select'),
+    mode: z.enum(['read-only-case', 'live-collection']),
+  }),
+  z.strictObject({ operation: z.literal('wiMode.enter'), confirmed: wiResponseHostSchema }),
+]);
+export type WiModeRequest = z.infer<typeof wiModeRequestSchema>;
+export const wiResponseTargetsSchema = z
+  .array(
+    z.strictObject({
+      targetRef: z.uuid(),
+      label: text,
+      actions: z.array(wiResponseConfirmedActionSchema).min(1),
+    }),
+  )
+  .max(4096);
+export type WiResponseTarget = z.infer<typeof wiResponseTargetsSchema>[number];
+
+export const wiResponseAuditEntrySchema = z
+  .strictObject({
+    runId: z.uuid(),
+    mode: z.literal('live-response'),
+    snapshot: wiResponsePreflightSchema,
+    receipt: wiResponseActionReceiptSchema,
+  })
+  .refine(
+    ({ runId, snapshot, receipt }) =>
+      runId === snapshot.runId &&
+      runId === receipt.runId &&
+      snapshot.snapshotId === receipt.snapshotId &&
+      snapshot.fingerprint === receipt.fingerprint &&
+      snapshot.targetRef === receipt.targetRef &&
+      snapshot.action === receipt.action &&
+      JSON.stringify(snapshot.host) === JSON.stringify(receipt.host),
+    '审计回执与预检快照不一致',
+  );
+export type WiResponseAuditEntry = z.infer<typeof wiResponseAuditEntrySchema>;
+export type WiResponseAuditRead = {
+  source: string;
+  integrity: 'missing' | 'structurally-verified';
+  entries: WiResponseAuditEntry[];
+};
+export type WiResponseExecution = {
+  receipt: WiResponseActionReceipt;
+} & ({ auditPersisted: true } | { auditPersisted: false; auditError: string });

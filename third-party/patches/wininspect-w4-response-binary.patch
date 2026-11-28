@@ -1,0 +1,415 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -19,6 +19,10 @@
+ [[bin]]
+ name = "LovelyWinInspectWorker"
+ path = "src/worker_main.rs"
++
++[[bin]]
++name = "LovelyWinInspectResponse"
++path = "src/response_main.rs"
+ 
+ [features]
+ default = ["gui"]
+diff --git a/src/response_main.rs b/src/response_main.rs
+new file mode 100644
+index 0000000..d6d8c0a
+--- /dev/null
++++ b/src/response_main.rs
+@@ -0,0 +1,395 @@
++#![windows_subsystem = "console"]
++
++use anyhow::{Context, Result, ensure};
++use serde::Deserialize;
++use serde_json::{Value, json};
++use sha2::{Digest, Sha256};
++use std::{
++    collections::BTreeSet,
++    fs::{self, File, OpenOptions},
++    io::{self, Read, Write},
++    net::IpAddr,
++    os::windows::{
++        fs::{MetadataExt, OpenOptionsExt},
++        io::AsRawHandle,
++    },
++    path::{Component, Path},
++};
++use windows::{
++    Win32::{
++        Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree},
++        Security::{
++            Authorization::ConvertSidToStringSidW, GetSidSubAuthority, GetSidSubAuthorityCount,
++            GetTokenInformation, TOKEN_ELEVATION, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TOKEN_USER,
++            TokenElevation, TokenIntegrityLevel, TokenUser,
++        },
++        Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle},
++        System::{
++            SystemInformation::{ComputerNamePhysicalDnsHostname, GetComputerNameExW},
++            Threading::{GetCurrentProcess, OpenProcessToken},
++        },
++    },
++    core::PWSTR,
++};
++use winreg::{
++    RegKey,
++    enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY},
++};
++
++const MAX_HASH_BYTES: u64 = 2 * 1024 * 1024 * 1024;
++const REPARSE: u32 = 0x400;
++
++struct Handle(HANDLE);
++impl Drop for Handle {
++    fn drop(&mut self) {
++        unsafe {
++            let _ = CloseHandle(self.0);
++        }
++    }
++}
++
++fn inspect() -> Result<Value> {
++    let (hostname, user_sid, integrity, elevated) = unsafe {
++        let mut name = [0u16; 256];
++        let mut len = name.len() as u32;
++        GetComputerNameExW(
++            ComputerNamePhysicalDnsHostname,
++            Some(PWSTR(name.as_mut_ptr())),
++            &mut len,
++        )?;
++        let hostname = String::from_utf16(&name[..len as usize])?;
++        let mut token = HANDLE::default();
++        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
++        let token = Handle(token);
++        let mut user = [0u64; 64];
++        let mut size = 0;
++        // TOKEN_USER and TOKEN_MANDATORY_LABEL contain pointers into their buffers.
++        GetTokenInformation(
++            token.0,
++            TokenUser,
++            Some(user.as_mut_ptr().cast()),
++            size_of_val(&user) as u32,
++            &mut size,
++        )?;
++        let sid = (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid;
++        let mut out = PWSTR::null();
++        ConvertSidToStringSidW(sid, &mut out)?;
++        let sid = out.to_string();
++        let _ = LocalFree(Some(HLOCAL(out.0.cast())));
++        let mut label = [0u64; 64];
++        GetTokenInformation(
++            token.0,
++            TokenIntegrityLevel,
++            Some(label.as_mut_ptr().cast()),
++            size_of_val(&label) as u32,
++            &mut size,
++        )?;
++        let integrity_sid = (*label.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid;
++        let count = *GetSidSubAuthorityCount(integrity_sid);
++        ensure!(count > 0, "invalid integrity SID");
++        let integrity = *GetSidSubAuthority(integrity_sid, (count - 1) as u32);
++        let mut elevation = TOKEN_ELEVATION::default();
++        GetTokenInformation(
++            token.0,
++            TokenElevation,
++            Some((&mut elevation as *mut TOKEN_ELEVATION).cast()),
++            size_of::<TOKEN_ELEVATION>() as u32,
++            &mut size,
++        )
++        .context("TokenElevation")?;
++        let elevated = elevation.TokenIsElevated != 0;
++        (hostname, sid?, integrity, elevated)
++    };
++    let key = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(
++        r"SOFTWARE\Microsoft\Cryptography",
++        KEY_READ | KEY_WOW64_64KEY,
++    )?;
++    let machine_id: String = key.get_value("MachineGuid")?;
++    let executable = std::env::current_exe()?;
++    let hash = hash_file(&executable)?;
++    Ok(json!({
++        "machineId": machine_id, "hostname": hostname, "userSid": user_sid,
++        "integrityRid": integrity.to_string(), "elevated": elevated,
++        "executableSha256": hash["sha256"]
++    }))
++}
++
++fn file_identity(file: &File) -> Result<(u32, u64)> {
++    let mut info = BY_HANDLE_FILE_INFORMATION::default();
++    unsafe {
++        GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info)?;
++    }
++    ensure!(info.dwFileAttributes & REPARSE == 0, "reparse point");
++    Ok((
++        info.dwVolumeSerialNumber,
++        (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
++    ))
++}
++
++fn check_path(path: &Path) -> Result<()> {
++    use std::path::Prefix;
++    ensure!(
++        path.is_absolute()
++            && matches!(path.components().next(),
++        Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))),
++        "local absolute path required"
++    );
++    ensure!(
++        path.components().all(|part| match part {
++            Component::Prefix(_) | Component::RootDir => true,
++            Component::Normal(name) => name
++                .to_str()
++                .is_some_and(|name| { !name.contains(':') && !name.ends_with([' ', '.']) }),
++            _ => false,
++        }),
++        "unsafe path component"
++    );
++    for part in path.ancestors().filter(|part| part.has_root()) {
++        ensure!(
++            fs::symlink_metadata(part)?.file_attributes() & REPARSE == 0,
++            "reparse point"
++        );
++    }
++    Ok(())
++}
++
++fn open_read(path: &Path) -> Result<File> {
++    check_path(path)?;
++    // Restrict sharing to other readers. Do not follow a replaced final component.
++    let file = OpenOptions::new()
++        .read(true)
++        .share_mode(1)
++        .custom_flags(0x0020_0000)
++        .open(path)?;
++    ensure!(file.metadata()?.is_file(), "regular file required");
++    Ok(file)
++}
++
++fn hash_file(path: &Path) -> Result<Value> {
++    let mut file = open_read(path)?;
++    let identity = file_identity(&file)?;
++    let before = file.metadata()?;
++    ensure!(
++        before.len() <= MAX_HASH_BYTES,
++        "file exceeds SHA-256 size limit"
++    );
++    let mut hash = Sha256::new();
++    let mut buffer = [0u8; 65536];
++    let mut total = 0u64;
++    loop {
++        let count = file.read(&mut buffer)?;
++        if count == 0 {
++            break;
++        }
++        total += count as u64;
++        ensure!(total <= before.len(), "file grew while reading");
++        hash.update(&buffer[..count]);
++    }
++    let after = file.metadata()?;
++    ensure!(
++        total == before.len()
++            && before.last_write_time() == after.last_write_time()
++            && after.len() == before.len()
++            && identity == file_identity(&open_read(path)?)?,
++        "file changed while reading"
++    );
++    Ok(
++        json!({ "sha256": format!("{:x}", hash.finalize()), "sizeBytes": total.to_string(),
++        "volumeSerial": identity.0.to_string(), "fileId": identity.1.to_string() }),
++    )
++}
++
++fn blockable_ip(input: &str) -> Option<IpAddr> {
++    let ip = input.parse::<IpAddr>().ok()?.to_canonical();
++    (!ip.is_loopback()
++        && !ip.is_unspecified()
++        && !ip.is_multicast()
++        && ip != IpAddr::V4(std::net::Ipv4Addr::BROADCAST))
++    .then_some(ip)
++}
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct QuarantineEntry {
++    id: String,
++    original: String,
++    sha256: String,
++    size: u64,
++    attributes: u32,
++    time: chrono::DateTime<chrono::FixedOffset>,
++}
++
++fn quarantine_entries(bytes: &[u8]) -> Result<Vec<QuarantineEntry>> {
++    let entries: Vec<QuarantineEntry> = serde_json::from_slice(bytes)?;
++    let mut ids = BTreeSet::new();
++    for entry in &entries {
++        let (stamp, prefix) = entry
++            .id
++            .split_once('_')
++            .context("invalid quarantine record ID")?;
++        ensure!(
++            stamp.len() == 17 && stamp.bytes().all(|b| b.is_ascii_digit()),
++            "invalid quarantine record time"
++        );
++        ensure!(
++            entry.sha256.len() == 64
++                && entry.sha256.bytes().all(|b| b.is_ascii_hexdigit())
++                && prefix.len() == 12
++                && entry.sha256.starts_with(prefix),
++            "invalid quarantine record SHA-256"
++        );
++        ensure!(ids.insert(entry.id.as_str()), "duplicate quarantine record");
++    }
++    Ok(entries)
++}
++
++fn quarantine_list(root: &Path) -> Result<Value> {
++    match fs::symlink_metadata(root) {
++        Err(e) if e.kind() == io::ErrorKind::NotFound => {
++            return Ok(json!({
++                "status": "missing", "records": [], "orphans": [], "missingCopies": [],
++            }));
++        }
++        Err(e) => return Err(e.into()),
++        Ok(metadata) => ensure!(metadata.is_dir(), "quarantine root must be a directory"),
++    }
++    check_path(root)?;
++    let index = root.join("index.json");
++    let entries = match fs::symlink_metadata(&index) {
++        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
++        Err(e) => return Err(e.into()),
++        Ok(_) => {
++            let file = open_read(&index)?;
++            let mut bytes = Vec::new();
++            let size = file.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
++            ensure!(size <= 1024 * 1024, "quarantine index exceeds size limit");
++            Some(quarantine_entries(&bytes).context("corrupt quarantine index")?)
++        }
++    };
++    let ids: BTreeSet<_> = entries
++        .iter()
++        .flatten()
++        .map(|entry| format!("{}.lwiq", entry.id))
++        .collect();
++    let mut copies = BTreeSet::new();
++    for child in fs::read_dir(root)? {
++        let child = child?;
++        if let Some(name) = child.file_name().to_str()
++            && name.to_ascii_lowercase().ends_with(".lwiq")
++        {
++            let meta = fs::symlink_metadata(child.path())?;
++            ensure!(
++                meta.is_file() && meta.file_attributes() & REPARSE == 0,
++                "quarantine copy must be an ordinary file"
++            );
++            copies.insert(name.to_owned());
++            ensure!(copies.len() <= 8192, "too many quarantine copies");
++        }
++    }
++    let orphans: Vec<_> = copies.difference(&ids).collect();
++    let missing: Vec<_> = ids.difference(&copies).collect();
++    let status = if !orphans.is_empty() || !missing.is_empty() {
++        "inconsistent"
++    } else if entries.is_none() {
++        "missing"
++    } else {
++        "indexed"
++    };
++    let records: Vec<_> = entries
++        .iter()
++        .flatten()
++        .map(|entry| {
++            json!({
++                "id": entry.id, "original": entry.original, "sha256": entry.sha256,
++                "sizeBytes": entry.size.to_string(), "attributes": entry.attributes.to_string(),
++                "indexedAt": entry.time, "contentVerified": false
++            })
++        })
++        .collect();
++    Ok(
++        json!({ "status": status, "records": records, "orphans": orphans, "missingCopies": missing }),
++    )
++}
++
++fn run(args: &[std::ffi::OsString]) -> Option<Result<Value>> {
++    let cmd = args.first()?.to_str()?;
++    Some(match (cmd, args.len()) {
++        ("--describe", 1) => Ok(json!({
++            "protocol": "wininspect-response-json", "protocolVersion": "1.0.0",
++            "upstreamCommit": "525087c48a96967705936ed2de3c736385e69931",
++            "subsystem": "console", "platform": "win32",
++            "confirmedActions": [], "readActions": ["sha256", "blockable-ip", "quarantine-list"]
++        })),
++        ("inspect", 1) => inspect(),
++        ("sha256", 2) => hash_file(Path::new(&args[1])),
++        ("quarantine-list", 2) => quarantine_list(Path::new(&args[1])),
++        ("blockable-ip", 2) => {
++            let ip = args[1].to_str().and_then(blockable_ip);
++            Ok(json!({ "blockable": ip.is_some(), "normalizedIp": ip.map(|ip| ip.to_string()) }))
++        }
++        _ => return None,
++    })
++}
++
++fn main() -> std::process::ExitCode {
++    let args: Vec<_> = std::env::args_os().skip(1).collect();
++    let Some(result) = run(&args) else {
++        eprintln!("invalid arguments");
++        return 2.into();
++    };
++    let emit = |result: Value| -> Result<()> {
++        let mut stdout = io::stdout().lock();
++        serde_json::to_writer(&mut stdout, &result).context("writing response")?;
++        writeln!(stdout)?;
++        Ok(())
++    };
++    match result.and_then(emit) {
++        Ok(()) => 0.into(),
++        Err(error) => {
++            eprintln!("{error:#}");
++            1.into()
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn rejects_invalid_and_local_addresses() {
++        for input in [
++            "bad",
++            "127.0.0.1",
++            "::1",
++            "::ffff:127.0.0.1",
++            "0.0.0.0",
++            "ff02::1",
++        ] {
++            assert!(blockable_ip(input).is_none(), "{input}");
++        }
++        assert_eq!(
++            blockable_ip("::ffff:192.0.2.5").unwrap().to_string(),
++            "192.0.2.5"
++        );
++    }
++
++    #[test]
++    fn dispatch_rejects_extra_arguments() {
++        assert!(run(&["--describe".into(), "extra".into()]).is_none());
++        assert!(run(&["execute".into()]).is_none());
++    }
++
++    #[test]
++    fn damaged_index_does_not_become_empty() {
++        assert!(quarantine_entries(b"[]").unwrap().is_empty());
++        assert!(quarantine_entries(b"[{}]").is_err());
++        assert!(
++            quarantine_entries(
++                br#"[{"id":"../outside","original":"x","sha256":"x",
++          "size":1,"attributes":0,"time":"2026-11-28T08:00:00+08:00"}]"#
++            )
++            .is_err()
++        );
++    }
++}

@@ -1,5 +1,13 @@
 # 开发状态
 
+### W4-2A：只读原生入口与桌面合成闭环通过，原生动作尚未完成
+
+**2026-11-28 · 基于 `c658b90`。** 已构建独立 Windows x64 Console PE，并以第 26 份补丁与摘要锁定。通过无写探针：程序描述、主机／令牌、自身 SHA-256、同句柄文件哈希、重解析拒绝、回环 IP 拒绝、隔离索引损坏／孤立副本。生产包可查看主机信息，原生动作尚未开放。
+
+Electron 45.0.0 实测只读案件拦截，以及使用合成处置端口完成主机核对、目标选择、预检、二次确认、`partial`、审计写失败分报和现场采集只读回看；工作区实际写入合成 `response-audit.jsonl`，SQLite schema v10 不变。原 Worker 和旧 GUI Release 均重建通过；Worker 仍报告 `responseActions: false`。26 份补丁逐阶段 CRLF 回放通过，`pnpm check` 608 项通过、3 项跳过。
+
+W4-2A 未整体通过：待实现原生目标签发、防火墙规则库存、15 个确认动作及 Rust 全量动作测试，再绑定生产执行端口。本阶段未提权、未改 VM 共享设置、未执行真实系统处置；**WI14 真机矩阵 19 项全部待 VM-3B**。[协议](acceptance/WI-W4-RESPONSE-PROTOCOL.md) · [验证索引](../.work/w4-2a-20261128/w4-2a-result.json)
+
 ### VM-3 / WI W4：默认关闭门禁已验证，现场处置尚未验收
 
 **2026-11-28 · WI14 真机矩阵 0／19。** 生产 Electron 45.0.0 使用合成离线报告，实测 IPC 拒绝本机处置与定位请求，错误码为 `WI_RESPONSE_MODE_FORBIDDEN`；无渲染异常，报告前后 SHA-256 一致。应用服务也独立拒绝请求；主机核对、一次性预检确认及审计故障语义用合成端口验证。[协议与接入状态](acceptance/WI-W4-RESPONSE-PROTOCOL.md) · [验收回执](../.work/vm-wi-w4-response-20261128/vm-3-acceptance.json)

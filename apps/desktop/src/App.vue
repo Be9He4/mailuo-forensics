@@ -28,6 +28,8 @@ import Overview from './features/Overview.vue';
 import EvidenceBrowser from './features/EvidenceBrowser.vue';
 import CapabilityMatrix from './features/CapabilityMatrix.vue';
 import Acquisition from './features/Acquisition.vue';
+import ResponsePanel from './features/ResponsePanel.vue';
+import { invoke } from './lib/bridge';
 import UiDialog from './ui/UiDialog.vue';
 import UiDisclosure from './ui/UiDisclosure.vue';
 import { searchScopeLabel } from './lib/search-state';
@@ -196,7 +198,30 @@ const navigation = [
   { id: 'overview', label: '案件概览', short: '概览', icon: Boxes },
   { id: 'evidence', label: '检材分析', short: '检材', icon: FileSearch },
   { id: 'acquisition', label: '现场采集', short: '采集', icon: MonitorDown },
+  { id: 'response', label: '现场处置', short: '处置', icon: ShieldCheck },
 ];
+
+const switchingMode = ref(false);
+async function goTo(page: string) {
+  if (store.page === page) return true;
+  if (switchingMode.value) return false;
+  if (['response', 'acquisition'].some((special) => [store.page, page].includes(special))) {
+    switchingMode.value = true;
+    try {
+      await invoke({
+        operation: 'wiMode.select',
+        mode: page === 'acquisition' ? 'live-collection' : 'read-only-case',
+      });
+    } catch (error) {
+      store.error = error instanceof Error ? error.message : String(error);
+      return false;
+    } finally {
+      switchingMode.value = false;
+    }
+  }
+  store.page = page;
+  return true;
+}
 
 const taskActivity = computed(() => {
   let running = 0;
@@ -311,10 +336,10 @@ function editCase(event: MouseEvent, record?: CaseRecord) {
   caseName.value = record?.name ?? '';
   showCreate.value = true;
 }
-function selectCase(id: string, archived = false) {
+async function selectCase(id: string, archived = false) {
+  if ((archived || store.page === 'response') && !(await goTo('overview'))) return;
   store.activeCaseId = id;
   caseMenu.value = false;
-  if (archived) store.page = 'overview';
 }
 async function saveCase() {
   if (store.loading) return;
@@ -342,7 +367,7 @@ function toggleTheme() {
 <template>
   <div class="app-shell">
     <header class="topbar">
-      <a class="brand" href="#" @click.prevent="store.page = 'overview'" aria-label="脉络智证首页">
+      <a class="brand" href="#" @click.prevent="goTo('overview')" aria-label="脉络智证首页">
         <span class="brand-icon"><Fingerprint :size="16" /></span>
         <span>脉络<span class="brand-light">智证</span></span>
       </a>
@@ -503,9 +528,11 @@ function toggleTheme() {
             :aria-label="item.label"
             :title="item.label"
             :disabled="
-              Boolean(store.activeCase?.archivedAt) && ['evidence', 'acquisition'].includes(item.id)
+              switchingMode ||
+              (Boolean(store.activeCase?.archivedAt) &&
+                ['evidence', 'acquisition'].includes(item.id))
             "
-            @click="store.page = item.id"
+            @click="goTo(item.id)"
           >
             <component :is="item.icon" :size="18" />
             <span class="nav-item-text">{{ item.short }}</span>
@@ -517,7 +544,7 @@ function toggleTheme() {
             :class="['nav-item', { active: store.page === 'capabilities' }]"
             aria-label="能力矩阵与引擎状态"
             title="引擎状态、能力矩阵与上游基线"
-            @click="store.page = 'capabilities'"
+            @click="goTo('capabilities')"
           >
             <Info :size="18" />
             <span class="nav-item-text">关于</span>
@@ -549,6 +576,7 @@ function toggleTheme() {
           <!-- Native case opening refreshes the active tools without replacing the browser. -->
           <EvidenceBrowser v-else-if="store.page === 'evidence'" :key="store.activeCaseId" />
           <Acquisition v-else-if="store.page === 'acquisition'" :key="caseViewKey" />
+          <ResponsePanel v-else-if="store.page === 'response'" />
           <CapabilityMatrix v-else />
         </main>
       </div>

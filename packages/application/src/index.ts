@@ -59,7 +59,11 @@ import { CollectionService } from '@modules/acquisition/src/collection';
 import { createWindowsCollection } from '@adapters/wininspect-collection';
 import { AcquisitionService } from '@modules/acquisition/src/service';
 import { OfflineReportService } from '@modules/acquisition/src/offline';
-import { responseModeRejection } from '@modules/response/src/mode-policy';
+import { ResponseWorkbench, type ResponseBackend } from '@modules/response/src/workbench';
+import { ResponseAuditStore, type ResponseAuditFile } from '@modules/response/src/audit-store';
+import { WorkspaceResponseAuditFile } from '@adapters/response-audit-file';
+import { WinInspectResponseAdapter } from '@adapters/wininspect-response';
+import { readWinInspectArtifact } from '@adapters/wininspect-installation';
 import { TaskService } from '@modules/tasks/src/service';
 import { SequentialReads } from '@modules/tasks/src/sequential-reads';
 import { FileOperationService } from '@modules/evidence/src/file-operations';
@@ -147,6 +151,8 @@ export async function createApplication(options: {
   desktopReveal?: boolean;
   desktopProfileRoot?: string;
   reportOfflinePort?: ReportOfflinePort;
+  responseBackend?: ResponseBackend;
+  responseAuditFile?: ResponseAuditFile;
 }) {
   const readLimit =
     options.sequentialReadLimit ?? Number(process.env.MAILUO_SEQUENTIAL_READ_LIMIT ?? 1);
@@ -155,6 +161,24 @@ export async function createApplication(options: {
   const dataRoot = resolve(options.dataRoot);
   await mkdir(dataRoot, { recursive: true });
   const repository = new SqliteWorkspaceRepository(dataRoot);
+  const response = new ResponseWorkbench(
+    new ResponseAuditStore(options.responseAuditFile ?? new WorkspaceResponseAuditFile(dataRoot)),
+    options.responseBackend,
+    randomUUID,
+    () => new Date(),
+    process.platform === 'win32' && process.arch === 'x64'
+      ? async () => {
+          const artifact = await readWinInspectArtifact(options.repoRoot, 'responseArtifact');
+          const adapter = new WinInspectResponseAdapter(artifact, () => [
+            dataRoot,
+            resolve(options.repoRoot),
+            ...(options.desktopProfileRoot ? [options.desktopProfileRoot] : []),
+            ...repository.listEvidence().map(({ sourcePath }) => sourcePath),
+          ]);
+          return adapter.inspect();
+        }
+      : undefined,
+  );
   const now = () => new Date().toISOString();
   const cases = new CaseService(repository, randomUUID, now);
   const cliPath =
@@ -437,10 +461,9 @@ export async function createApplication(options: {
     let sqliteRead = false;
     try {
       if (closed) throw new AppError('WORKSPACE_CLOSED', '工作区已关闭');
-      // This workbench has no active live-response session. Never infer a
-      // session or a target from a report or an IPC payload.
-      const responseRejection = responseModeRejection(raw, 'read-only-case');
+      const responseRejection = response.rejection(raw);
       if (responseRejection) return responseRejection;
+      if (response.handles(raw)) return { ok: true, data: await response.invoke(raw) };
       const parsed = requestSchema.safeParse(raw);
       if (!parsed.success)
         throw new AppError(
@@ -658,6 +681,7 @@ export async function createApplication(options: {
           break;
         case 'cases.close':
           requireActiveCase(request.caseId);
+          response.leave();
           data = lifecycle.close(request.caseId);
           break;
         case 'cases.archive': {
@@ -668,6 +692,7 @@ export async function createApplication(options: {
             break;
           }
           requireActiveCase(id);
+          response.leave();
           archiving.add(id);
           try {
             await tasks.completion(lifecycle.close(id).id);
@@ -1472,6 +1497,8 @@ export async function createApplication(options: {
           data = tasks.cancel(request.taskId);
           break;
         case 'acquisition.collect': {
+          if (response.mode === 'live-response')
+            throw new AppError('WI_RESPONSE_MODE_FORBIDDEN', '请退出现场处置后再启动采集。');
           const job = collections.create(
             request.caseId,
             request.days,
@@ -1588,12 +1615,14 @@ export async function createApplication(options: {
   }
   return {
     invoke,
+    responseBoundary: (raw: unknown) => response.rejection(raw),
     richAsset: (id: string, range: string | null, method: string) =>
       richPreview.asset(id, range, method),
     async close() {
       if (closed) return;
       closed = true;
       try {
+        await response.close();
         await tasks.close();
         await richPreview.close();
       } finally {

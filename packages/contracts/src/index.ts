@@ -445,7 +445,9 @@ export const requestSchema = z.discriminatedUnion('operation', [
 ]);
 export type AppRequest =
   | Exclude<z.output<typeof requestSchema>, { operation: PluginAnalysisRequest['operation'] }>
-  | PluginAnalysisInput;
+  | PluginAnalysisInput
+  | import('./wininspect-response').WiModeRequest
+  | import('./wininspect-response').WiResponseRequest;
 export type CaseRecord = { id: string; name: string; createdAt: string; archivedAt?: string };
 export type EvidenceRecord = {
   id: string;

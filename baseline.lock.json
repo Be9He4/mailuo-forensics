@@ -718,6 +718,19 @@
           "sha256Lf": "417e2d480c88c44fe81674fd21fb273be176a81977dcf78aa0fced7e39c2e469"
         }
       }
+    },
+    {
+      "source": "LovelyWinInspect",
+      "path": "third-party/patches/wininspect-w4-response-binary.patch",
+      "sha256": "9cea0675a2d1329defa1c8968fc951cb5fb5bce139b0eadaaa5dfbea758b13e5",
+      "files": {
+        "Cargo.toml": {
+          "sha256Lf": "c189b618e0209712a9c4f34006b4b3d04812a7ad3a480cd24eff8ec72cd39581"
+        },
+        "src/response_main.rs": {
+          "sha256Lf": "d340da75c30aa0ab230fc9774d4dfe095138de99f2f068ce2d7da54debf8e13c"
+        }
+      }
     }
   ],
   "counts": {
@@ -750,5 +763,9 @@
   "offlineWorkerArtifact": {
     "path": ".work/vm-wi-w1b-switch-20261127/target/release/LovelyWinInspectWorker.exe",
     "sha256": "a90273472c6865937e83e1bdd01aa9d1f48c8fc59743b7e83b785531608d2553"
+  },
+  "responseArtifact": {
+    "path": ".work/w4-2a-20261128/LovelyWinInspectResponse.exe",
+    "sha256": "e5415b80edb54923c0df509e1e58d42a2284e213316f3c4b382990d924b9e1c8"
   }
 }
