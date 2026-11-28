@@ -55,6 +55,19 @@ export const wiResponseRequestSchema = z.discriminatedUnion('operation', [
   z.strictObject({
     operation: z.literal('response.targets'),
     sessionId: z.uuid(),
+    includeWarnings: z.literal(true).optional(),
+  }),
+  z.strictObject({
+    operation: z.literal('response.blockedIps'),
+    sessionId: z.uuid(),
+  }),
+  z.strictObject({
+    operation: z.literal('response.quarantineList'),
+    sessionId: z.uuid(),
+  }),
+  z.strictObject({
+    operation: z.literal('response.pickFile'),
+    sessionId: z.uuid(),
   }),
 ]);
 
@@ -126,16 +139,15 @@ export const wiModeRequestSchema = z.discriminatedUnion('operation', [
   z.strictObject({ operation: z.literal('wiMode.enter'), confirmed: wiResponseHostSchema }),
 ]);
 export type WiModeRequest = z.infer<typeof wiModeRequestSchema>;
-export const wiResponseTargetsSchema = z
-  .array(
-    z.strictObject({
-      targetRef: z.uuid(),
-      label: text,
-      actions: z.array(wiResponseConfirmedActionSchema).min(1),
-    }),
-  )
-  .max(4096);
+export const wiResponseTargetSchema = z.strictObject({
+  targetRef: z.uuid(),
+  label: text,
+  actions: z.array(wiResponseConfirmedActionSchema).min(1).max(15),
+});
+export const wiResponseTargetsSchema = z.array(wiResponseTargetSchema).max(4096);
 export type WiResponseTarget = z.infer<typeof wiResponseTargetsSchema>[number];
+export const wiResponseInventoryWarningsSchema = z.array(text).max(128);
+export type WiResponseTargetInventory = { targets: WiResponseTarget[]; warnings: string[] };
 
 export const wiResponseAuditEntrySchema = z
   .strictObject({
@@ -164,3 +176,51 @@ export type WiResponseAuditRead = {
 export type WiResponseExecution = {
   receipt: WiResponseActionReceipt;
 } & ({ auditPersisted: true } | { auditPersisted: false; auditError: string });
+
+const ip = z.ipv4().or(z.ipv6());
+const pathText = z.string().min(1).max(32766);
+export const wiResponseBlockedIpsSchema = z.strictObject({
+  rules: z
+    .array(
+      z.strictObject({
+        id: z.string().min(1),
+        displayName: z.string(),
+        owner: z.string(),
+        direction: z.enum(['Inbound', 'Outbound']),
+        normalizedIp: ip.nullable(),
+        remoteAddresses: z.array(z.string()),
+        enabled: z.boolean(),
+        profile: z.string(),
+        store: z.enum(['ActiveStore', 'PersistentStore']),
+        storeSource: z.string(),
+        storeType: z.string(),
+      }),
+    )
+    .max(8192),
+  cache: z.strictObject({ status: z.enum(['missing', 'unreadable', 'indexed']), ips: z.array(ip) }),
+  mismatch: z.strictObject({
+    cacheOnly: z.array(ip),
+    systemOnly: z.array(ip),
+    comparable: z.boolean(),
+  }),
+});
+export const wiResponseQuarantineCopyNameSchema = z.string().regex(/^\d{17}_[a-f\d]{12}\.lwiq$/);
+export const wiResponseQuarantineListSchema = z.strictObject({
+  status: z.enum(['missing', 'indexed', 'inconsistent']),
+  records: z.array(
+    z.strictObject({
+      id: z.string().regex(/^\d{17}_[a-f\d]{12}$/),
+      original: pathText,
+      sha256: wiWorkerSha256Schema,
+      sizeBytes: sourceU64,
+      attributes: sourceU64,
+      indexedAt: z.iso.datetime({ offset: true }),
+      contentVerified: z.literal(false),
+    }),
+  ),
+  orphans: z.array(z.string().min(1).max(255)),
+  missingCopies: z.array(wiResponseQuarantineCopyNameSchema),
+});
+
+export type WiResponseBlockedIps = z.infer<typeof wiResponseBlockedIpsSchema>;
+export type WiResponseQuarantineList = z.infer<typeof wiResponseQuarantineListSchema>;

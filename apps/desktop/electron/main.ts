@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, net, session } from 'electron';
-import { join, resolve, relative, isAbsolute, extname } from 'node:path';
+import { dirname, join, resolve, relative, isAbsolute, extname } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createApplication, type Application } from '@application';
@@ -49,8 +49,17 @@ export async function startDesktop(
     ...responseOptions,
     dataRoot: process.env.MAILUO_DATA_ROOT ?? join(app.getPath('userData'), 'workspace'),
     desktopProfileRoot: app.getPath('userData'),
+    desktopProgramRoot: dirname(app.getPath('exe')),
     repoRoot: root,
     desktopReveal: !app.commandLine.hasSwitch('headless'),
+    responsePickFile: async () => {
+      if (!window) return;
+      const result = await dialog.showOpenDialog(window, {
+        title: '选择本机处置文件',
+        properties: ['openFile', 'dontAddToRecent'],
+      });
+      return result.canceled ? undefined : result.filePaths[0];
+    },
   });
   const assetRoot = await realpath(join(root, 'dist/renderer'));
   const runtimeSession = session.fromPartition(`mailuo-runtime-${process.pid}`, { cache: false });

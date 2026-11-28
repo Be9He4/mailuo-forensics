@@ -1,0 +1,3412 @@
+diff --git a/src/response_actions.rs b/src/response_actions.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d31844bc40de3fdcf2522a6f64b6c32092c64279
+--- /dev/null
++++ b/src/response_actions.rs
+@@ -0,0 +1,576 @@
++use super::*;
++use chrono::{Duration, SecondsFormat, Utc};
++use serde::Deserialize;
++use std::{collections::BTreeMap, io::BufRead, path::PathBuf};
++
++mod files;
++mod objects;
++mod registry;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
++#[serde(rename_all = "snake_case")]
++enum Action {
++    KillProcess,
++    ClearHidden,
++    DisableRunKey,
++    DisableService,
++    StopService,
++    EnableService,
++    DisableTask,
++    EnableTask,
++    DeleteTask,
++    BlockIp,
++    UnblockIp,
++    QuarantineFile,
++    RestoreQuarantine,
++    RevealInExplorer,
++    OpenRegedit,
++}
++
++const ACTIONS: &[(&str, Action, &str, &str, &str)] = {
++    use Action::*;
++    &[
++        (
++            "kill_process",
++            KillProcess,
++            "终止此进程",
++            "PROCESS_TERMINATE",
++            "不可逆",
++        ),
++        (
++            "clear_hidden",
++            ClearHidden,
++            "仅清除隐藏与系统属性位",
++            "文件属性写权",
++            "记录原属性位",
++        ),
++        (
++            "disable_run_key",
++            DisableRunKey,
++            "写入对应 StartupApproved 值，不删除 Run 项",
++            "注册表值写权",
++            "保存原值、类型及不存在状态",
++        ),
++        (
++            "disable_service",
++            DisableService,
++            "禁用服务启动，不停止实例",
++            "SERVICE_CHANGE_CONFIG",
++            "记录原启动和延迟配置",
++        ),
++        (
++            "stop_service",
++            StopService,
++            "请求停止服务，不改启动配置",
++            "SERVICE_STOP",
++            "可重新启动，不能恢复运行态",
++        ),
++        (
++            "enable_service",
++            EnableService,
++            "设为手动启动，不启动实例",
++            "SERVICE_CHANGE_CONFIG",
++            "记录原启动和延迟配置",
++        ),
++        (
++            "disable_task",
++            DisableTask,
++            "禁用任务，不结束当前实例",
++            "任务配置写权",
++            "记录原启用状态",
++        ),
++        (
++            "enable_task",
++            EnableTask,
++            "启用任务，不立即运行",
++            "任务配置写权",
++            "记录原启用状态",
++        ),
++        (
++            "delete_task",
++            DeleteTask,
++            "先落盘并校验 XML，再删除任务",
++            "任务删除权及备份目录写权",
++            "可用 XML 重新登记；不恢复凭据、ACL 或历史",
++        ),
++        (
++            "block_ip",
++            BlockIp,
++            "创建本工具入站、出站封禁规则",
++            "本地防火墙管理权",
++            "可用解除封禁删除自有规则",
++        ),
++        (
++            "unblock_ip",
++            UnblockIp,
++            "逐方向删除已验证的本工具规则",
++            "本地防火墙管理权",
++            "保存自有规则快照",
++        ),
++        (
++            "quarantine_file",
++            QuarantineFile,
++            "校验隔离副本后移除源文件",
++            "文件删除权和隔离目录写权",
++            "保留主数据与属性；不保留 ACL、ADS 或时间",
++        ),
++        (
++            "restore_quarantine",
++            RestoreQuarantine,
++            "验证隔离副本；不覆盖现有文件",
++            "目标父目录和隔离目录写权",
++            "还原主数据和属性，不恢复 ACL、ADS 或时间",
++        ),
++        (
++            "reveal_in_explorer",
++            RevealInExplorer,
++            "向 Explorer 发送定位请求",
++            "交互会话及目标读权",
++            "不修改目标",
++        ),
++        (
++            "open_regedit",
++            OpenRegedit,
++            "备份并写入 HKCU Regedit LastKey，然后启动编辑器",
++            "交互会话及 HKCU 值写权",
++            "可恢复原 LastKey 值",
++        ),
++    ]
++};
++
++impl Action {
++    fn spec(self) -> &'static (&'static str, Self, &'static str, &'static str, &'static str) {
++        ACTIONS.iter().find(|spec| spec.1 == self).unwrap()
++    }
++}
++pub(super) fn action_names() -> Vec<&'static str> {
++    ACTIONS.iter().map(|spec| spec.0).collect()
++}
++
++#[derive(Clone, Debug)]
++enum Target {
++    Process(u32),
++    File(PathBuf),
++    Run(registry::Run),
++    Regedit(registry::Location),
++    Service(String),
++    Task(String),
++    Address(IpAddr),
++    Restore(String),
++}
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct Config {
++    state_root: PathBuf,
++    protected_roots: Vec<PathBuf>,
++    host: Value,
++}
++
++struct Candidate<T = Target> {
++    target: T,
++    label: String,
++    actions: Vec<Action>,
++    identity: Value,
++    file_path: Option<PathBuf>,
++}
++
++struct Prepared<T = Target> {
++    snapshot: Value,
++    target: T,
++    identity: Value,
++    action: Action,
++    expires: chrono::DateTime<Utc>,
++}
++
++#[derive(Deserialize)]
++#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
++enum Request {
++    Targets,
++    PickFile {
++        path: PathBuf,
++    },
++    Preflight {
++        #[serde(rename = "targetRef")]
++        target_ref: String,
++        action: Action,
++    },
++    Execute {
++        #[serde(rename = "snapshotId")]
++        snapshot_id: String,
++        fingerprint: String,
++    },
++}
++
++#[derive(Default)]
++struct Outcome {
++    status: &'static str,
++    after: Vec<Value>,
++    backups: Vec<Value>,
++    residuals: Vec<String>,
++    detail: String,
++}
++
++impl Outcome {
++    fn new(status: &'static str, detail: impl Into<String>) -> Self {
++        Self {
++            status,
++            detail: detail.into(),
++            ..Self::default()
++        }
++    }
++
++    fn fact(&mut self, name: &str, value: impl Into<Value>) {
++        self.after.push(fact(name, value.into()));
++    }
++
++    fn residual(&mut self, name: &str, error: impl std::fmt::Display) {
++        self.residuals
++            .push(limit(&format!("{name}: {error}"), 4096));
++    }
++}
++
++fn limit(s: &str, count: usize) -> String {
++    s.chars().take(count).collect()
++}
++
++fn fact(name: &str, value: Value) -> Value {
++    let serialized = match value {
++        Value::String(s) => s,
++        other => other.to_string(),
++    };
++    json!({ "name": name, "value": limit(&serialized, 128_000) })
++}
++
++fn hash(bytes: &[u8]) -> String {
++    format!("{:x}", Sha256::digest(bytes))
++}
++
++fn stamp(time: chrono::DateTime<Utc>) -> String {
++    time.to_rfc3339_opts(SecondsFormat::Millis, true)
++}
++
++fn uuid() -> Result<String> {
++    // System RNG; no persistent state or package outside the pinned Cargo.lock.
++    #[link(name = "advapi32")]
++    unsafe extern "system" {
++        #[link_name = "SystemFunction036"]
++        fn random(buffer: *mut u8, len: u32) -> u8;
++    }
++    let mut b = [0u8; 16];
++    ensure!(
++        unsafe { random(b.as_mut_ptr(), 16) } != 0,
++        "UUID entropy unavailable"
++    );
++    b[6] = (b[6] & 15) | 0x40;
++    b[8] = (b[8] & 63) | 0x80;
++    let s: String = b.iter().map(|v| format!("{v:02x}")).collect();
++    Ok(format!(
++        "{}-{}-{}-{}-{}",
++        &s[..8],
++        &s[8..12],
++        &s[12..16],
++        &s[16..20],
++        &s[20..]
++    ))
++}
++
++fn verify_identity(expected: &Value, actual: &Value) -> Result<()> {
++    ensure!(expected == actual, "目标身份或前状态已变化；没有派发写操作");
++    Ok(())
++}
++
++trait BoundTarget: Clone {
++    fn observe(&self, config: &Config) -> Result<Value>;
++    fn apply(
++        &self,
++        action: Action,
++        identity: &Value,
++        config: &Config,
++        run_id: &str,
++    ) -> Result<Outcome>;
++    fn authorize(&self, action: Action, config: &Config) -> Result<()>;
++}
++
++impl BoundTarget for Target {
++    fn observe(&self, config: &Config) -> Result<Value> {
++        match self {
++            Self::Process(pid) => objects::process_identity(*pid),
++            Self::File(path) => files::observe_file(config, path),
++            Self::Run(run) => registry::observe_run(run),
++            Self::Regedit(location) => registry::observe_location(location),
++            Self::Service(name) => objects::service_identity(name),
++            Self::Task(path) => objects::task_identity(path),
++            Self::Address(ip) => objects::address_identity(*ip, config),
++            Self::Restore(id) => files::observe_restore(config, id),
++        }
++    }
++
++    fn apply(
++        &self,
++        action: Action,
++        identity: &Value,
++        config: &Config,
++        run_id: &str,
++    ) -> Result<Outcome> {
++        match self {
++            Self::Process(pid) => objects::kill(*pid, identity),
++            Self::File(path) => files::apply_file(config, path, action, identity),
++            Self::Run(run) => registry::disable_run(run, identity),
++            Self::Regedit(location) => registry::open_regedit(config, run_id, location, identity),
++            Self::Service(name) => objects::apply_service(name, action, identity),
++            Self::Task(path) => objects::apply_task(config, run_id, path, action, identity),
++            Self::Address(ip) => objects::apply_ip(config, run_id, *ip, action, identity),
++            Self::Restore(id) => files::restore(config, id, identity),
++        }
++    }
++
++    fn authorize(&self, action: Action, config: &Config) -> Result<()> {
++        if matches!(
++            action,
++            Action::DeleteTask | Action::OpenRegedit | Action::UnblockIp | Action::QuarantineFile
++        ) {
++            files::probe_state_root(config)?;
++        }
++        match self {
++            Self::Process(pid) => objects::probe_kill(*pid),
++            Self::File(path) => files::probe_file(config, path, action),
++            Self::Service(name) => objects::probe_service(name, action),
++            Self::Run(run) => registry::probe_run(run),
++            Self::Regedit(_) => registry::probe_regedit(),
++            Self::Address(_) => {
++                ensure!(config.host["elevated"] == true, "防火墙动作需要提升的令牌");
++                Ok(())
++            }
++            _ => Ok(()),
++        }
++    }
++}
++
++fn plans(action: Action, root: &Path, run: &str) -> Vec<String> {
++    let name = match action {
++        Action::DeleteTask => format!("{run}.task.xml"),
++        Action::OpenRegedit => format!("{run}.lastkey.json"),
++        Action::UnblockIp => format!("{run}.firewall.json"),
++        Action::QuarantineFile => return vec![root.join("quarantine").display().to_string()],
++        _ => return vec![],
++    };
++    vec![root.join(name).display().to_string()]
++}
++
++fn targets(config: &Config) -> Result<(BTreeMap<String, Candidate>, Vec<String>)> {
++    let mut result = BTreeMap::new();
++    let mut warnings = Vec::new();
++    let mut issue = |target: Target,
++                     label: String,
++                     actions: Vec<Action>,
++                     identity: Value,
++                     file_path: Option<PathBuf>|
++     -> Result<()> {
++        ensure!(result.len() < 4096, "目标库存超过 4096 项");
++        result.insert(
++            uuid()?,
++            Candidate {
++                target,
++                label,
++                actions,
++                identity,
++                file_path,
++            },
++        );
++        Ok(())
++    };
++    objects::enumerate(config, &mut issue, &mut warnings)?;
++    registry::enumerate(config, &mut issue, &mut warnings)?;
++    files::enumerate(config, &mut issue, &mut warnings)?;
++    Ok((result, warnings))
++}
++
++type Issue<'a> = dyn FnMut(Target, String, Vec<Action>, Value, Option<PathBuf>) -> Result<()> + 'a;
++
++fn preflight<T: BoundTarget>(
++    config: &Config,
++    target_ref: &str,
++    candidate: &Candidate<T>,
++    action: Action,
++) -> Result<Prepared<T>> {
++    ensure!(candidate.actions.contains(&action), "目标不支持该动作");
++    let identity = candidate.target.observe(config)?;
++    verify_identity(&candidate.identity, &identity)?;
++    candidate.target.authorize(action, config)?;
++    let now = Utc::now();
++    let expires = now + Duration::seconds(90);
++    let run = uuid()?;
++    let spec = action.spec();
++    let before: Vec<_> = identity
++        .as_object()
++        .context("typed identity object required")?
++        .iter()
++        .map(|(name, value)| fact(name, value.clone()))
++        .collect();
++    let mut snapshot = json!({
++        "runId": run, "snapshotId": uuid()?, "targetRef": target_ref, "action": spec.0,
++        "host": config.host, "observedAt": stamp(now), "expiresAt": stamp(expires),
++        "sourceTime": null, "before": before, "impact": spec.2, "permissions": [spec.3],
++        "reversibility": spec.4, "plannedBackups": plans(action, &config.state_root, &run)
++    });
++    snapshot["fingerprint"] = json!(hash(&serde_json::to_vec(&json!([&snapshot, &identity]))?));
++    Ok(Prepared {
++        snapshot,
++        target: candidate.target.clone(),
++        identity,
++        action,
++        expires,
++    })
++}
++
++fn execute<T: BoundTarget>(config: &Config, prepared: Prepared<T>) -> Value {
++    let mut receipt = prepared.snapshot;
++    let run = receipt["runId"].as_str().unwrap();
++    // Each mutator rechecks identity using its live object/handle, before writing.
++    let outcome = prepared
++        .target
++        .apply(prepared.action, &prepared.identity, config, run)
++        .unwrap_or_else(|e| Outcome::new("failed", format!("{e:#}")));
++    receipt.as_object_mut().unwrap().retain(|key, _| {
++        matches!(
++            key.as_str(),
++            "runId" | "snapshotId" | "fingerprint" | "host" | "targetRef" | "action"
++        )
++    });
++    receipt["executedAt"] = json!(stamp(Utc::now()));
++    receipt["status"] = json!(outcome.status);
++    receipt["after"] = json!(outcome.after);
++    receipt["backups"] = json!(outcome.backups);
++    receipt["residuals"] = json!(outcome.residuals);
++    receipt["detail"] = json!(limit(&outcome.detail, 4096));
++    receipt
++}
++
++fn wire_candidate(id: &str, candidate: &Candidate) -> Value {
++    json!({
++        "targetRef": id, "label": limit(&candidate.label, 4096),
++        "actions": candidate.actions.iter().map(|action| action.spec().0).collect::<Vec<_>>(),
++        "filePath": candidate.file_path,
++        "copyPath": candidate.identity.get("copyPath")
++    })
++}
++
++fn catalogue(items: &BTreeMap<String, Candidate>, warnings: &[String]) -> Value {
++    let mut sorted: Vec<_> = items.iter().collect();
++    sorted.sort_by(|a, b| a.1.label.cmp(&b.1.label).then_with(|| a.0.cmp(b.0)));
++    let values: Vec<_> = sorted
++        .into_iter()
++        .map(|(id, candidate)| wire_candidate(id, candidate))
++        .collect();
++    let mut shown: Vec<_> = warnings
++        .iter()
++        .take(127)
++        .map(|item| limit(item, 4096))
++        .collect();
++    if warnings.len() > shown.len() {
++        shown.push(format!(
++            "另有 {} 条库存警告未显示",
++            warnings.len() - shown.len()
++        ));
++    }
++    json!({ "targets": values, "warnings": shown })
++}
++
++fn read_line(reader: &mut impl BufRead) -> Result<Option<String>> {
++    let mut out = String::new();
++    let count = reader.take(1024 * 1024).read_line(&mut out)?;
++    if count == 0 {
++        return Ok(None);
++    }
++    ensure!(out.ends_with('\n'), "invalid or oversized session frame");
++    Ok(Some(out))
++}
++
++pub(super) fn session() -> Result<()> {
++    let mut input = io::stdin().lock();
++    let mut output = io::stdout().lock();
++    let config: Config =
++        serde_json::from_str(&read_line(&mut input)?.context("missing session configuration")?)?;
++    verify_identity(&config.host, &inspect()?)?;
++    files::validate_config(&config)?;
++    let mut emit = |value: Value| -> Result<()> {
++        serde_json::to_writer(&mut output, &value)?;
++        writeln!(&mut output)?;
++        output.flush()?;
++        Ok(())
++    };
++    emit(json!({"ok": true, "data": config.host}))?;
++    let mut items = BTreeMap::new();
++    let mut pending = None::<Prepared>;
++    while let Some(line) = read_line(&mut input)? {
++        let request: Request = serde_json::from_str(&line).context("invalid session request")?;
++        let result = (|| match request {
++            Request::Targets => {
++                // Catalogue refresh invalidates both detached references and outstanding snapshots.
++                items.clear();
++                pending = None;
++                let (new, warnings) = targets(&config)?;
++                items = new;
++                Ok(catalogue(&items, &warnings))
++            }
++            Request::PickFile { path } => {
++                pending = None;
++                ensure!(items.len() < 4096, "目标库存超过 4096 项");
++                let id = uuid()?;
++                let candidate = files::file_candidate(&config, path)?;
++                let wire = wire_candidate(&id, &candidate);
++                items.insert(id, candidate);
++                Ok(wire)
++            }
++            Request::Preflight { target_ref, action } => {
++                pending = None;
++                let candidate = items.get(&target_ref).context("此目标引用不属于当前库存")?;
++                let prepared = preflight(&config, &target_ref, candidate, action)?;
++                let snapshot = prepared.snapshot.clone();
++                pending = Some(prepared);
++                Ok(snapshot)
++            }
++            Request::Execute {
++                snapshot_id,
++                fingerprint,
++            } => {
++                let prepared = pending.take().context("没有可执行的本次预检")?;
++                ensure!(
++                    prepared.snapshot["snapshotId"] == snapshot_id
++                        && prepared.snapshot["fingerprint"] == fingerprint
++                        && Utc::now() < prepared.expires,
++                    "确认不匹配或已过期"
++                );
++                verify_identity(&config.host, &inspect()?)?;
++                Ok(execute(&config, prepared))
++            }
++        })();
++        emit(match result {
++            Ok(data) => json!({"ok": true, "data": data}),
++            Err(error) => json!({"ok": false, "error": limit(&format!("{error:#}"), 4096)}),
++        })?;
++    }
++    Ok(())
++}
++
++pub(super) fn blocked_ips(state_root: Option<&Path>) -> Result<Value> {
++    objects::blocked_inventory(state_root)
++}
++
++pub(super) fn preview_targets() -> Result<Value> {
++    let config = Config {
++        state_root: std::env::current_exe()?
++            .parent()
++            .context("missing program directory")?
++            .join("response-state"),
++        protected_roots: Vec::new(),
++        host: inspect()?,
++    };
++    let (items, warnings) = targets(&config)?;
++    Ok(catalogue(&items, &warnings))
++}
++
++#[cfg(test)]
++#[path = "response_actions/matrix.rs"]
++mod matrix;
+diff --git a/src/response_actions/files.rs b/src/response_actions/files.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..112624ffe5d52948111b504d29371ee763d0a167
+--- /dev/null
++++ b/src/response_actions/files.rs
+@@ -0,0 +1,765 @@
++use super::*;
++use std::{
++    io::{Seek, SeekFrom},
++    os::windows::fs::OpenOptionsExt,
++};
++use windows::Win32::{
++    Foundation::HANDLE,
++    Storage::FileSystem::{
++        BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FileBasicInfo,
++        FileDispositionInfo, GETFINALPATHNAMEBYHANDLE_FLAGS, GetFileInformationByHandle,
++        GetFileInformationByHandleEx, GetFinalPathNameByHandleW, SetFileInformationByHandle,
++    },
++    System::SystemInformation::{GetSystemDirectoryW, GetWindowsDirectoryW},
++};
++
++const OPEN_REPARSE: u32 = 0x0020_0000;
++const BACKUP_SEMANTICS: u32 = 0x0200_0000;
++const READ_ATTRIBUTES: u32 = 0x80;
++const WRITE_ATTRIBUTES: u32 = 0x100;
++const GENERIC_READ: u32 = 0x8000_0000;
++const DELETE: u32 = 0x10000;
++const ATTR_TARGET: u32 = 0x2 | 0x4;
++const INDEX_LIMIT: u64 = 1024 * 1024;
++
++pub(super) fn windows_dir(system: bool) -> Result<PathBuf> {
++    let mut buffer = [0u16; 32768];
++    let len = unsafe {
++        if system {
++            GetSystemDirectoryW(Some(&mut buffer))
++        } else {
++            GetWindowsDirectoryW(Some(&mut buffer))
++        }
++    } as usize;
++    ensure!(
++        len > 0 && len < buffer.len(),
++        "cannot locate Windows directory"
++    );
++    Ok(PathBuf::from(String::from_utf16(&buffer[..len])?))
++}
++
++fn final_path(file: &File) -> Result<PathBuf> {
++    let mut buffer = [0u16; 32768];
++    let len = unsafe {
++        GetFinalPathNameByHandleW(
++            HANDLE(file.as_raw_handle()),
++            &mut buffer,
++            GETFINALPATHNAMEBYHANDLE_FLAGS(0),
++        )
++    } as usize;
++    ensure!(
++        len > 0 && len < buffer.len(),
++        "cannot resolve file handle path"
++    );
++    let path = String::from_utf16(&buffer[..len])?;
++    Ok(PathBuf::from(
++        path.strip_prefix(r"\\?\")
++            .context("DOS final path required")?,
++    ))
++}
++
++fn same_path(a: &Path, b: &Path) -> bool {
++    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
++}
++
++fn within(root: &Path, path: &Path) -> bool {
++    path.ancestors().any(|p| same_path(p, root))
++}
++
++fn protected(config: &Config, path: &Path) -> Result<()> {
++    let mut roots = config.protected_roots.clone();
++    roots.push(windows_dir(false)?);
++    roots.push(
++        std::env::current_exe()?
++            .parent()
++            .context("missing executable parent")?
++            .into(),
++    );
++    for variable in [
++        "ProgramFiles",
++        "ProgramFiles(x86)",
++        "ProgramData",
++        "APPDATA",
++        "LOCALAPPDATA",
++    ] {
++        if let Some(root) = std::env::var_os(variable) {
++            roots.push(root.into());
++        }
++    }
++    for root in roots {
++        ensure!(!within(&root, path), "受保护路径");
++        match fs::canonicalize(&root) {
++            Ok(root) => {
++                let root = root.to_string_lossy();
++                let root = Path::new(root.strip_prefix(r"\\?\").unwrap_or(&root));
++                ensure!(!within(root, path), "受保护的最终路径");
++            }
++            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
++            Err(e) => return Err(e).context("cannot verify protected root"),
++        }
++    }
++    Ok(())
++}
++
++/// Pin all directory ancestors against rename/replacement while a path operation is in flight.
++/// OPEN_REPARSE_POINT plus the final-path check rejects junctions and short-path aliases.
++fn directories(path: &Path) -> Result<Vec<File>> {
++    check_path(path)?;
++    let mut parents: Vec<_> = path.ancestors().filter(|p| p.has_root()).collect();
++    parents.reverse();
++    let mut held = Vec::new();
++    for p in parents {
++        let dir = OpenOptions::new()
++            .access_mode(READ_ATTRIBUTES)
++            .share_mode(3)
++            .custom_flags(OPEN_REPARSE | BACKUP_SEMANTICS)
++            .open(p)?;
++        ensure!(
++            dir.metadata()?.is_dir() && same_path(p, &final_path(&dir)?),
++            "directory path changed"
++        );
++        file_identity(&dir)?;
++        held.push(dir);
++    }
++    Ok(held)
++}
++
++pub(super) fn probe_state_root(config: &Config) -> Result<()> {
++    // Access-only check: no directory, reservation file or lock is created here.
++    let (path, access) = if absent(&config.state_root)? {
++        (
++            config
++                .state_root
++                .parent()
++                .context("state root has no parent")?,
++            0x4,
++        ) // FILE_ADD_SUBDIRECTORY
++    } else {
++        (config.state_root.as_path(), 0x6)
++    }; // FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY
++    let _dirs = directories(path)?;
++    let handle = OpenOptions::new()
++        .access_mode(access)
++        .share_mode(3)
++        .custom_flags(OPEN_REPARSE | BACKUP_SEMANTICS)
++        .open(path)?;
++    ensure!(
++        same_path(path, &final_path(&handle)?),
++        "response state root changed"
++    );
++    Ok(())
++}
++
++fn regular_file(path: &Path, access: u32) -> Result<File> {
++    let file = OpenOptions::new()
++        .access_mode(access)
++        .share_mode(1)
++        .custom_flags(OPEN_REPARSE)
++        .open(path)?;
++    let meta = file.metadata()?;
++    ensure!(
++        meta.is_file() && single_link(&file)?,
++        "ordinary single-link file required"
++    );
++    file_identity(&file)?;
++    ensure!(same_path(path, &final_path(&file)?), "file path changed");
++    Ok(file)
++}
++
++fn single_link(file: &File) -> Result<bool> {
++    let mut info = BY_HANDLE_FILE_INFORMATION::default();
++    unsafe {
++        GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info)?;
++    }
++    Ok(info.nNumberOfLinks == 1)
++}
++
++fn read_data(file: &mut File, xor: bool, mut sink: Option<&mut File>) -> Result<(String, u64)> {
++    let meta = file.metadata()?;
++    ensure!(
++        meta.len() <= MAX_HASH_BYTES,
++        "file exceeds SHA-256 size limit"
++    );
++    let mut buffer = [0u8; 65536];
++    let mut digest = Sha256::new();
++    let mut size = 0u64;
++    file.seek(SeekFrom::Start(0))?;
++    loop {
++        let n = file.read(&mut buffer)?;
++        if n == 0 {
++            break;
++        }
++        size += n as u64;
++        ensure!(size <= meta.len(), "file grew while reading");
++        if xor {
++            for b in &mut buffer[..n] {
++                *b ^= 0xa5;
++            }
++        }
++        digest.update(&buffer[..n]);
++        if let Some(dest) = sink.as_mut() {
++            if !xor {
++                for b in &mut buffer[..n] {
++                    *b ^= 0xa5;
++                }
++            }
++            dest.write_all(&buffer[..n])?;
++        }
++    }
++    ensure!(
++        size == meta.len() && file.metadata()?.last_write_time() == meta.last_write_time(),
++        "file changed"
++    );
++    Ok((format!("{:x}", digest.finalize()), size))
++}
++
++fn binding(file: &mut File) -> Result<Value> {
++    let (vol, id) = file_identity(file)?;
++    let (digest, size) = read_data(file, false, None)?;
++    Ok(json!({
++        "finalPath": final_path(file)?, "volumeSerial": vol.to_string(), "fileId": id.to_string(),
++        "sha256": digest, "sizeBytes": size.to_string(), "attributes": file.metadata()?.file_attributes()
++    }))
++}
++
++fn open_target(config: &Config, path: &Path, access: u32) -> Result<(Vec<File>, File)> {
++    let parents = directories(path.parent().context("file has no parent")?)?;
++    protected(config, path)?;
++    Ok((parents, regular_file(path, access)?))
++}
++
++pub(super) fn observe_file(config: &Config, path: &Path) -> Result<Value> {
++    let (_parents, mut file) = open_target(config, path, GENERIC_READ)?;
++    binding(&mut file)
++}
++
++fn attributes(file: &File, bits: u32) -> Result<()> {
++    let mut info = FILE_BASIC_INFO::default();
++    let handle = HANDLE(file.as_raw_handle());
++    unsafe {
++        GetFileInformationByHandleEx(
++            handle,
++            FileBasicInfo,
++            (&mut info as *mut FILE_BASIC_INFO).cast(),
++            size_of::<FILE_BASIC_INFO>() as u32,
++        )?;
++        // A zero FILE_BASIC_INFO attribute word means "leave unchanged."
++        info = FILE_BASIC_INFO {
++            FileAttributes: if bits == 0 { 0x80 } else { bits },
++            ..Default::default()
++        };
++        SetFileInformationByHandle(
++            handle,
++            FileBasicInfo,
++            (&info as *const FILE_BASIC_INFO).cast(),
++            size_of::<FILE_BASIC_INFO>() as u32,
++        )?;
++    }
++    Ok(())
++}
++
++fn disposition(file: &File) -> Result<()> {
++    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
++    unsafe {
++        SetFileInformationByHandle(
++            HANDLE(file.as_raw_handle()),
++            FileDispositionInfo,
++            (&info as *const FILE_DISPOSITION_INFO).cast(),
++            size_of::<FILE_DISPOSITION_INFO>() as u32,
++        )?;
++    }
++    Ok(())
++}
++
++fn absent(path: &Path) -> Result<bool> {
++    match fs::symlink_metadata(path) {
++        Ok(_) => Ok(false),
++        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
++        Err(e) => Err(e.into()),
++    }
++}
++
++fn check_destination(missing: bool) -> Result<()> {
++    ensure!(missing, "还原目标已存在，拒绝覆盖");
++    Ok(())
++}
++
++pub(super) fn validate_config(config: &Config) -> Result<()> {
++    ensure!(
++        config.protected_roots.len() <= 4096,
++        "protected roots limit exceeded"
++    );
++    let parent = config
++        .state_root
++        .parent()
++        .context("response state path has no parent")?;
++    directories(parent)?;
++    if !absent(&config.state_root)? {
++        directories(&config.state_root)?;
++    }
++    Ok(())
++}
++
++fn ensure_dir(root: &Path) -> Result<Vec<File>> {
++    let _parent = directories(root.parent().context("state root has no parent")?)?;
++    match fs::create_dir(root) {
++        Ok(()) => (),
++        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
++        Err(e) => return Err(e.into()),
++    }
++    directories(root)
++}
++
++pub(super) fn backup(config: &Config, name: &str, bytes: &[u8]) -> Result<Value> {
++    let _root = ensure_dir(&config.state_root)?;
++    let path = config.state_root.join(name);
++    create_checked(&path, bytes)?;
++    Ok(json!({"path": path, "sha256": hash(bytes)}))
++}
++
++fn create_checked(path: &Path, bytes: &[u8]) -> Result<()> {
++    let mut file = OpenOptions::new()
++        .write(true)
++        .create_new(true)
++        .share_mode(0)
++        .custom_flags(OPEN_REPARSE)
++        .open(path)?;
++    let result = file.write_all(bytes).and_then(|()| file.sync_all());
++    drop(file);
++    result?;
++    let mut read = regular_file(path, GENERIC_READ)?;
++    let mut copy = Vec::new();
++    (&mut read)
++        .take(bytes.len() as u64 + 1)
++        .read_to_end(&mut copy)?;
++    ensure!(bytes == copy, "backup readback mismatch");
++    Ok(())
++}
++
++fn qroot(config: &Config) -> PathBuf {
++    config.state_root.join("quarantine")
++}
++
++fn qindex(root: &Path) -> Result<Vec<QuarantineEntry>> {
++    let index = root.join("index.json");
++    if absent(&root)? || absent(&index)? {
++        return Ok(vec![]);
++    }
++    directories(root)?;
++    let mut bytes = Vec::new();
++    regular_file(&index, GENERIC_READ)?
++        .take(INDEX_LIMIT + 1)
++        .read_to_end(&mut bytes)?;
++    ensure!(
++        bytes.len() as u64 <= INDEX_LIMIT,
++        "quarantine index too large"
++    );
++    quarantine_entries(&bytes)
++}
++
++fn qlock(root: &Path) -> Result<File> {
++    let file = OpenOptions::new()
++        .write(true)
++        .create(true)
++        .truncate(false)
++        .share_mode(0)
++        .custom_flags(OPEN_REPARSE)
++        .open(root.join(".lock"))?;
++    ensure!(single_link(&file)?, "unsafe quarantine lock");
++    file_identity(&file)?;
++    Ok(file)
++}
++
++fn replace_index(root: &Path, entries: &[QuarantineEntry]) -> Result<()> {
++    let bytes = serde_json::to_vec(entries)?;
++    ensure!(
++        bytes.len() as u64 <= INDEX_LIMIT,
++        "quarantine index too large"
++    );
++    let temp = root.join(format!("{}.pending", uuid()?));
++    create_checked(&temp, &bytes)?;
++    fs::rename(&temp, root.join("index.json"))?;
++    let actual = qindex(root)?;
++    ensure!(
++        serde_json::to_vec(&actual)? == bytes,
++        "quarantine index readback mismatch"
++    );
++    Ok(())
++}
++
++pub(super) fn probe_file(config: &Config, path: &Path, action: Action) -> Result<()> {
++    let access = match action {
++        Action::ClearHidden => WRITE_ATTRIBUTES,
++        Action::QuarantineFile => WRITE_ATTRIBUTES | DELETE,
++        _ => READ_ATTRIBUTES,
++    };
++    let _probe = open_target(config, path, access)?;
++    Ok(())
++}
++
++pub(super) fn apply_file(
++    config: &Config,
++    path: &Path,
++    action: Action,
++    expected: &Value,
++) -> Result<Outcome> {
++    let access = GENERIC_READ
++        | match action {
++            Action::ClearHidden => WRITE_ATTRIBUTES,
++            Action::QuarantineFile => WRITE_ATTRIBUTES | DELETE,
++            _ => 0,
++        };
++    let (_parents, mut file) = open_target(config, path, access)?;
++    verify_identity(expected, &binding(&mut file)?)?;
++    let before = expected["attributes"]
++        .as_u64()
++        .context("missing attribute binding")? as u32;
++    match action {
++        Action::ClearHidden => {
++            if before & ATTR_TARGET == 0 {
++                return Ok(Outcome::new("no_change", "目标位已清除"));
++            }
++            let bits = before & !ATTR_TARGET;
++            attributes(&file, bits)?;
++            let mut out = Outcome::new("unconfirmed", "已提交属性变更，回读未确认");
++            match file.metadata() {
++                Ok(meta) => {
++                    let observed = meta.file_attributes();
++                    out.fact("attributes", json!(observed));
++                    if observed == if bits == 0 { 0x80 } else { bits } {
++                        out.status = "succeeded";
++                        out.detail = "已从同一文件句柄回读属性".into();
++                    } else {
++                        out.residual("attributes", "属性不符合预期");
++                    }
++                }
++                Err(e) => out.residual("attributes", e),
++            }
++            Ok(out)
++        }
++        Action::RevealInExplorer => {
++            let pid = std::process::Command::new(windows_dir(false)?.join("explorer.exe"))
++                .arg(format!("/select,{}", path.display()))
++                .stdin(std::process::Stdio::null())
++                .stdout(std::process::Stdio::null())
++                .stderr(std::process::Stdio::null())
++                .spawn()?
++                .id();
++            let mut out = Outcome::new("requested", "已启动 Explorer 定位请求；未核实窗口状态");
++            out.fact("spawnPid", json!(pid));
++            Ok(out)
++        }
++        Action::QuarantineFile => quarantine(config, path, file, expected, before),
++        _ => unreachable!(),
++    }
++}
++
++fn quarantine(
++    config: &Config,
++    path: &Path,
++    mut file: File,
++    expected: &Value,
++    before: u32,
++) -> Result<Outcome> {
++    let _state = ensure_dir(&config.state_root)?;
++    let root = qroot(config);
++    let _root = ensure_dir(&root)?;
++    let _lock = qlock(&root)?;
++    let mut entries = qindex(&root)?;
++    let time = chrono::Local::now().fixed_offset();
++    let sha = expected["sha256"].as_str().unwrap();
++    let id = format!("{}_{}", time.format("%Y%m%d%H%M%S%3f"), &sha[..12]);
++    ensure!(
++        entries.iter().all(|entry| entry.id != id),
++        "quarantine record already exists"
++    );
++    let copy_path = root.join(format!("{id}.lwiq"));
++    let mut copy = OpenOptions::new()
++        .write(true)
++        .create_new(true)
++        .share_mode(0)
++        .custom_flags(OPEN_REPARSE)
++        .open(&copy_path)?;
++    let mut out = Outcome::new("partial", "隔离副本已创建；源文件尚未确认移除");
++    let checked = (|| -> Result<(u64, String, File)> {
++        let (digest, size) = read_data(&mut file, false, Some(&mut copy))?;
++        copy.sync_all()?;
++        drop(copy);
++        let mut verified = regular_file(&copy_path, GENERIC_READ)?;
++        ensure!(
++            digest == sha && read_data(&mut verified, true, None)? == (digest, size),
++            "隔离副本摘要不符"
++        );
++        let encoded = read_data(&mut verified, false, None)?.0;
++        Ok((size, encoded, verified))
++    })();
++    let (size, encoded, _verified) = match checked {
++        Ok(v) => v,
++        Err(e) => {
++            out.residual(&copy_path.display().to_string(), e);
++            return Ok(out);
++        }
++    };
++    out.backups
++        .push(json!({"path": copy_path, "sha256": encoded}));
++    out.fact("quarantinedMainStreamSha256", json!(sha));
++    let old_readonly = before & 1 != 0;
++    if old_readonly && let Err(e) = attributes(&file, before & !1) {
++        out.residual("source attributes", e);
++        return Ok(out);
++    }
++    if let Err(e) = disposition(&file) {
++        out.residual("source deletion", e);
++        if old_readonly && let Err(e) = attributes(&file, before) {
++            out.residual("source attribute rollback", e);
++        }
++        return Ok(out);
++    }
++    drop(file);
++    match absent(path) {
++        Ok(true) => out.fact("sourceRemoved", json!(true)),
++        other => {
++            out.residual("source readback", format!("{other:?}"));
++            return Ok(out);
++        }
++    }
++    entries.push(QuarantineEntry {
++        id,
++        original: path.display().to_string(),
++        sha256: sha.into(),
++        size,
++        attributes: before,
++        time,
++    });
++    if let Err(e) = replace_index(&root, &entries) {
++        out.residual("quarantine index", e);
++    } else {
++        out.status = "succeeded";
++        out.detail = "隔离副本摘要、源文件移除及索引均已回读".into();
++    }
++    Ok(out)
++}
++
++fn restore_binding(
++    config: &Config,
++    root: &Path,
++    entry: &QuarantineEntry,
++    copy: &mut File,
++) -> Result<Value> {
++    let destination = Path::new(&entry.original);
++    let parent = destination.parent().context("missing restore parent")?;
++    let dirs = directories(parent)?;
++    protected(config, destination)?;
++    check_destination(absent(destination)?)?;
++    let (pv, pi) = file_identity(dirs.last().context("missing parent handle")?)?;
++    let (cv, ci) = file_identity(copy)?;
++    let (digest, size) = read_data(copy, true, None)?;
++    verify_quarantine_payload(entry, &digest, size)?;
++    Ok(json!({
++        "record": entry, "targetPath": destination, "copyPath": root.join(format!("{}.lwiq", entry.id)),
++        "parentFileId": pi.to_string(), "parentVolumeSerial": pv.to_string(),
++        "copyFileId": ci.to_string(), "copyVolumeSerial": cv.to_string()
++    }))
++}
++
++fn verify_quarantine_payload(entry: &QuarantineEntry, digest: &str, size: u64) -> Result<()> {
++    ensure!(
++        digest == entry.sha256 && size == entry.size,
++        "隔离副本摘要或长度不匹配"
++    );
++    Ok(())
++}
++
++pub(super) fn observe_restore(config: &Config, id: &str) -> Result<Value> {
++    let root = qroot(config);
++    let entries = qindex(&root)?;
++    let entry = entries
++        .iter()
++        .find(|entry| entry.id == id)
++        .context("quarantine record missing")?;
++    let _root = directories(&root)?;
++    let mut copy = regular_file(&root.join(format!("{id}.lwiq")), GENERIC_READ)?;
++    restore_binding(config, &root, entry, &mut copy)
++}
++
++pub(super) fn restore(config: &Config, id: &str, expected: &Value) -> Result<Outcome> {
++    let root = qroot(config);
++    let _root = directories(&root)?;
++    let _lock = qlock(&root)?;
++    let mut entries = qindex(&root)?;
++    let index = entries
++        .iter()
++        .position(|entry| entry.id == id)
++        .context("quarantine record missing")?;
++    let entry = &entries[index];
++    let destination = Path::new(&entry.original);
++    let _parents = directories(destination.parent().context("missing restore parent")?)?;
++    let path = root.join(format!("{id}.lwiq"));
++    let mut copy = regular_file(&path, GENERIC_READ | DELETE)?;
++    verify_identity(expected, &restore_binding(config, &root, entry, &mut copy)?)?;
++    let mut restored = OpenOptions::new()
++        .read(true)
++        .write(true)
++        .create_new(true)
++        .share_mode(1)
++        .custom_flags(OPEN_REPARSE)
++        .open(destination)?;
++    let mut out = Outcome::new("partial", "还原文件已创建，尚有步骤未确认");
++    let io_result = (|| -> Result<()> {
++        let b = read_data(&mut copy, true, Some(&mut restored))?;
++        restored.sync_all()?;
++        ensure!(
++            b == (entry.sha256.clone(), entry.size) && read_data(&mut restored, false, None)? == b,
++            "还原文件摘要不匹配"
++        );
++        Ok(())
++    })();
++    if let Err(e) = io_result {
++        out.residual(&destination.display().to_string(), e);
++        return Ok(out);
++    }
++    out.fact("restoredSha256", json!(entry.sha256));
++    if let Err(e) = attributes(&restored, entry.attributes) {
++        out.residual("restored attributes", e);
++        return Ok(out);
++    }
++    match restored.metadata() {
++        Ok(meta) if meta.file_attributes() == entry.attributes => {
++            out.fact("restoredAttributes", json!(entry.attributes))
++        }
++        other => {
++            out.residual("restored attributes readback", format!("{other:?}"));
++            return Ok(out);
++        }
++    }
++    if let Err(e) = disposition(&copy) {
++        out.residual("quarantine copy cleanup", e);
++        return Ok(out);
++    }
++    drop(copy);
++    if !matches!(absent(&path), Ok(true)) {
++        out.residual("quarantine copy cleanup", "无法确认副本移除");
++        return Ok(out);
++    }
++    entries.remove(index);
++    if let Err(e) = replace_index(&root, &entries) {
++        out.residual("quarantine index", e);
++    } else {
++        out.status = "succeeded";
++        out.detail = "还原文件摘要、属性、副本清理及索引均已回读".into();
++    }
++    Ok(out)
++}
++
++pub(super) fn issue_file(config: &Config, path: PathBuf, issue: &mut Issue<'_>) -> Result<()> {
++    // Live process image inventory is not an on-disk scan; protected or unavailable files
++    // are not offered as write targets.
++    if let Ok(candidate) = file_candidate(config, path) {
++        issue(
++            candidate.target,
++            candidate.label,
++            candidate.actions,
++            candidate.identity,
++            candidate.file_path,
++        )?;
++    }
++    Ok(())
++}
++
++pub(super) fn file_candidate(config: &Config, path: PathBuf) -> Result<Candidate> {
++    let identity = observe_file(config, &path)?;
++    Ok(Candidate {
++        target: Target::File(path.clone()),
++        label: format!("文件 · {}", path.display()),
++        actions: vec![
++            Action::ClearHidden,
++            Action::QuarantineFile,
++            Action::RevealInExplorer,
++        ],
++        identity,
++        file_path: Some(path),
++    })
++}
++
++pub(super) fn enumerate(
++    config: &Config,
++    issue: &mut Issue<'_>,
++    warnings: &mut Vec<String>,
++) -> Result<()> {
++    let root = qroot(config);
++    let entries = match qindex(&root) {
++        Ok(entries) => entries,
++        Err(e) => {
++            warnings.push(format!("隔离索引不可用: {e:#}"));
++            return Ok(());
++        }
++    };
++    for entry in entries {
++        match observe_restore(config, &entry.id) {
++            Ok(binding) => issue(
++                Target::Restore(entry.id),
++                format!("隔离副本 · {}", entry.original),
++                vec![Action::RestoreQuarantine],
++                binding,
++                Some(PathBuf::from(entry.original)),
++            )?,
++            Err(e) => warnings.push(format!("隔离记录 {} 不可还原: {e:#}", entry.id)),
++        }
++    }
++    Ok(())
++}
++
++pub(super) fn update_cache(config: &Config, ip: IpAddr, present: bool) -> Result<bool> {
++    let _state = ensure_dir(&config.state_root)?;
++    let _lock = qlock(&config.state_root)?;
++    let (status, mut ips) = super::objects::read_cache(Some(&config.state_root));
++    ensure!(status != "unreadable", "不会覆盖不可读的防火墙缓存");
++    let ip = ip.to_string();
++    let changed = if present {
++        ips.insert(ip.clone())
++    } else {
++        ips.remove(&ip)
++    };
++    if changed {
++        let temp = config.state_root.join(format!("{}.pending", uuid()?));
++        create_checked(&temp, &serde_json::to_vec(&ips)?)?;
++        fs::rename(&temp, config.state_root.join("blocked-ips.json"))?;
++        let (actual_status, actual) = super::objects::read_cache(Some(&config.state_root));
++        ensure!(
++            actual_status == "indexed" && actual == ips,
++            "防火墙缓存回读不匹配"
++        );
++    }
++    Ok(ips.contains(&ip))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn protected_roots_compare_components_not_textual_prefix() {
++        let root = Path::new(r"C:\Evidence");
++        assert!(within(root, Path::new(r"c:\EVIDENCE\case.raw")));
++        assert!(!within(root, Path::new(r"C:\EvidenceBackup\case.raw")));
++        assert!(reject_reparse(0x420).is_err());
++        assert!(reject_reparse(0x20).is_ok());
++    }
++
++    #[test]
++    fn restore_rejects_occupied_destination_or_damaged_backup() {
++        assert!(check_destination(false).is_err());
++        assert!(check_destination(true).is_ok());
++        let entry = QuarantineEntry {
++            id: "fixture".into(),
++            original: "fixture".into(),
++            sha256: hash(b"fixture"),
++            size: 7,
++            attributes: 0x20,
++            time: Utc::now().fixed_offset(),
++        };
++        assert!(verify_quarantine_payload(&entry, &hash(b"fixture"), 7).is_ok());
++        assert!(verify_quarantine_payload(&entry, &hash(b"changed"), 7).is_err());
++        assert!(verify_quarantine_payload(&entry, &hash(b"fixture"), 6).is_err());
++    }
++}
+diff --git a/src/response_actions/matrix.rs b/src/response_actions/matrix.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..13a39fed03fa6b9dd170b0a3f12d69dc284b6717
+--- /dev/null
++++ b/src/response_actions/matrix.rs
+@@ -0,0 +1,237 @@
++use super::*;
++use std::{
++    cell::{Cell, RefCell},
++    rc::Rc,
++};
++
++#[derive(Clone)]
++struct Fixture {
++    observed: Rc<RefCell<Value>>,
++    dispatches: Rc<Cell<usize>>,
++    authorization: Rc<Cell<bool>>,
++}
++
++impl BoundTarget for Fixture {
++    fn observe(&self, _: &Config) -> Result<Value> {
++        Ok(self.observed.borrow().clone())
++    }
++
++    fn authorize(&self, _: Action, _: &Config) -> Result<()> {
++        ensure!(self.authorization.get(), "synthetic permission denied");
++        Ok(())
++    }
++
++    fn apply(&self, _: Action, expected: &Value, _: &Config, _: &str) -> Result<Outcome> {
++        verify_identity(expected, &self.observed.borrow())?;
++        self.dispatches.set(self.dispatches.get() + 1);
++        let mut out = Outcome::new("succeeded", "synthetic readback");
++        out.fact("verified", json!(true));
++        Ok(out)
++    }
++}
++
++fn matrix(action: Action, binding: Value, changed: Value) {
++    let c = Config {
++        state_root: PathBuf::from(r"C:\Synthetic"),
++        protected_roots: vec![],
++        host: json!({"machineId":"fixture", "hostname":"fixture", "userSid":"S-1-5-18", "elevated":false}),
++    };
++    let t = Fixture {
++        observed: Rc::new(RefCell::new(binding.clone())),
++        dispatches: Rc::new(Cell::new(0)),
++        authorization: Rc::new(Cell::new(true)),
++    };
++    let target_ref = uuid().unwrap();
++    let candidate = Candidate {
++        target: t.clone(),
++        label: "fixture".into(),
++        actions: vec![action],
++        identity: binding.clone(),
++        file_path: None,
++    };
++    let other = ACTIONS.iter().find(|s| s.1 != action).unwrap().1;
++    assert!(preflight(&c, &target_ref, &candidate, other).is_err());
++    t.authorization.set(false);
++    assert!(preflight(&c, &target_ref, &candidate, action).is_err());
++    t.authorization.set(true);
++
++    *t.observed.borrow_mut() = changed.clone();
++    assert!(preflight(&c, &target_ref, &candidate, action).is_err());
++    *t.observed.borrow_mut() = binding.clone();
++    let snapshot = preflight(&c, &target_ref, &candidate, action).unwrap();
++    assert_eq!(snapshot.snapshot["host"], c.host);
++    assert_eq!(snapshot.snapshot["targetRef"], target_ref);
++    assert_eq!(snapshot.snapshot["fingerprint"].as_str().unwrap().len(), 64);
++    assert_eq!(t.dispatches.get(), 0, "preflight must never write");
++
++    *t.observed.borrow_mut() = changed;
++    assert_eq!(execute(&c, snapshot)["status"], "failed");
++    assert_eq!(t.dispatches.get(), 0, "drift must never write");
++
++    *t.observed.borrow_mut() = binding;
++    let snapshot = preflight(&c, &target_ref, &candidate, action).unwrap();
++    let expected = snapshot.snapshot.clone();
++    let receipt = execute(&c, snapshot);
++    for field in [
++        "host",
++        "targetRef",
++        "action",
++        "fingerprint",
++        "runId",
++        "snapshotId",
++    ] {
++        assert_eq!(receipt[field], expected[field], "{field}");
++    }
++    assert_eq!(receipt["status"], "succeeded");
++    assert_eq!(
++        receipt["after"],
++        json!([{"name":"verified","value":"true"}])
++    );
++    assert_eq!(t.dispatches.get(), 1);
++}
++
++macro_rules! action_test {
++    ($name:ident, $action:ident, $field:literal, $before:expr, $after:expr) => {
++        #[test]
++        fn $name() { matrix(Action::$action, json!({$field: $before}), json!({$field: $after})); }
++    };
++}
++
++action_test!(
++    kill_process_pid_reuse,
++    KillProcess,
++    "startTimeFiletime",
++    "1250",
++    "1251"
++);
++action_test!(
++    clear_hidden_attribute_drift,
++    ClearHidden,
++    "attributes",
++    6,
++    4
++);
++action_test!(
++    disable_run_key_original_value_drift,
++    DisableRunKey,
++    "runValue",
++    "a",
++    "b"
++);
++action_test!(
++    disable_service_config_drift,
++    DisableService,
++    "startType",
++    2,
++    3
++);
++action_test!(
++    stop_service_runtime_drift,
++    StopService,
++    "state",
++    "running",
++    "pending"
++);
++action_test!(
++    enable_service_image_drift,
++    EnableService,
++    "imagePath",
++    "old.exe",
++    "new.exe"
++);
++action_test!(
++    disable_task_xml_drift,
++    DisableTask,
++    "xmlSha256",
++    "old",
++    "new"
++);
++action_test!(
++    enable_task_current_state_drift,
++    EnableTask,
++    "enabled",
++    false,
++    true
++);
++action_test!(
++    delete_task_acl_drift,
++    DeleteTask,
++    "securityDescriptor",
++    "old",
++    "new"
++);
++action_test!(
++    block_ip_direction_drift,
++    BlockIp,
++    "rule",
++    "absent",
++    "foreign"
++);
++action_test!(unblock_ip_owner_drift, UnblockIp, "owner", "tool", "other");
++action_test!(
++    quarantine_file_content_drift,
++    QuarantineFile,
++    "sha256",
++    "first",
++    "second"
++);
++action_test!(
++    restore_quarantine_parent_drift,
++    RestoreQuarantine,
++    "parentFileId",
++    "123",
++    "456"
++);
++action_test!(
++    reveal_in_explorer_file_replaced,
++    RevealInExplorer,
++    "fileId",
++    "old",
++    "new"
++);
++action_test!(
++    open_regedit_lastkey_drift,
++    OpenRegedit,
++    "lastKey",
++    "old",
++    "new"
++);
++
++#[test]
++fn inventory_detects_orphan_and_missing_copy() {
++    let listed = BTreeSet::from(["present.lwiq".to_string(), "missing.lwiq".to_string()]);
++    let actual = BTreeSet::from(["present.lwiq".to_string(), "orphan.lwiq".to_string()]);
++    let (orphans, missing) = inventory_discrepancies(&listed, &actual);
++    assert_eq!(orphans, vec!["orphan.lwiq"]);
++    assert_eq!(missing, vec!["missing.lwiq"]);
++}
++
++#[test]
++fn description_declares_exact_actions_and_read_inventory() {
++    let descriptor = run(&["--describe".into()]).unwrap().unwrap();
++    assert_eq!(descriptor["confirmedActions"], json!(action_names()));
++    assert_eq!(
++        action_names().into_iter().collect::<BTreeSet<_>>().len(),
++        15
++    );
++    assert_eq!(
++        descriptor["readActions"],
++        json!([
++            "targets",
++            "blocked-ips",
++            "blockable-ip",
++            "sha256",
++            "quarantine-list"
++        ])
++    );
++    assert!(run(&["targets".into(), "raw PID".into()]).is_none());
++    assert!(run(&["preflight".into(), "path".into()]).is_none());
++    assert!(run(&["execute".into(), "cmd.exe".into()]).is_none());
++    assert!(
++        serde_json::from_value::<Request>(
++            json!({"operation":"preflight","targetRef":"x","action":"kill_process","pid":42})
++        )
++        .is_err()
++    );
++    assert!(serde_json::from_value::<Request>(json!({"operation":"execute","snapshotId":"id","fingerprint":"hash","command":"anything"})).is_err());
++}
+diff --git a/src/response_actions/objects.rs b/src/response_actions/objects.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c800c4ce860d2290769f18f45fdb665d56688605
+--- /dev/null
++++ b/src/response_actions/objects.rs
+@@ -0,0 +1,315 @@
++use super::*;
++use std::{
++    os::windows::process::CommandExt,
++    process::{Command, Stdio},
++};
++use windows::{
++    Win32::{
++        Foundation::{FILETIME, WAIT_OBJECT_0, WAIT_TIMEOUT},
++        System::{
++            Diagnostics::ToolHelp::{
++                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
++                TH32CS_SNAPPROCESS,
++            },
++            Threading::{
++                GetProcessTimes, IsProcessCritical, OpenProcess, PROCESS_ACCESS_RIGHTS,
++                PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
++                PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
++                WaitForSingleObject,
++            },
++        },
++    },
++    core::BOOL,
++};
++#[path = "policy.rs"]
++mod policy;
++#[path = "services.rs"]
++mod services;
++pub(super) use policy::read_cache;
++pub(super) use policy::{address_identity, apply_ip, apply_task, blocked_inventory, task_identity};
++pub(super) use services::{apply_service, probe_service, service_identity};
++
++fn process_handle(pid: u32, extra: PROCESS_ACCESS_RIGHTS) -> Result<Handle> {
++    ensure!(
++        pid > 4 && pid != std::process::id(),
++        "system or self PID is not a response target"
++    );
++    let handle = Handle(unsafe {
++        OpenProcess(
++            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | extra,
++            false,
++            pid,
++        )?
++    });
++    let mut critical = BOOL(0);
++    unsafe {
++        IsProcessCritical(handle.0, &mut critical)?;
++    }
++    ensure!(!critical.as_bool(), "critical process");
++    Ok(handle)
++}
++
++fn read_process(pid: u32, handle: &Handle) -> Result<Value> {
++    ensure!(
++        unsafe { WaitForSingleObject(handle.0, 0) } == WAIT_TIMEOUT,
++        "process is no longer running"
++    );
++    let mut created = FILETIME::default();
++    let mut exit = FILETIME::default();
++    let mut kernel = FILETIME::default();
++    let mut user = FILETIME::default();
++    unsafe {
++        GetProcessTimes(handle.0, &mut created, &mut exit, &mut kernel, &mut user)?;
++    }
++    let mut image = [0u16; 32768];
++    let mut len = image.len() as u32;
++    unsafe {
++        QueryFullProcessImageNameW(
++            handle.0,
++            PROCESS_NAME_WIN32,
++            PWSTR(image.as_mut_ptr()),
++            &mut len,
++        )?;
++    }
++    let start = u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime);
++    Ok(
++        json!({ "pid": pid.to_string(), "startTimeFiletime": start.to_string(),
++        "imagePath": String::from_utf16(&image[..len as usize])? }),
++    )
++}
++
++pub(super) fn process_identity(pid: u32) -> Result<Value> {
++    read_process(pid, &process_handle(pid, PROCESS_ACCESS_RIGHTS(0))?)
++}
++
++pub(super) fn probe_kill(pid: u32) -> Result<()> {
++    let _handle = process_handle(pid, PROCESS_TERMINATE)?;
++    Ok(())
++}
++
++pub(super) fn kill(pid: u32, expected: &Value) -> Result<Outcome> {
++    let handle = process_handle(pid, PROCESS_TERMINATE)?;
++    verify_identity(expected, &read_process(pid, &handle)?)?;
++    unsafe {
++        TerminateProcess(handle.0, 1)?;
++    }
++    let mut out = match unsafe { WaitForSingleObject(handle.0, 3000) } {
++        WAIT_OBJECT_0 => Outcome::new("succeeded", "从同一进程句柄确认已结束"),
++        WAIT_TIMEOUT => Outcome::new("requested", "已请求终止；等待期内进程尚未退出"),
++        other => {
++            let mut out = Outcome::new("unconfirmed", "已请求终止；无法回读进程状态");
++            out.residual("WaitForSingleObject", other.0);
++            out
++        }
++    };
++    if out.status != "unconfirmed" {
++        out.fact("exited", json!(out.status == "succeeded"));
++    }
++    Ok(out)
++}
++
++fn processes(config: &Config, issue: &mut Issue<'_>) -> Result<()> {
++    let handle = Handle(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)? });
++    let mut entry = PROCESSENTRY32W {
++        dwSize: size_of::<PROCESSENTRY32W>() as u32,
++        ..Default::default()
++    };
++    unsafe {
++        Process32FirstW(handle.0, &mut entry)?;
++    }
++    let mut rows = Vec::new();
++    loop {
++        rows.push((entry.th32ProcessID, entry.th32ParentProcessID));
++        match unsafe { Process32NextW(handle.0, &mut entry) } {
++            Ok(()) => (),
++            Err(e) if e.code().0 as u32 == 0x8007_0012 => break,
++            Err(e) => return Err(e.into()),
++        }
++    }
++    // Preserve the controller that must receive and persist this worker's receipt.
++    let parent = rows
++        .iter()
++        .find(|(pid, _)| *pid == std::process::id())
++        .map(|(_, parent)| *parent);
++    let mut images = BTreeSet::new();
++    for (pid, _) in rows {
++        if Some(pid) == parent {
++            continue;
++        }
++        if let Ok(binding) = process_identity(pid) {
++            let image = binding["imagePath"].as_str().unwrap();
++            images.insert(PathBuf::from(image));
++            let name = Path::new(image)
++                .file_name()
++                .unwrap_or_default()
++                .to_string_lossy();
++            issue(
++                Target::Process(pid),
++                format!("进程 · {name} ({pid})"),
++                vec![Action::KillProcess],
++                binding,
++                None,
++            )?;
++        }
++    }
++    for image in images {
++        files::issue_file(config, image, issue)?;
++    }
++    Ok(())
++}
++
++pub(super) fn enumerate(
++    config: &Config,
++    issue: &mut Issue<'_>,
++    warnings: &mut Vec<String>,
++) -> Result<()> {
++    if let Err(e) = processes(config, issue) {
++        warnings.push(format!("进程库存不完整: {e:#}"));
++    }
++    if let Err(e) = services::enumerate(issue) {
++        warnings.push(format!("服务库存不完整: {e:#}"));
++    }
++    let script = match policy_call("inventory", json!(null)) {
++        Ok(value) => value,
++        Err(e) => {
++            warnings.push(format!("任务与网络库存不完整: {e:#}"));
++            return Ok(());
++        }
++    };
++    for warning in script["warnings"]
++        .as_array()
++        .context("missing policy warnings")?
++    {
++        if let Some(warning) = warning.as_str() {
++            warnings.push(warning.into());
++        }
++    }
++    for raw in script["tasks"]
++        .as_array()
++        .context("missing task inventory")?
++    {
++        let Some(name) = raw["path"].as_str() else {
++            continue;
++        };
++        if let Ok(binding) = policy::task_binding(raw) {
++            issue(
++                Target::Task(name.into()),
++                format!("计划任务 · {name}"),
++                vec![Action::DisableTask, Action::EnableTask, Action::DeleteTask],
++                binding,
++                None,
++            )?;
++        }
++    }
++    let rule_rows = match policy::firewall_rows() {
++        Ok(rows) => Some(rows),
++        Err(e) => {
++            warnings.push(format!("防火墙库存不可用: {e:#}"));
++            None
++        }
++    };
++    if let Some(rows) = rule_rows {
++        let mut ips: BTreeSet<_> = script["addresses"]
++            .as_array()
++            .context("missing IP inventory")?
++            .iter()
++            .filter_map(|ip| ip.as_str().and_then(blockable_ip))
++            .collect();
++        ips.extend(policy::owned_addresses(config, &rows));
++        for ip in ips {
++            let binding = policy::address_binding(config, ip, &rows)?;
++            let mut actions = vec![Action::BlockIp];
++            if policy::any_owned(&binding) {
++                actions.push(Action::UnblockIp);
++            }
++            issue(
++                Target::Address(ip),
++                format!("远程 IP · {ip}"),
++                actions,
++                binding,
++                None,
++            )?;
++        }
++    }
++    Ok(())
++}
++
++/// The script is compiled into this binary, not supplied by the caller. Every
++/// selector/action goes down a single JSON data pipe; there is no expression evaluation.
++fn policy_call(operation: &str, value: Value) -> Result<Value> {
++    let powershell = files::windows_dir(true)?.join(r"WindowsPowerShell\v1.0\powershell.exe");
++    let modules = powershell
++        .parent()
++        .context("Windows PowerShell module directory missing")?
++        .join("Modules");
++    let script = include_str!("policy.ps1");
++    let utf16: Vec<_> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
++    let encoded = base64(&utf16);
++    let mut child = Command::new(powershell)
++        .args([
++            "-NoLogo",
++            "-NoProfile",
++            "-NonInteractive",
++            "-EncodedCommand",
++            &encoded,
++        ])
++        .creation_flags(0x0800_0000)
++        .env("PSModulePath", modules)
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .stderr(Stdio::piped())
++        .spawn()?;
++    let bytes = serde_json::to_vec(&json!({"op": operation, "value": value}))?;
++    // Encode non-ASCII selectors as JSON escapes because Windows PowerShell stdin may use OEM.
++    let escaped: String = String::from_utf8(bytes)?
++        .encode_utf16()
++        .map(|c| {
++            if c < 128 {
++                char::from_u32(u32::from(c)).unwrap().to_string()
++            } else {
++                format!("\\u{c:04x}")
++            }
++        })
++        .collect();
++    let writer = child.stdin.take().context("policy pipe missing")?;
++    let send = std::thread::spawn(move || {
++        let mut writer = writer;
++        writer.write_all(escaped.as_bytes())
++    });
++    let output = child.wait_with_output()?;
++    send.join()
++        .map_err(|_| anyhow::anyhow!("policy input thread failed"))??;
++    ensure!(
++        output.status.success(),
++        "Windows provider: {}",
++        limit(&String::from_utf8_lossy(&output.stderr), 4000)
++    );
++    ensure!(
++        output.stdout.len() <= 32 * 1024 * 1024,
++        "Windows provider response too large"
++    );
++    serde_json::from_slice(&output.stdout).context("invalid Windows provider JSON")
++}
++
++fn base64(bytes: &[u8]) -> String {
++    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
++    for chunk in bytes.chunks(3) {
++        let first = chunk[0];
++        let second = *chunk.get(1).unwrap_or(&0);
++        let third = *chunk.get(2).unwrap_or(&0);
++        out.push(ALPHABET[(first >> 2) as usize] as char);
++        out.push(ALPHABET[(((first & 3) << 4) | (second >> 4)) as usize] as char);
++        out.push(if chunk.len() > 1 {
++            ALPHABET[(((second & 15) << 2) | (third >> 6)) as usize] as char
++        } else {
++            '='
++        });
++        out.push(if chunk.len() > 2 {
++            ALPHABET[(third & 63) as usize] as char
++        } else {
++            '='
++        });
++    }
++    out
++}
+diff --git a/src/response_actions/policy.ps1 b/src/response_actions/policy.ps1
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d0c9df0ebe6ded60d78916f33cfc569cee68e65
+--- /dev/null
++++ b/src/response_actions/policy.ps1
+@@ -0,0 +1,136 @@
++$ErrorActionPreference = 'Stop'
++[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
++$ProgressPreference = 'SilentlyContinue'
++
++function Scheduler {
++    $s = New-Object -ComObject Schedule.Service
++    $s.Connect()
++    return $s
++}
++function TaskShape($t) {
++    @{path=[string]$t.Path; enabled=[bool]$t.Enabled; xml=[string]$t.Xml; acl=[string]($t.GetSecurityDescriptor(7))}
++}
++function Visit($folder, $rows, $warnings) {
++    try {
++        foreach ($t in $folder.GetTasks(1)) {
++            if ($rows.Count -ge 1024) { throw 'Task catalogue exceeds the limit' }
++            try { $rows.Add((TaskShape $t)) }
++            catch { $warnings.Add(('Cannot read task identity in ' + $folder.Path + ': ' + $_.Exception.Message)) }
++        }
++    } catch { $warnings.Add(('Cannot list tasks in ' + $folder.Path + ': ' + $_.Exception.Message)) }
++    try { foreach ($nested in $folder.GetFolders(0)) { Visit $nested $rows $warnings } }
++    catch { $warnings.Add(('Cannot list task folders in ' + $folder.Path + ': ' + $_.Exception.Message)) }
++}
++function IsMissingTask($e) {
++    while ($null -ne $e) {
++        if ($e.HResult -eq -2147024894 -or $e.HResult -eq -2147024893) { return $true }
++        $e = $e.InnerException
++    }
++    return $false
++}
++function ShapeRule($r, $store) {
++    $address = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $r
++    @{id=[string]$r.Name; displayName=[string]$r.DisplayName; marker=[string]$r.Description;
++      windowsOwner=[string]$r.Owner; direction=[string]$r.Direction; action=[string]$r.Action;
++      enabled=([string]$r.Enabled -eq 'True'); profile=[string]$r.Profile; store=$store;
++      storeSource=[string]$r.PolicyStoreSource; storeType=[string]$r.PolicyStoreSourceType;
++      remoteAddresses=@($address | ForEach-Object { $_.RemoteAddress } | ForEach-Object { [string]$_ })}
++}
++function RuleShapeMatches($actual, $expected) {
++    if ($null -eq $expected) { return ($null -eq $actual) }
++    if ($null -eq $actual) { return $false }
++    foreach ($key in $actual.Keys) {
++        if ($key -eq 'remoteAddresses') {
++            if (($actual[$key] -join [char]0) -cne ($expected.$key -join [char]0)) { return $false }
++        } elseif ($actual[$key] -cne $expected.$key) { return $false }
++    }
++    return $true
++}
++
++try {
++    $inputObject = [Console]::In.ReadToEnd() | ConvertFrom-Json
++    $v = $inputObject.value
++    switch -CaseSensitive ($inputObject.op) {
++        'inventory' {
++            $tasks = [Collections.Generic.List[object]]::new()
++            $warnings = [Collections.Generic.List[string]]::new()
++            try { $s = Scheduler; Visit ($s.GetFolder('\')) $tasks $warnings }
++            catch { $warnings.Add(('Task Scheduler inventory: ' + $_.Exception.Message)) }
++            $addresses = @()
++            try {
++                Import-Module "$PSHOME\Modules\NetTCPIP\NetTCPIP.psd1"
++                $addresses = @(Get-NetTCPConnection | ForEach-Object { $_.RemoteAddress } | Sort-Object -Unique)
++            } catch { $warnings.Add(('TCP inventory: ' + $_.Exception.Message)) }
++            $result = @{tasks=$tasks.ToArray(); warnings=$warnings.ToArray(); addresses=$addresses}
++        }
++        { $_ -cin 'task_read','task_write' } {
++            $s = Scheduler
++            $separator = $v.path.LastIndexOf('\')
++            if ($separator -lt 0 -or $separator -ge $v.path.Length - 1) { throw 'Invalid task path' }
++            $folderPath = $v.path.Substring(0,$separator)
++            if ($folderPath -eq '') { $folderPath = '\' }
++            $leaf = $v.path.Substring($separator + 1)
++            try { $folder = $s.GetFolder($folderPath); $task = $folder.GetTask($leaf) }
++            catch {
++                if (!(IsMissingTask $_.Exception)) { throw }
++                $task = $null
++            }
++            if ($inputObject.op -ceq 'task_read') {
++                $result = if ($null -ne $task) { TaskShape $task } else { $null }
++            } else {
++                if ($null -eq $task) { throw 'Task no longer exists' }
++                $shape = TaskShape $task
++                $sum = [Security.Cryptography.SHA256]::Create()
++                try { $sha = [BitConverter]::ToString($sum.ComputeHash([Text.Encoding]::UTF8.GetBytes($shape.xml))).Replace('-','').ToLowerInvariant() }
++                finally { $sum.Dispose() }
++                if ($shape.path -cne $v.expected.taskPath -or $sha -cne $v.expected.xmlSha256 -or
++                    $shape.enabled -ne $v.expected.enabled -or $shape.acl -cne $v.expected.securityDescriptor) {
++                    throw 'Task identity changed before mutation'
++                }
++                switch -CaseSensitive ($v.action) {
++                    'enable_task' { $task.Enabled = $true }
++                    'disable_task' { $task.Enabled = $false }
++                    'delete_task' { $folder.DeleteTask($leaf, 0) }
++                    default { throw 'Invalid task action' }
++                }
++                $result = $true
++            }
++        }
++        'firewall_read' {
++            Import-Module "$PSHOME\Modules\NetSecurity\NetSecurity.psd1"
++            $rows = [Collections.Generic.List[object]]::new()
++            foreach ($store in 'ActiveStore','PersistentStore') {
++                $rules = @(Get-NetFirewallRule -PolicyStore $store | Where-Object {
++                    [string]$_.Action -eq 'Block' -or $_.Name.StartsWith('Mailuo-W4-', [StringComparison]::OrdinalIgnoreCase)
++                })
++                foreach ($rule in $rules) { $rows.Add((ShapeRule $rule $store)) }
++            }
++            $result = $rows.ToArray()
++        }
++        'firewall_write' {
++            Import-Module "$PSHOME\Modules\NetSecurity\NetSecurity.psd1"
++            if ($v.id -cnotmatch '^Mailuo-W4-[0-9a-f]{32}$') { throw 'Invalid rule ID' }
++            $match = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Name -ieq $v.id })
++            if ($match.Count -gt 1) { throw 'Rule ID is ambiguous' }
++            $shape = if ($match.Count -eq 1) { ShapeRule $match[0] 'PersistentStore' } else { $null }
++            if (!(RuleShapeMatches $shape $v.expected)) { throw 'Rule identity changed before mutation' }
++            switch -CaseSensitive ($v.action) {
++                'block_ip' {
++                    if ($null -ne $shape) { throw 'Refusing to replace a rule' }
++                    New-NetFirewallRule -PolicyStore PersistentStore -Name $v.id -DisplayName $v.id -Description $v.marker -RemoteAddress $v.ip -Direction $v.direction -Action Block -Profile Any -Enabled True | Out-Null
++                }
++                'unblock_ip' {
++                    if ($null -eq $shape -or $shape.marker -cne $v.marker) { throw 'Not an owned rule' }
++                    Remove-NetFirewallRule -InputObject $match[0] -Confirm:$false
++                }
++                default { throw 'Invalid firewall action' }
++            }
++            $result = $true
++        }
++        default { throw 'Invalid operation' }
++    }
++    [Console]::Write((ConvertTo-Json -InputObject $result -Compress -Depth 12))
++} catch {
++    [Console]::Error.Write($_.Exception.Message)
++    exit 1
++}
+diff --git a/src/response_actions/policy.rs b/src/response_actions/policy.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..55bed18b8cdb8cc38cbd418a08aaafa0d2de7b93
+--- /dev/null
++++ b/src/response_actions/policy.rs
+@@ -0,0 +1,525 @@
++use super::*;
++use crate::response_actions::files;
++
++const ID_PREFIX: &str = "Mailuo-W4-";
++const OWNER_PREFIX: &str = "mailuo.wininspect.response.v1:";
++
++fn valid_task(path: &str) -> bool {
++    path.starts_with('\\')
++        && path.len() <= 1024
++        && !path.contains(['\0', '\r', '\n', '/'])
++        && path[1..]
++            .split('\\')
++            .all(|part| !part.is_empty() && part != "." && part != "..")
++}
++
++fn task_read(path: &str) -> Result<Option<Value>> {
++    ensure!(valid_task(path), "invalid Task Scheduler path");
++    let task = super::policy_call("task_read", json!({ "path": path }))?;
++    Ok((!task.is_null()).then_some(task))
++}
++
++pub(in crate::response_actions) fn task_binding(raw: &Value) -> Result<Value> {
++    let path = raw["path"]
++        .as_str()
++        .filter(|p| valid_task(p))
++        .context("invalid task identity")?;
++    let enabled = raw["enabled"].as_bool().context("missing enabled state")?;
++    let acl = raw["acl"]
++        .as_str()
++        .filter(|s| !s.is_empty() && s.len() <= 64 * 1024)
++        .context("missing task ACL")?;
++    let xml = raw["xml"]
++        .as_str()
++        .filter(|s| s.len() <= 1024 * 1024)
++        .context("missing task XML")?;
++    ensure!(
++        roxmltree::Document::parse(xml)?
++            .root_element()
++            .has_tag_name("Task"),
++        "invalid task XML root"
++    );
++    Ok(
++        json!({"taskPath": path, "enabled": enabled, "xmlSha256": hash(xml.as_bytes()),
++        "securityDescriptor": acl}),
++    )
++}
++
++pub(in crate::response_actions) fn task_identity(path: &str) -> Result<Value> {
++    task_binding(&task_read(path)?.context("task no longer exists")?)
++}
++
++fn comparable_xml(xml: &str) -> Result<Value> {
++    let parsed = roxmltree::Document::parse(xml)?;
++    fn node_value(node: roxmltree::Node<'_, '_>) -> Option<Value> {
++        if node.is_text() {
++            return node
++                .text()
++                .filter(|s| !s.trim().is_empty())
++                .map(|s| json!(s));
++        }
++        if !node.is_element() {
++            return None;
++        }
++        let name = node.tag_name();
++        let settings = node.has_tag_name("Settings")
++            && node
++                .parent_element()
++                .is_some_and(|p| p.has_tag_name("Task"));
++        let attributes: BTreeMap<_, _> = node
++            .attributes()
++            .map(|a| ((a.namespace(), a.name()), a.value()))
++            .collect();
++        let attributes: Vec<_> = attributes
++            .into_iter()
++            .map(|((ns, name), value)| json!([ns, name, value]))
++            .collect();
++        let children: Vec<_> = node
++            .children()
++            .filter(|child| !(settings && child.has_tag_name("Enabled")))
++            .filter_map(node_value)
++            .collect();
++        Some(json!([name.namespace(), name.name(), attributes, children]))
++    }
++    node_value(parsed.root_element()).context("missing Task XML root")
++}
++
++fn verified_backup_then<T, B, W>(save: B, write: W) -> Result<(Value, Result<T>)>
++where
++    B: FnOnce() -> Result<Value>,
++    W: FnOnce() -> Result<T>,
++{
++    let backup = save()?;
++    Ok((backup, write()))
++}
++
++pub(in crate::response_actions) fn apply_task(
++    config: &Config,
++    run: &str,
++    path: &str,
++    action: Action,
++    expected: &Value,
++) -> Result<Outcome> {
++    let current = task_read(path)?.context("task no longer exists")?;
++    verify_identity(expected, &task_binding(&current)?)?;
++    let desired = action == Action::EnableTask;
++    if action != Action::DeleteTask && expected["enabled"] == desired {
++        return Ok(Outcome::new("no_change", "任务启用状态已符合要求"));
++    }
++    let mut out = Outcome::new("unconfirmed", "已派发任务变更，尚未核实");
++    let mutate = || -> Result<Value> {
++        super::policy_call(
++            "task_write",
++            json!({ "path": path, "expected": expected, "action": action.spec().0 }),
++        )
++    };
++    let written = if action == Action::DeleteTask {
++        let xml = current["xml"].as_str().unwrap();
++        let bytes: Vec<_> = [0xfeffu16]
++            .into_iter()
++            .chain(xml.encode_utf16())
++            .flat_map(u16::to_le_bytes)
++            .collect();
++        let (backup, result) = verified_backup_then(
++            || files::backup(config, &format!("{run}.task.xml"), &bytes),
++            mutate,
++        )?;
++        out.backups.push(backup);
++        result
++    } else {
++        mutate()
++    };
++    if let Err(e) = written {
++        out.status = if out.backups.is_empty() {
++            "failed"
++        } else {
++            "partial"
++        };
++        out.detail = if out.backups.is_empty() {
++            "任务操作失败"
++        } else {
++            "XML 已备份；删除未确认"
++        }
++        .into();
++        out.residual("task provider", e);
++        match task_read(path).and_then(|raw| raw.map(|v| task_binding(&v)).transpose()) {
++            Ok(actual) => out.fact("taskReadback", json!(actual)),
++            Err(e) => out.residual("task readback", e),
++        }
++        return Ok(out);
++    }
++    match task_read(path) {
++        Ok(None) if action == Action::DeleteTask => {
++            out.status = "succeeded";
++            out.detail = "XML 已落盘并回读，计划任务已确认删除".into();
++            out.fact("taskExists", json!(false));
++        }
++        Ok(Some(raw)) => {
++            let verified = (|| -> Result<bool> {
++                let observed = task_binding(&raw)?;
++                out.fact("task", observed.clone());
++                Ok(action != Action::DeleteTask
++                    && observed["taskPath"] == expected["taskPath"]
++                    && observed["securityDescriptor"] == expected["securityDescriptor"]
++                    && observed["enabled"] == desired
++                    && comparable_xml(raw["xml"].as_str().unwrap())?
++                        == comparable_xml(current["xml"].as_str().unwrap())?)
++            })();
++            match verified {
++                Ok(true) => {
++                    out.status = "succeeded";
++                    out.detail = "已回读任务定义和启用状态，未触发任务运行".into();
++                }
++                Ok(false) => out.residual("task readback", "实际任务状态不符合预期"),
++                Err(e) => out.residual("task readback", e),
++            }
++        }
++        Ok(None) => out.residual("task readback", "任务已不存在"),
++        Err(e) => out.residual("task readback", e),
++    }
++    if action == Action::DeleteTask && out.status != "succeeded" {
++        out.status = "partial";
++    }
++    Ok(out)
++}
++
++#[derive(Deserialize, serde::Serialize, Clone, Debug)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++pub(in crate::response_actions) struct Rule {
++    id: String,
++    display_name: String,
++    marker: String,
++    windows_owner: String,
++    direction: String,
++    action: String,
++    enabled: bool,
++    profile: String,
++    store: String,
++    store_source: String,
++    store_type: String,
++    remote_addresses: Vec<String>,
++}
++
++pub(in crate::response_actions) fn firewall_rows() -> Result<Vec<Rule>> {
++    let rows: Vec<Rule> =
++        serde_json::from_value(super::policy_call("firewall_read", Value::Null)?)?;
++    ensure!(rows.len() <= 8192, "firewall inventory too large");
++    Ok(rows)
++}
++
++fn canonical_rule_ip(rule: &Rule) -> Option<IpAddr> {
++    if rule.remote_addresses.len() != 1 {
++        return None;
++    }
++    let address = &rule.remote_addresses[0];
++    match address.split_once('/') {
++        None => blockable_ip(address),
++        Some((ip, bits)) => {
++            let original = ip.parse::<IpAddr>().ok()?;
++            let full = if original.is_ipv4() { "32" } else { "128" };
++            (bits == full).then(|| blockable_ip(ip)).flatten()
++        }
++    }
++}
++
++fn marker(config: &Config) -> String {
++    format!(
++        "{OWNER_PREFIX}{}:{}",
++        config.host["machineId"].as_str().unwrap(),
++        config.host["userSid"].as_str().unwrap()
++    )
++}
++fn rule_id(owner: &str, ip: IpAddr, direction: &str) -> String {
++    let digest = hash(format!("{owner}\n{ip}\n{direction}").as_bytes());
++    format!("{ID_PREFIX}{}", &digest[..32])
++}
++fn owned_shape(row: &Rule, owner: &str, ip: IpAddr, direction: &str) -> bool {
++    row.id == rule_id(owner, ip, direction)
++        && row.marker == owner
++        && row.direction == direction
++        && row.action == "Block"
++        && row.enabled
++        && row.profile == "Any"
++        && canonical_rule_ip(row) == Some(ip)
++        && row.windows_owner.is_empty()
++        && (row.store_type.is_empty() || row.store_type == "Local")
++}
++
++pub(in crate::response_actions) fn owned_addresses(
++    config: &Config,
++    rows: &[Rule],
++) -> BTreeSet<IpAddr> {
++    let owner = marker(config);
++    rows.iter()
++        .filter(|row| row.store == "PersistentStore")
++        .filter_map(|row| {
++            let ip = canonical_rule_ip(row)?;
++            owned_shape(row, &owner, ip, &row.direction).then_some(ip)
++        })
++        .collect()
++}
++
++pub(in crate::response_actions) fn address_binding(
++    config: &Config,
++    ip: IpAddr,
++    rows: &[Rule],
++) -> Result<Value> {
++    let owner = marker(config);
++    let mut directions = Vec::new();
++    for direction in ["Inbound", "Outbound"] {
++        let id = rule_id(&owner, ip, direction);
++        let from_store = |store| -> Result<Option<&Rule>> {
++            let mut rules = rows
++                .iter()
++                .filter(|row| row.store == store && row.id.eq_ignore_ascii_case(&id));
++            let first = rules.next();
++            ensure!(rules.next().is_none(), "ambiguous firewall rule ID");
++            Ok(first)
++        };
++        let persisted = from_store("PersistentStore")?;
++        let active = from_store("ActiveStore")?;
++        directions.push(
++            json!({"id": id, "direction": direction, "persistent": persisted, "active": active,
++                "owned": persisted.is_some_and(|row| owned_shape(row, &owner, ip, direction)),
++                "activeOwned": active.is_some_and(|row| owned_shape(row, &owner, ip, direction))
++            }),
++        );
++    }
++    Ok(json!({"ip": ip.to_string(), "owner": owner, "directions": directions}))
++}
++
++pub(in crate::response_actions) fn any_owned(value: &Value) -> bool {
++    value["directions"]
++        .as_array()
++        .is_some_and(|dirs| dirs.iter().any(|row| row["owned"] == true))
++}
++
++pub(in crate::response_actions) fn address_identity(ip: IpAddr, config: &Config) -> Result<Value> {
++    ensure!(blockable_ip(&ip.to_string()) == Some(ip), "invalid IP");
++    address_binding(config, ip, &firewall_rows()?)
++}
++
++fn direction_outcome(total: usize, confirmed: usize, wrote: usize) -> &'static str {
++    if confirmed == total {
++        if wrote == 0 { "no_change" } else { "succeeded" }
++    } else if confirmed > 0 || wrote > 0 {
++        "partial"
++    } else {
++        "failed"
++    }
++}
++
++fn rule_confirmed(row: &Value, should_exist: bool) -> bool {
++    if should_exist {
++        row["owned"] == true && row["activeOwned"] == true
++    } else {
++        row["persistent"].is_null() && row["active"].is_null()
++    }
++}
++
++pub(in crate::response_actions) fn apply_ip(
++    config: &Config,
++    run: &str,
++    ip: IpAddr,
++    action: Action,
++    expected: &Value,
++) -> Result<Outcome> {
++    ensure!(config.host["elevated"] == true, "防火墙动作需要提升的令牌");
++    verify_identity(expected, &address_identity(ip, config)?)?;
++    let should_exist = action == Action::BlockIp;
++    let rows = expected["directions"]
++        .as_array()
++        .context("missing direction bindings")?;
++    let mut out = Outcome::new("failed", "逐方向核对 Windows 防火墙规则和本地缓存");
++    if !should_exist && any_owned(expected) {
++        out.backups.push(files::backup(
++            config,
++            &format!("{run}.firewall.json"),
++            &serde_json::to_vec(expected)?,
++        )?);
++    }
++    let mut wrote = 0;
++    let mut attempted = 0;
++    for row in rows {
++        let direction = row["direction"].as_str().unwrap();
++        if rule_confirmed(row, should_exist) {
++            continue;
++        }
++        let allow = if should_exist {
++            row["persistent"].is_null() && row["active"].is_null()
++        } else {
++            row["owned"] == true
++        };
++        if !allow {
++            out.residual(direction, "规则已存在或归属不符；未对现有规则派发此动作");
++            continue;
++        }
++        attempted += 1;
++        match super::policy_call(
++            "firewall_write",
++            json!({
++                "id": row["id"], "marker": expected["owner"], "ip": ip.to_string(),
++                "direction": direction, "expected": row["persistent"], "action": action.spec().0,
++            }),
++        ) {
++            Ok(Value::Bool(true)) => wrote += 1,
++            Ok(other) => out.residual(direction, format!("invalid provider reply: {other}")),
++            Err(e) => out.residual(direction, e),
++        }
++    }
++    let readback = match address_identity(ip, config) {
++        Ok(value) => value,
++        Err(e) => {
++            out.status = if wrote > 0 || !out.backups.is_empty() {
++                "partial"
++            } else if attempted > 0 {
++                "unconfirmed"
++            } else {
++                "failed"
++            };
++            out.residual("Windows firewall readback", e);
++            return Ok(out);
++        }
++    };
++    let after = readback["directions"].as_array().unwrap();
++    let confirmed = after
++        .iter()
++        .filter(|row| rule_confirmed(row, should_exist))
++        .count();
++    out.status = direction_outcome(rows.len(), confirmed, wrote);
++    if out.status == "failed" && !out.backups.is_empty() {
++        out.status = "partial";
++    }
++    for row in after {
++        if !rule_confirmed(row, should_exist) {
++            out.residual(row["direction"].as_str().unwrap(), "实际规则与目标状态不符");
++        }
++    }
++    out.fact("windowsFirewall", readback.clone());
++    if wrote > 0 || readback != *expected {
++        match files::update_cache(config, ip, any_owned(&readback)) {
++            Ok(present) => out.fact("localCacheContainsIp", json!(present)),
++            Err(e) => {
++                if out.status == "succeeded" || out.status == "no_change" {
++                    out.status = "partial";
++                }
++                out.residual("local firewall cache", e);
++            }
++        }
++    } else {
++        let (state, ips) = read_cache(Some(&config.state_root));
++        out.fact("localCacheStatus", json!(state));
++        out.fact("localCacheContainsIp", json!(ips.contains(&ip.to_string())));
++    }
++    Ok(out)
++}
++
++pub(in crate::response_actions) fn read_cache(
++    root: Option<&Path>,
++) -> (&'static str, BTreeSet<String>) {
++    let Some(root) = root else {
++        return ("missing", BTreeSet::new());
++    };
++    let path = root.join("blocked-ips.json");
++    let result = (|| -> Result<_> {
++        match fs::symlink_metadata(&path) {
++            Ok(_) => (),
++            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
++            Err(e) => return Err(e.into()),
++        }
++        let mut bytes = Vec::new();
++        open_read(&path)?
++            .take(1024 * 1024 + 1)
++            .read_to_end(&mut bytes)?;
++        ensure!(bytes.len() <= 1024 * 1024, "firewall cache too large");
++        let raw: Vec<String> = serde_json::from_slice(&bytes)?;
++        let mut canonical = BTreeSet::new();
++        for ip in raw {
++            let normalized = blockable_ip(&ip)
++                .context("invalid IP in firewall cache")?
++                .to_string();
++            ensure!(
++                ip == normalized && canonical.insert(ip),
++                "non-canonical or duplicate firewall cache entry"
++            );
++        }
++        Ok(Some(canonical))
++    })();
++    match result {
++        Ok(None) => ("missing", BTreeSet::new()),
++        Ok(Some(ips)) => ("indexed", ips),
++        Err(_) => ("unreadable", BTreeSet::new()),
++    }
++}
++
++pub(in crate::response_actions) fn blocked_inventory(root: Option<&Path>) -> Result<Value> {
++    let (status, cache) = read_cache(root);
++    let rows = firewall_rows()?;
++    let mut actual = BTreeSet::new();
++    let inventory: Vec<_> = rows.iter().filter(|row| row.action == "Block").map(|row| {
++        let ip = canonical_rule_ip(row);
++        let owner = if row.marker.starts_with(OWNER_PREFIX) && ip.is_some_and(|ip| owned_shape(row, &row.marker, ip, &row.direction)) {
++            if row.store == "PersistentStore" { actual.insert(ip.unwrap().to_string()); }
++            row.marker.as_str()
++        } else { row.windows_owner.as_str() };
++        json!({"id": row.id, "displayName": row.display_name, "owner": owner,
++            "direction": row.direction, "normalizedIp": ip.map(|ip| ip.to_string()), "enabled": row.enabled,
++            "remoteAddresses": row.remote_addresses, "profile": row.profile, "store": row.store,
++            "storeSource": row.store_source, "storeType": row.store_type })
++    }).collect();
++    let cache_only: Vec<_> = cache.difference(&actual).collect();
++    let system_only: Vec<_> = actual.difference(&cache).collect();
++    Ok(
++        json!({"rules": inventory, "cache": {"status": status, "ips": cache},
++        "mismatch": {"cacheOnly": cache_only, "systemOnly": system_only,
++            "comparable": status != "unreadable"}}),
++    )
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn failed_backup_never_calls_delete() {
++        let result = verified_backup_then(
++            || anyhow::bail!("disk full"),
++            || -> Result<()> { panic!("delete dispatched") },
++        );
++        assert!(result.is_err());
++        let (backup, failure) = verified_backup_then(
++            || Ok(json!("xml")),
++            || -> Result<()> { anyhow::bail!("delete denied") },
++        )
++        .unwrap();
++        assert_eq!(backup, "xml");
++        assert!(failure.is_err());
++    }
++    #[test]
++    fn one_direction_is_partial_and_same_display_does_not_authorize_removal() {
++        assert_eq!(direction_outcome(2, 1, 1), "partial");
++        let ip: IpAddr = "192.0.2.9".parse().unwrap();
++        let owner = "owner";
++        let row = Rule {
++            id: rule_id(owner, ip, "Inbound"),
++            display_name: "same".into(),
++            marker: "another owner".into(),
++            windows_owner: String::new(),
++            direction: "Inbound".into(),
++            action: "Block".into(),
++            enabled: true,
++            profile: "Any".into(),
++            store: "PersistentStore".into(),
++            store_source: String::new(),
++            store_type: "Local".into(),
++            remote_addresses: vec![format!("{ip}/32")],
++        };
++        assert_eq!(canonical_rule_ip(&row), Some(ip));
++        assert!(!owned_shape(&row, owner, ip, "Inbound"));
++        let own = Rule {
++            marker: owner.into(),
++            ..row
++        };
++        assert!(owned_shape(&own, owner, ip, "Inbound"));
++        assert!(!owned_shape(&own, owner, ip, "Outbound"));
++    }
++}
+diff --git a/src/response_actions/registry.rs b/src/response_actions/registry.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d941b48d798d5b64415428172d8bfb3260681279
+--- /dev/null
++++ b/src/response_actions/registry.rs
+@@ -0,0 +1,407 @@
++use super::*;
++use winreg::{RegValue, enums::*};
++
++const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
++const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
++const REGEDIT: &str = r"Software\Microsoft\Windows\CurrentVersion\Applets\Regedit";
++
++#[derive(Clone, Debug)]
++pub(super) struct Location {
++    machine: bool,
++    view: u32,
++    sid: Option<String>,
++}
++#[derive(Clone, Debug)]
++pub(super) struct Run {
++    location: Location,
++    name: String,
++}
++
++fn missing<T>(result: io::Result<T>) -> Result<Option<T>> {
++    match result {
++        Ok(value) => Ok(Some(value)),
++        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
++        Err(e) => Err(e.into()),
++    }
++}
++
++fn raw(key: &RegKey, name: &str) -> Result<Option<RegValue<'static>>> {
++    missing(key.get_raw_value(name))
++}
++
++fn saved(value: Option<&RegValue>) -> Value {
++    match value {
++        Some(value) => json!({
++            "present": true, "type": format!("{:?}", value.vtype),
++            "hex": value.bytes.iter().map(|v| format!("{v:02x}")).collect::<String>()
++        }),
++        None => json!({"present": false}),
++    }
++}
++
++impl Location {
++    fn hive(&self) -> RegKey {
++        RegKey::predef(if self.machine {
++            HKEY_LOCAL_MACHINE
++        } else {
++            HKEY_CURRENT_USER
++        })
++    }
++
++    fn full(&self) -> String {
++        if self.machine && self.view == KEY_WOW64_32KEY {
++            r"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run".into()
++        } else {
++            format!(
++                "{}\\{RUN}",
++                if self.machine {
++                    "HKEY_LOCAL_MACHINE"
++                } else {
++                    "HKEY_CURRENT_USER"
++                }
++            )
++        }
++    }
++
++    fn source(&self) -> io::Result<RegKey> {
++        self.hive()
++            .open_subkey_with_flags(RUN, KEY_READ | self.view)
++    }
++
++    fn identity(&self) -> Value {
++        json!({"hive": if self.machine { "HKLM" } else { "HKCU" }, "userSid": self.sid,
++            "key": self.full(), "view": if self.view == KEY_WOW64_32KEY { 32 } else { 64 }})
++    }
++}
++
++impl Run {
++    fn approval(&self) -> String {
++        format!(
++            "{APPROVED}\\{}",
++            if self.location.view == KEY_WOW64_32KEY {
++                "Run32"
++            } else {
++                "Run"
++            }
++        )
++    }
++}
++
++fn supported_run(path: &str) -> bool {
++    path.eq_ignore_ascii_case(RUN)
++}
++
++fn probe_key(hive: &RegKey, path: &str) -> Result<()> {
++    if missing(hive.open_subkey_with_flags(path, KEY_READ | KEY_SET_VALUE | KEY_WOW64_64KEY))?
++        .is_some()
++    {
++        return Ok(());
++    }
++    let mut parent = path;
++    while let Some((prefix, _)) = parent.rsplit_once('\\') {
++        if missing(
++            hive.open_subkey_with_flags(prefix, KEY_READ | KEY_CREATE_SUB_KEY | KEY_WOW64_64KEY),
++        )?
++        .is_some()
++        {
++            return Ok(());
++        }
++        parent = prefix;
++    }
++    anyhow::bail!("cannot verify registry write access");
++}
++
++pub(super) fn probe_run(run: &Run) -> Result<()> {
++    probe_key(&run.location.hive(), &run.approval())
++}
++
++pub(super) fn probe_regedit() -> Result<()> {
++    probe_key(&RegKey::predef(HKEY_CURRENT_USER), REGEDIT)
++}
++
++fn run_from_keys(run: &Run, source: &RegKey, approval: Option<&RegKey>) -> Result<Value> {
++    let value = raw(source, &run.name)?.context("Run value disappeared")?;
++    ensure!(
++        matches!(value.vtype, REG_SZ | REG_EXPAND_SZ) && value.bytes.len() <= 32768,
++        "unsupported Run value type or size"
++    );
++    let original = match approval {
++        Some(key) => raw(key, &run.name)?,
++        None => None,
++    };
++    ensure!(
++        original
++            .as_ref()
++            .is_none_or(|v| v.vtype == REG_BINARY && v.bytes.len() == 12),
++        "unsupported StartupApproved value"
++    );
++    Ok(
++        json!({ "location": run.location.identity(), "valueName": run.name,
++        "runValue": saved(Some(&value)), "approvalKeyExists": approval.is_some(),
++        "startupApproved": saved(original.as_ref()) }),
++    )
++}
++
++pub(super) fn observe_run(run: &Run) -> Result<Value> {
++    ensure!(supported_run(RUN), "only explicit Run keys are supported");
++    let source = run.location.source()?;
++    let approval = missing(
++        run.location
++            .hive()
++            .open_subkey_with_flags(run.approval(), KEY_READ | KEY_WOW64_64KEY),
++    )?;
++    run_from_keys(run, &source, approval.as_ref())
++}
++
++pub(super) fn disable_run(run: &Run, expected: &Value) -> Result<Outcome> {
++    let source = run.location.source()?;
++    let hive = run.location.hive();
++    let approval_path = run.approval();
++    let mut approved = missing(
++        hive.open_subkey_with_flags(&approval_path, KEY_READ | KEY_SET_VALUE | KEY_WOW64_64KEY),
++    )?;
++    verify_identity(expected, &run_from_keys(run, &source, approved.as_ref())?)?;
++    if approved.is_none() {
++        let (created, disposition) = hive
++            .create_subkey_with_flags(&approval_path, KEY_READ | KEY_SET_VALUE | KEY_WOW64_64KEY)?;
++        ensure!(
++            disposition == REG_CREATED_NEW_KEY,
++            "StartupApproved key appeared before write"
++        );
++        approved = Some(created);
++    }
++    let key = approved.as_ref().unwrap();
++    let actual = raw(key, &run.name)?;
++    if expected["startupApproved"] != saved(actual.as_ref()) {
++        let mut out = Outcome::new(
++            if expected["approvalKeyExists"] == false {
++                "partial"
++            } else {
++                "failed"
++            },
++            "StartupApproved value drifted before write",
++        );
++        out.fact(
++            "approvalKeyCreated",
++            json!(expected["approvalKeyExists"] == false),
++        );
++        return Ok(out);
++    }
++    if actual.as_ref().is_some_and(|v| matches!(v.bytes[0], 3 | 7)) {
++        return Ok(Outcome::new("no_change", "StartupApproved 已记录为禁用"));
++    }
++    let mut bytes = vec![3, 0, 0, 0];
++    let now = chrono::Utc::now()
++        .timestamp_nanos_opt()
++        .context("clock outside supported range")?;
++    let filetime = ((now / 100) + 116_444_736_000_000_000i64) as u64;
++    bytes.extend(filetime.to_le_bytes());
++    let value = RegValue {
++        bytes: bytes.into(),
++        vtype: REG_BINARY,
++    };
++    if let Err(e) = key.set_raw_value(&run.name, &value) {
++        if expected["approvalKeyExists"] == false {
++            let mut out = Outcome::new("partial", "StartupApproved 键已创建，值写入失败");
++            out.residual("StartupApproved", e);
++            return Ok(out);
++        }
++        return Err(e.into());
++    }
++    let mut out = Outcome::new("unconfirmed", "StartupApproved 已提交，回读尚未确认");
++    match observe_run(run) {
++        Ok(readback) => {
++            out.fact("startupApproved", readback["startupApproved"].clone());
++            if readback["startupApproved"] == saved(Some(&value))
++                && readback["runValue"] == expected["runValue"]
++            {
++                out.status = "succeeded";
++                out.detail = "已核对禁用值和未变更的 Run 值".into();
++            } else {
++                out.residual("registry readback", "实际值或源值不符合预期");
++            }
++        }
++        Err(e) => out.residual("registry readback", e),
++    }
++    Ok(out)
++}
++
++fn editor_key(access: u32) -> Result<Option<RegKey>> {
++    missing(
++        RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(REGEDIT, access | KEY_WOW64_64KEY),
++    )
++}
++
++fn editor_observation(key: Option<&RegKey>) -> Result<Value> {
++    let last = match key {
++        Some(k) => raw(k, "LastKey")?,
++        None => None,
++    };
++    ensure!(
++        last.as_ref().is_none_or(|v| v.bytes.len() <= 32768),
++        "LastKey is too large"
++    );
++    Ok(json!({"keyExists": key.is_some(), "lastKey": saved(last.as_ref())}))
++}
++
++pub(super) fn observe_location(location: &Location) -> Result<Value> {
++    let _source = location.source()?;
++    Ok(
++        json!({"location": location.identity(), "HKCU Regedit configuration": editor_observation(editor_key(KEY_READ)?.as_ref())?}),
++    )
++}
++
++pub(super) fn open_regedit(
++    config: &Config,
++    run_id: &str,
++    location: &Location,
++    expected: &Value,
++) -> Result<Outcome> {
++    verify_identity(expected, &observe_location(location)?)?;
++    let _source = location.source()?;
++    let exe = files::windows_dir(false)?.join("regedit.exe");
++    let old = &expected["HKCU Regedit configuration"];
++    let bytes = serde_json::to_vec(old)?;
++    let mut out = Outcome::new("partial", "LastKey 旧值已备份；注册表定位未完成");
++    out.backups.push(files::backup(
++        config,
++        &format!("{run_id}.lastkey.json"),
++        &bytes,
++    )?);
++    let write = (|| -> Result<String> {
++        let mut current = editor_key(KEY_READ | KEY_SET_VALUE)?;
++        verify_identity(old, &editor_observation(current.as_ref())?)?;
++        if current.is_none() {
++            let (key, disposition) = RegKey::predef(HKEY_CURRENT_USER)
++                .create_subkey_with_flags(REGEDIT, KEY_READ | KEY_SET_VALUE | KEY_WOW64_64KEY)?;
++            ensure!(
++                disposition == REG_CREATED_NEW_KEY,
++                "Regedit key appeared before write"
++            );
++            current = Some(key);
++        }
++        let key = current.as_ref().unwrap();
++        let prefix = key
++            .get_value::<String, _>("LastKey")
++            .ok()
++            .and_then(|s| s.split_once('\\').map(|(prefix, _)| prefix.to_owned()))
++            .filter(|s| !s.is_empty() && !s.starts_with("HKEY_"))
++            .unwrap_or_else(|| "Computer".into());
++        let last = format!("{prefix}\\{}", location.full());
++        key.set_value("LastKey", &last)?;
++        Ok(last)
++    })();
++    match write {
++        Ok(last) => {
++            out.fact("LastKeyWrite", json!("written"));
++            match editor_key(KEY_READ).and_then(|key| {
++                Ok(key
++                    .context("missing Regedit key")?
++                    .get_value::<String, _>("LastKey")?)
++            }) {
++                Ok(actual) if actual == last => out.fact("LastKeyReadback", json!(actual)),
++                other => {
++                    out.residual("LastKey readback", format!("{other:?}"));
++                    return Ok(out);
++                }
++            }
++            match std::process::Command::new(exe)
++                .arg("/m")
++                .stdin(std::process::Stdio::null())
++                .stdout(std::process::Stdio::null())
++                .stderr(std::process::Stdio::null())
++                .spawn()
++            {
++                Ok(child) => {
++                    out.status = "requested";
++                    out.detail = "LastKey 已回读；编辑器进程已启动，窗口定位未核实".into();
++                    out.fact("spawnPid", json!(child.id()));
++                }
++                Err(e) => out.residual("Regedit launch", e),
++            }
++        }
++        Err(e) => {
++            out.residual("LastKey write", e);
++            if let Ok(actual) =
++                editor_key(KEY_READ).and_then(|key| editor_observation(key.as_ref()))
++            {
++                out.fact("LastKeyReadback", actual);
++            }
++        }
++    }
++    Ok(out)
++}
++
++pub(super) fn enumerate(
++    config: &Config,
++    issue: &mut Issue<'_>,
++    warnings: &mut Vec<String>,
++) -> Result<()> {
++    let sid = config.host["userSid"]
++        .as_str()
++        .context("missing token SID")?;
++    for (machine, view) in [
++        (true, KEY_WOW64_64KEY),
++        (true, KEY_WOW64_32KEY),
++        (false, KEY_WOW64_64KEY),
++    ] {
++        let location = Location {
++            machine,
++            view,
++            sid: (!machine).then(|| sid.to_string()),
++        };
++        match missing(location.source()) {
++            Ok(Some(source)) => {
++                if let Ok(binding) = observe_location(&location) {
++                    issue(
++                        Target::Regedit(location.clone()),
++                        format!("注册表 · {}", location.full()),
++                        vec![Action::OpenRegedit],
++                        binding,
++                        None,
++                    )?;
++                }
++                for entry in source.enum_values() {
++                    let (name, _) = match entry {
++                        Ok(pair) => pair,
++                        Err(e) => {
++                            warnings.push(format!("Run 读取不完整: {e}"));
++                            break;
++                        }
++                    };
++                    let target = Run {
++                        location: location.clone(),
++                        name,
++                    };
++                    if let Ok(binding) = observe_run(&target) {
++                        issue(
++                            Target::Run(target.clone()),
++                            format!("Run · {} · {}", location.full(), target.name),
++                            vec![Action::DisableRunKey],
++                            binding,
++                            None,
++                        )?;
++                    }
++                }
++            }
++            Ok(None) => (),
++            Err(e) => warnings.push(format!("Run 库存不可用: {e:#}")),
++        }
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn no_runonce_or_policy_in_run_mapping() {
++        assert!(supported_run(RUN));
++        assert!(!supported_run(&format!("{RUN}Once")));
++        assert!(!supported_run(
++            r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run"
++        ));
++        assert_eq!(saved(None), json!({"present": false}));
++    }
++}
+diff --git a/src/response_actions/services.rs b/src/response_actions/services.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9c42402412a553292b3e7e7cbf4ca58eae51969e
+--- /dev/null
++++ b/src/response_actions/services.rs
+@@ -0,0 +1,283 @@
++use super::*;
++use windows::{
++    Win32::System::Services::*,
++    core::{PCWSTR, PWSTR},
++};
++
++struct ServiceHandle(SC_HANDLE);
++impl Drop for ServiceHandle {
++    fn drop(&mut self) {
++        unsafe {
++            let _ = CloseServiceHandle(self.0);
++        }
++    }
++}
++
++fn scm(access: u32) -> Result<ServiceHandle> {
++    Ok(ServiceHandle(unsafe {
++        OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), access)?
++    }))
++}
++
++fn open(name: &str, extra: u32) -> Result<ServiceHandle> {
++    ensure!(!name.is_empty() && !name.contains('\0'), "invalid SCM name");
++    let manager = scm(SC_MANAGER_CONNECT)?;
++    let wide: Vec<_> = name.encode_utf16().chain([0]).collect();
++    Ok(ServiceHandle(unsafe {
++        OpenServiceW(
++            manager.0,
++            PCWSTR(wide.as_ptr()),
++            SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | extra,
++        )?
++    }))
++}
++
++fn bytes<T>(v: &mut [T]) -> &mut [u8] {
++    // Used only for initialized, plain Windows status structures and u64 buffers.
++    unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr().cast(), size_of_val(v)) }
++}
++
++fn runtime(service: SC_HANDLE) -> Result<SERVICE_STATUS_PROCESS> {
++    let mut status = SERVICE_STATUS_PROCESS::default();
++    let mut needed = 0;
++    unsafe {
++        QueryServiceStatusEx(
++            service,
++            SC_STATUS_PROCESS_INFO,
++            Some(bytes(std::slice::from_mut(&mut status))),
++            &mut needed,
++        )?;
++    }
++    Ok(status)
++}
++
++unsafe fn text_of(wide: PWSTR) -> Result<String> {
++    if wide.is_null() {
++        return Ok(String::new());
++    }
++    Ok(unsafe { wide.to_string()? })
++}
++
++unsafe fn multistring(wide: PWSTR) -> Result<Vec<String>> {
++    if wide.is_null() {
++        return Ok(vec![]);
++    }
++    let mut result = Vec::new();
++    let mut pos = wide.0;
++    while unsafe { *pos } != 0 {
++        let item = unsafe { PWSTR(pos).to_string()? };
++        pos = unsafe { pos.add(item.encode_utf16().count() + 1) };
++        result.push(item);
++    }
++    Ok(result)
++}
++
++fn read(name: &str, service: SC_HANDLE) -> Result<Value> {
++    let mut needed = 0;
++    let mut buffer = vec![0u64; 1024];
++    let info = buffer.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
++    unsafe {
++        QueryServiceConfigW(
++            service,
++            Some(info),
++            size_of_val(buffer.as_slice()) as u32,
++            &mut needed,
++        )?;
++    }
++    let info = unsafe { &*info };
++    ensure!(
++        info.dwServiceType.0 & SERVICE_WIN32.0 != 0,
++        "driver is not a service target"
++    );
++    let mut delay = SERVICE_DELAYED_AUTO_START_INFO::default();
++    unsafe {
++        QueryServiceConfig2W(
++            service,
++            SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
++            Some(bytes(std::slice::from_mut(&mut delay))),
++            &mut needed,
++        )?;
++    }
++    let status = runtime(service)?;
++    let config = unsafe {
++        json!({
++            "serviceType": info.dwServiceType.0, "startType": info.dwStartType.0,
++            "delayedAutoStart": delay.fDelayedAutostart.as_bool(),
++            "errorControl": info.dwErrorControl.0, "imagePath": text_of(info.lpBinaryPathName)?,
++            "loadGroup": text_of(info.lpLoadOrderGroup)?, "account": text_of(info.lpServiceStartName)?,
++            "displayName": text_of(info.lpDisplayName)?, "dependencies": multistring(info.lpDependencies)?,
++            "tagId": info.dwTagId
++        })
++    };
++    Ok(json!({ "serviceName": name, "configuration": config,
++        "runtime": { "state": status.dwCurrentState.0, "pid": status.dwProcessId.to_string(),
++            "controlsAccepted": status.dwControlsAccepted } }))
++}
++
++pub(in crate::response_actions) fn service_identity(name: &str) -> Result<Value> {
++    read(name, open(name, 0)?.0)
++}
++
++fn extra(action: Action) -> u32 {
++    if action == Action::StopService {
++        SERVICE_STOP
++    } else {
++        SERVICE_CHANGE_CONFIG
++    }
++}
++
++pub(in crate::response_actions) fn probe_service(name: &str, action: Action) -> Result<()> {
++    let _service = open(name, extra(action))?;
++    Ok(())
++}
++
++pub(in crate::response_actions) fn apply_service(
++    name: &str,
++    action: Action,
++    expected: &Value,
++) -> Result<Outcome> {
++    let handle = open(name, extra(action))?;
++    verify_identity(expected, &read(name, handle.0)?)?;
++    if action == Action::StopService {
++        let state = runtime(handle.0)?.dwCurrentState;
++        if state == SERVICE_STOPPED {
++            return Ok(Outcome::new("no_change", "服务已停止"));
++        }
++        if state == SERVICE_STOP_PENDING {
++            return Ok(Outcome::new("requested", "服务已在停止中，未重复派发"));
++        }
++        let mut ignored = SERVICE_STATUS::default();
++        unsafe {
++            ControlService(handle.0, SERVICE_CONTROL_STOP, &mut ignored)?;
++        }
++        let mut out = Outcome::new("unconfirmed", "已派发停止请求，尚未核实");
++        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
++        loop {
++            match service_identity(name) {
++                Ok(v) => {
++                    if v["configuration"] != expected["configuration"] {
++                        out.residual("service", "回读时配置已变化");
++                    } else {
++                        let stopped = v["runtime"]["state"] == SERVICE_STOPPED.0;
++                        if !stopped && std::time::Instant::now() < deadline {
++                            std::thread::sleep(std::time::Duration::from_millis(150));
++                            continue;
++                        }
++                        out.status = if stopped { "succeeded" } else { "requested" };
++                        out.detail = if stopped {
++                            "已回读服务停止"
++                        } else {
++                            "已请求停止；服务尚未报告停止"
++                        }
++                        .into();
++                    }
++                    out.fact("runtime", v["runtime"].clone());
++                }
++                Err(e) => out.residual("service readback", e),
++            }
++            return Ok(out);
++        }
++    }
++    let desired = if action == Action::DisableService {
++        SERVICE_DISABLED
++    } else {
++        SERVICE_DEMAND_START
++    };
++    if expected["configuration"]["startType"] == desired.0 {
++        return Ok(Outcome::new(
++            "no_change",
++            "启动类型已符合要求；未发送运行指令",
++        ));
++    }
++    let none = PCWSTR::null();
++    unsafe {
++        ChangeServiceConfigW(
++            handle.0,
++            ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
++            desired,
++            SERVICE_ERROR(SERVICE_NO_CHANGE),
++            none,
++            none,
++            None,
++            none,
++            none,
++            none,
++            none,
++        )?;
++    }
++    let mut out = Outcome::new("unconfirmed", "服务启动配置已提交，等待回读确认");
++    match service_identity(name) {
++        Ok(v) => {
++            let mut want = expected["configuration"].clone();
++            want["startType"] = json!(desired.0);
++            // The delayed-auto flag only affects automatic startup. Preserve and report it.
++            if v["configuration"] == want {
++                out.status = "succeeded";
++                out.detail = "启动类型已回读，未发送运行指令".into();
++            } else {
++                out.residual(
++                    "configuration",
++                    "实际配置不只改变了启动类型，或目标启动类型未生效",
++                );
++            }
++            out.fact("configuration", v["configuration"].clone());
++            out.fact("runtime", v["runtime"].clone());
++        }
++        Err(e) => out.residual("service readback", e),
++    }
++    Ok(out)
++}
++
++pub(super) fn enumerate(issue: &mut Issue<'_>) -> Result<()> {
++    let manager = scm(SC_MANAGER_ENUMERATE_SERVICE)?;
++    let mut resume = 0;
++    let mut buffer = vec![0u64; 32768];
++    loop {
++        let mut needed = 0;
++        let mut found = 0;
++        let result = unsafe {
++            EnumServicesStatusExW(
++                manager.0,
++                SC_ENUM_PROCESS_INFO,
++                SERVICE_WIN32,
++                SERVICE_STATE_ALL,
++                Some(bytes(&mut buffer)),
++                &mut needed,
++                &mut found,
++                Some(&mut resume),
++                PCWSTR::null(),
++            )
++        };
++        let more = match result {
++            Ok(()) => false,
++            Err(e) if e.code().0 as u32 == 0x8007_00ea && found > 0 => true,
++            Err(e) => return Err(e.into()),
++        };
++        let data = unsafe {
++            std::slice::from_raw_parts(
++                buffer.as_ptr().cast::<ENUM_SERVICE_STATUS_PROCESSW>(),
++                found as usize,
++            )
++        };
++        for info in data {
++            if let Ok(name) = unsafe { info.lpServiceName.to_string() } {
++                if let Ok(identity) = service_identity(&name) {
++                    issue(
++                        Target::Service(name.clone()),
++                        format!("服务 · {name}"),
++                        vec![
++                            Action::DisableService,
++                            Action::StopService,
++                            Action::EnableService,
++                        ],
++                        identity,
++                        None,
++                    )?;
++                }
++            }
++        }
++        if !more {
++            return Ok(());
++        }
++    }
++}
+diff --git a/src/response_main.rs b/src/response_main.rs
+index d6d8c0aab0fd001273e67128023ce9fda68d0e42..75e838f342a7d92fae20205daaa8c29483b9019f 100644
+--- a/src/response_main.rs
++++ b/src/response_main.rs
+@@ -1,7 +1,7 @@
+ #![windows_subsystem = "console"]
+ 
+ use anyhow::{Context, Result, ensure};
+-use serde::Deserialize;
++use serde::{Deserialize, Serialize};
+ use serde_json::{Value, json};
+ use sha2::{Digest, Sha256};
+ use std::{
+@@ -38,6 +38,7 @@ use winreg::{
+ 
+ const MAX_HASH_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+ const REPARSE: u32 = 0x400;
++mod response_actions;
+ 
+ struct Handle(HANDLE);
+ impl Drop for Handle {
+@@ -119,13 +120,18 @@ fn file_identity(file: &File) -> Result<(u32, u64)> {
+     unsafe {
+         GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info)?;
+     }
+-    ensure!(info.dwFileAttributes & REPARSE == 0, "reparse point");
++    reject_reparse(info.dwFileAttributes)?;
+     Ok((
+         info.dwVolumeSerialNumber,
+         (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+     ))
+ }
+ 
++fn reject_reparse(attributes: u32) -> Result<()> {
++    ensure!(attributes & REPARSE == 0, "reparse point");
++    Ok(())
++}
++
+ fn check_path(path: &Path) -> Result<()> {
+     use std::path::Prefix;
+     ensure!(
+@@ -145,10 +151,7 @@ fn check_path(path: &Path) -> Result<()> {
+         "unsafe path component"
+     );
+     for part in path.ancestors().filter(|part| part.has_root()) {
+-        ensure!(
+-            fs::symlink_metadata(part)?.file_attributes() & REPARSE == 0,
+-            "reparse point"
+-        );
++        reject_reparse(fs::symlink_metadata(part)?.file_attributes())?;
+     }
+     Ok(())
+ }
+@@ -208,7 +211,7 @@ fn blockable_ip(input: &str) -> Option<IpAddr> {
+     .then_some(ip)
+ }
+ 
+-#[derive(Deserialize)]
++#[derive(Deserialize, Serialize)]
+ #[serde(deny_unknown_fields)]
+ struct QuarantineEntry {
+     id: String,
+@@ -286,8 +289,7 @@ fn quarantine_list(root: &Path) -> Result<Value> {
+             ensure!(copies.len() <= 8192, "too many quarantine copies");
+         }
+     }
+-    let orphans: Vec<_> = copies.difference(&ids).collect();
+-    let missing: Vec<_> = ids.difference(&copies).collect();
++    let (orphans, missing) = inventory_discrepancies(&ids, &copies);
+     let status = if !orphans.is_empty() || !missing.is_empty() {
+         "inconsistent"
+     } else if entries.is_none() {
+@@ -311,6 +313,16 @@ fn quarantine_list(root: &Path) -> Result<Value> {
+     )
+ }
+ 
++fn inventory_discrepancies<'a>(
++    ids: &'a BTreeSet<String>,
++    copies: &'a BTreeSet<String>,
++) -> (Vec<&'a String>, Vec<&'a String>) {
++    (
++        copies.difference(ids).collect(),
++        ids.difference(copies).collect(),
++    )
++}
++
+ fn run(args: &[std::ffi::OsString]) -> Option<Result<Value>> {
+     let cmd = args.first()?.to_str()?;
+     Some(match (cmd, args.len()) {
+@@ -318,9 +330,13 @@ fn run(args: &[std::ffi::OsString]) -> Option<Result<Value>> {
+             "protocol": "wininspect-response-json", "protocolVersion": "1.0.0",
+             "upstreamCommit": "525087c48a96967705936ed2de3c736385e69931",
+             "subsystem": "console", "platform": "win32",
+-            "confirmedActions": [], "readActions": ["sha256", "blockable-ip", "quarantine-list"]
++            "confirmedActions": response_actions::action_names(),
++            "readActions": ["targets", "blocked-ips", "blockable-ip", "sha256", "quarantine-list"]
+         })),
+         ("inspect", 1) => inspect(),
++        ("targets", 1) => response_actions::preview_targets(),
++        ("blocked-ips", 1) => response_actions::blocked_ips(None),
++        ("blocked-ips", 2) => response_actions::blocked_ips(Some(Path::new(&args[1]))),
+         ("sha256", 2) => hash_file(Path::new(&args[1])),
+         ("quarantine-list", 2) => quarantine_list(Path::new(&args[1])),
+         ("blockable-ip", 2) => {
+@@ -333,6 +349,15 @@ fn run(args: &[std::ffi::OsString]) -> Option<Result<Value>> {
+ 
+ fn main() -> std::process::ExitCode {
+     let args: Vec<_> = std::env::args_os().skip(1).collect();
++    if args.len() == 1 && args[0] == "--session" {
++        return match response_actions::session() {
++            Ok(()) => 0.into(),
++            Err(error) => {
++                eprintln!("{error:#}");
++                1.into()
++            }
++        };
++    }
+     let Some(result) = run(&args) else {
+         eprintln!("invalid arguments");
+         return 2.into();

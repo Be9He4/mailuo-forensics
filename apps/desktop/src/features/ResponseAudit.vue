@@ -45,6 +45,25 @@ async function read() {
         </summary>
         <p>{{ entry.receipt.host.machineId }} · {{ entry.receipt.host.userSid }}</p>
         <p>{{ entry.receipt.status }} · {{ entry.receipt.detail }}</p>
+        <p>
+          预检指纹 <code>{{ entry.snapshot.fingerprint }}</code>
+        </p>
+        <h3>预检状态</h3>
+        <dl>
+          <template v-for="(fact, index) in entry.snapshot.before" :key="index">
+            <dt>{{ fact.name }}</dt>
+            <dd>{{ fact.value }}</dd>
+          </template>
+        </dl>
+        <template v-if="entry.receipt.after.length">
+          <h3>执行后回读</h3>
+          <dl>
+            <template v-for="(fact, index) in entry.receipt.after" :key="index">
+              <dt>{{ fact.name }}</dt>
+              <dd>{{ fact.value }}</dd>
+            </template>
+          </dl>
+        </template>
         <p v-for="backup in entry.receipt.backups" :key="backup.path">
           {{ backup.path }} · {{ backup.sha256 }}
         </p>
@@ -66,5 +85,14 @@ async function read() {
 }
 details + details {
   margin-top: 10px;
+}
+.response-audit dl {
+  display: grid;
+  grid-template-columns: minmax(8rem, max-content) 1fr;
+  gap: 6px 16px;
+}
+.response-audit dd {
+  margin: 0;
+  min-width: 0;
 }
 </style>

@@ -731,6 +731,40 @@
           "sha256Lf": "d340da75c30aa0ab230fc9774d4dfe095138de99f2f068ce2d7da54debf8e13c"
         }
       }
+    },
+    {
+      "source": "LovelyWinInspect",
+      "path": "third-party/patches/wininspect-w4-response-actions.patch",
+      "sha256": "24d190b6a96f5e3d98cdcd5c768fdac14b865e1fdef84738f44f0a485a7acc25",
+      "files": {
+        "src/response_main.rs": {
+          "sha256Lf": "5c03982c3af7f8f277c6d951abe7ba9ac2891419bd5c70a1597806a7ccfea020"
+        },
+        "src/response_actions.rs": {
+          "sha256Lf": "0e126b9941b9e302298560f965a5eba0ef41c11cc3a0b1cfd54ed960d7e8fcda"
+        },
+        "src/response_actions/files.rs": {
+          "sha256Lf": "3a7e9ad83b167f7df4ee593ce71edaa28ff2cbd959a2d2339b771851db54c606"
+        },
+        "src/response_actions/matrix.rs": {
+          "sha256Lf": "d57d1081b734739222847cc28a6519391e3670034427388f2229b5f10f816678"
+        },
+        "src/response_actions/objects.rs": {
+          "sha256Lf": "5ee1909d44fe0cfbe9d4d7fb0fc4c5b2c033f72700fcd04a37ea22d1b3fb5be5"
+        },
+        "src/response_actions/policy.ps1": {
+          "sha256Lf": "876f8263683dbac9fd8d7a6bfeb43049bce6cf54e347b8fcd6f2287cc8c2639b"
+        },
+        "src/response_actions/policy.rs": {
+          "sha256Lf": "3c0f1545a6270e84a278535bf127f868ae38bf2598c1582312e9daa19f47a896"
+        },
+        "src/response_actions/registry.rs": {
+          "sha256Lf": "e7c4cf4af1e4b0821311a1cd947309fcdaece85f1a1a2af7faaa336ca80595d6"
+        },
+        "src/response_actions/services.rs": {
+          "sha256Lf": "e70dc970f7d407c9a64f02438ce80a46c7acd37bc57aeea9eed9039b8500c39a"
+        }
+      }
     }
   ],
   "counts": {
@@ -765,7 +799,7 @@
     "sha256": "a90273472c6865937e83e1bdd01aa9d1f48c8fc59743b7e83b785531608d2553"
   },
   "responseArtifact": {
-    "path": ".work/w4-2a-20261128/LovelyWinInspectResponse.exe",
-    "sha256": "e5415b80edb54923c0df509e1e58d42a2284e213316f3c4b382990d924b9e1c8"
+    "path": ".work/w4-2b-20261128/LovelyWinInspectResponse.exe",
+    "sha256": "702180a05cc495cdbc4abeee6e242379b70b7f4042164d662ff640976b1b9fdd"
   }
 }

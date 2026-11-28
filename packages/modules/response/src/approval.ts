@@ -4,8 +4,10 @@ import {
   wiResponsePreflightSchema,
   wiResponseRequestSchema,
   type WiResponseActionReceipt,
+  type WiResponseBlockedIps,
   type WiResponseHost,
   type WiResponsePreflight,
+  type WiResponseQuarantineList,
   type WiResponseRequest,
   type WiResponseTarget,
 } from '@contracts';
@@ -20,10 +22,15 @@ export interface ResponseApprovalPort {
   preflight(request: PreflightRequest, host: WiResponseHost): Promise<WiResponsePreflight>;
   /** Independently validate the binding and read back the resulting state. */
   execute(snapshot: WiResponsePreflight): Promise<WiResponseActionReceipt>;
+  reset?(): void;
 }
 
 export interface ResponseWorkbenchPort extends ResponseApprovalPort {
   targets(host: WiResponseHost): Promise<WiResponseTarget[]>;
+  pickFile?(path: string, host: WiResponseHost): Promise<WiResponseTarget>;
+  targetWarnings?(): string[];
+  blockedIps(): Promise<WiResponseBlockedIps>;
+  quarantineList(): Promise<WiResponseQuarantineList>;
 }
 
 export interface ResponseAuditPort {
@@ -73,6 +80,7 @@ export class ResponseApproval {
     return this.exclusive(async () => {
       this.session = undefined;
       this.pending = undefined;
+      this.native.reset?.();
       const host = await this.inspect();
       invariant(
         sameHost(host, wiResponseHostSchema.parse(confirmed)),
@@ -89,10 +97,19 @@ export class ResponseApproval {
     invariant(!this.busy, 'WI_RESPONSE_BUSY', '处置请求尚未收敛。');
     this.session = undefined;
     this.pending = undefined;
+    this.native.reset?.();
   }
 
-  currentHost(sessionId: string): WiResponseHost {
-    return { ...this.requireSession(sessionId) };
+  withSession<T>(
+    sessionId: string,
+    operation: (host: WiResponseHost) => Promise<T>,
+    resetsInventory = false,
+  ): Promise<T> {
+    return this.exclusive(async () => {
+      const host = { ...this.requireSession(sessionId) };
+      if (resetsInventory) this.pending = undefined;
+      return operation(host);
+    });
   }
 
   async preflight(input: PreflightRequest): Promise<WiResponsePreflight> {

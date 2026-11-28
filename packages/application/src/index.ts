@@ -150,9 +150,11 @@ export async function createApplication(options: {
   sequentialReadLimit?: number;
   desktopReveal?: boolean;
   desktopProfileRoot?: string;
+  desktopProgramRoot?: string;
   reportOfflinePort?: ReportOfflinePort;
   responseBackend?: ResponseBackend;
   responseAuditFile?: ResponseAuditFile;
+  responsePickFile?: () => Promise<string | undefined>;
 }) {
   const readLimit =
     options.sequentialReadLimit ?? Number(process.env.MAILUO_SEQUENTIAL_READ_LIMIT ?? 1);
@@ -161,23 +163,38 @@ export async function createApplication(options: {
   const dataRoot = resolve(options.dataRoot);
   await mkdir(dataRoot, { recursive: true });
   const repository = new SqliteWorkspaceRepository(dataRoot);
+  let responseBackend = options.responseBackend;
+  let responseArtifactError: (() => Promise<never>) | undefined;
+  if (!responseBackend && process.platform === 'win32' && process.arch === 'x64') {
+    try {
+      const artifact = await readWinInspectArtifact(options.repoRoot, 'responseArtifact');
+      const port = new WinInspectResponseAdapter(
+        artifact,
+        () => [
+          dataRoot,
+          resolve(options.repoRoot),
+          ...(options.desktopProfileRoot ? [options.desktopProfileRoot] : []),
+          ...(options.desktopProgramRoot ? [options.desktopProgramRoot] : []),
+          ...repository.listEvidence().map(({ sourcePath }) => sourcePath),
+        ],
+        undefined,
+        join(dataRoot, 'response-state'),
+      );
+      responseBackend = { port, sha256: artifact.sha256 };
+    } catch (error) {
+      // An unavailable response pin must not prevent ordinary offline case work.
+      responseArtifactError = async () => {
+        throw error;
+      };
+    }
+  }
   const response = new ResponseWorkbench(
     new ResponseAuditStore(options.responseAuditFile ?? new WorkspaceResponseAuditFile(dataRoot)),
-    options.responseBackend,
+    responseBackend,
     randomUUID,
     () => new Date(),
-    process.platform === 'win32' && process.arch === 'x64'
-      ? async () => {
-          const artifact = await readWinInspectArtifact(options.repoRoot, 'responseArtifact');
-          const adapter = new WinInspectResponseAdapter(artifact, () => [
-            dataRoot,
-            resolve(options.repoRoot),
-            ...(options.desktopProfileRoot ? [options.desktopProfileRoot] : []),
-            ...repository.listEvidence().map(({ sourcePath }) => sourcePath),
-          ]);
-          return adapter.inspect();
-        }
-      : undefined,
+    responseArtifactError,
+    options.responsePickFile,
   );
   const now = () => new Date().toISOString();
   const cases = new CaseService(repository, randomUUID, now);
@@ -223,9 +240,9 @@ export async function createApplication(options: {
         dataRoot,
         () => [
           ...repository.listEvidence().map(({ sourcePath }) => sourcePath),
-          ...repository.listCases().flatMap(({ id }) =>
-            repository.listBundles(id).map(({ sourcePath }) => sourcePath),
-          ),
+          ...repository
+            .listCases()
+            .flatMap(({ id }) => repository.listBundles(id).map(({ sourcePath }) => sourcePath)),
         ],
         options.desktopProfileRoot,
       ),

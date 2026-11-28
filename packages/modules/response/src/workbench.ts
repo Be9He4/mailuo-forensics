@@ -1,7 +1,11 @@
 import {
   wiModeRequestSchema,
+  wiResponseBlockedIpsSchema,
+  wiResponseInventoryWarningsSchema,
   wiResponseOperation,
+  wiResponseQuarantineListSchema,
   wiResponseRequestSchema,
+  wiResponseTargetSchema,
   wiResponseTargetsSchema,
   type WiMode,
   type WiResponseHost,
@@ -25,6 +29,7 @@ export class ResponseWorkbench {
     newId: () => string,
     clock: () => Date,
     private readonly inspectOnly?: () => Promise<WiResponseHost>,
+    private readonly pickFile?: () => Promise<string | undefined>,
   ) {
     if (backend)
       this.approval = new ResponseApproval(backend.port, audit, backend.sha256, newId, clock);
@@ -80,17 +85,45 @@ export class ResponseWorkbench {
       invariant(this.approval && this.backend, 'WI_RESPONSE_UNAVAILABLE', '现场处置程序未配置。');
       if (request.operation === 'response.preflight') return this.approval.preflight(request);
       if (request.operation === 'response.execute') return this.approval.execute(request);
-      const host = this.approval.currentHost(request.sessionId);
-      const targets = wiResponseTargetsSchema.parse(await this.backend.port.targets(host));
-      this.approval.currentHost(request.sessionId);
-      return targets;
+      const { port } = this.backend;
+      return this.approval.withSession(
+        request.sessionId,
+        async (host) => {
+          if (request.operation === 'response.blockedIps')
+            return wiResponseBlockedIpsSchema.parse(await port.blockedIps());
+          if (request.operation === 'response.quarantineList')
+            return wiResponseQuarantineListSchema.parse(await port.quarantineList());
+          if (request.operation === 'response.pickFile') {
+            const picker = this.pickFile;
+            invariant(
+              picker && port.pickFile,
+              'WI_RESPONSE_UNAVAILABLE',
+              '当前构建不能选择处置文件。',
+            );
+            const path = await picker();
+            return path ? wiResponseTargetSchema.parse(await port.pickFile(path, host)) : null;
+          }
+          const targets = wiResponseTargetsSchema.parse(await port.targets(host));
+          return request.includeWarnings
+            ? {
+                targets,
+                warnings: wiResponseInventoryWarningsSchema.parse(port.targetWarnings?.() ?? []),
+              }
+            : targets;
+        },
+        request.operation === 'response.targets' || request.operation === 'response.pickFile',
+      );
     }
     const parsed = wiModeRequestSchema.safeParse(raw);
     invariant(parsed.success, 'INVALID_REQUEST', '无效的模式请求。');
     const request = parsed.data;
     switch (request.operation) {
       case 'wiMode.get':
-        return { mode: this.selected, responseAvailable: Boolean(this.approval) };
+        return {
+          mode: this.selected,
+          responseAvailable: Boolean(this.approval),
+          responseFilePickerAvailable: Boolean(this.pickFile && this.backend?.port.pickFile),
+        };
       case 'wiMode.select':
         this.leave();
         this.selected = request.mode;

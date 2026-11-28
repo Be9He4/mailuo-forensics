@@ -5,6 +5,7 @@ import type {
   WiResponseHost,
   WiResponsePreflight,
   WiResponseTarget,
+  WiResponseTargetInventory,
 } from '@contracts';
 import { invoke } from '../lib/bridge';
 import UiDialog from '../ui/UiDialog.vue';
@@ -14,8 +15,22 @@ const available = ref(false);
 const host = shallowRef<WiResponseHost>();
 const session = ref('');
 const targets = ref<WiResponseTarget[]>([]);
+const targetWarnings = ref<string[]>([]);
+const filePickerAvailable = ref(false);
 const targetRef = ref('');
+const filter = ref('');
 const selected = computed(() => targets.value.find((item) => item.targetRef === targetRef.value));
+const matchingTargets = computed(() => {
+  const query = filter.value.trim().toLocaleLowerCase();
+  return query
+    ? targets.value.filter((item) => item.label.toLocaleLowerCase().includes(query))
+    : targets.value;
+});
+const visibleTargets = computed(() =>
+  selected.value && !matchingTargets.value.includes(selected.value)
+    ? [selected.value, ...matchingTargets.value]
+    : matchingTargets.value,
+);
 const action = ref<WiResponseTarget['actions'][number]>();
 const snapshot = ref<WiResponsePreflight>();
 const result = ref<WiResponseExecution>();
@@ -62,9 +77,13 @@ async function run(fn: () => Promise<void>) {
 }
 onMounted(() =>
   run(async () => {
-    available.value = (
-      await invoke<{ responseAvailable: boolean }>({ operation: 'wiMode.get' })
-    ).responseAvailable;
+    const mode = await invoke<{ responseAvailable: boolean; responseFilePickerAvailable: boolean }>(
+      {
+        operation: 'wiMode.get',
+      },
+    );
+    available.value = mode.responseAvailable;
+    filePickerAvailable.value = mode.responseFilePickerAvailable;
   }),
 );
 function inspect() {
@@ -82,10 +101,33 @@ function enter() {
   });
 }
 async function loadTargets() {
-  targets.value = await invoke({ operation: 'response.targets', sessionId: session.value });
+  targets.value = [];
+  targetWarnings.value = [];
+  filter.value = '';
   targetRef.value = '';
   action.value = undefined;
   snapshot.value = undefined;
+  const inventory = await invoke<WiResponseTargetInventory>({
+    operation: 'response.targets',
+    sessionId: session.value,
+    includeWarnings: true,
+  });
+  targets.value = inventory.targets;
+  targetWarnings.value = inventory.warnings;
+}
+function pickFile() {
+  return run(async () => {
+    snapshot.value = undefined;
+    const target = await invoke<WiResponseTarget | null>({
+      operation: 'response.pickFile',
+      sessionId: session.value,
+    });
+    if (!target) return;
+    targets.value.unshift(target);
+    filter.value = '';
+    targetRef.value = target.targetRef;
+    action.value = undefined;
+  });
 }
 function leave() {
   return run(async () => {
@@ -94,6 +136,7 @@ function leave() {
     host.value = undefined;
     result.value = undefined;
     targets.value = [];
+    targetWarnings.value = [];
     targetRef.value = '';
     action.value = undefined;
     snapshot.value = undefined;
@@ -175,12 +218,38 @@ function execute() {
     </section>
 
     <section v-if="session" class="panel">
-      <h2>本机目标</h2>
-      <p v-if="!targets.length">没有可处置的本机目标。</p>
-      <div v-else class="response-choices">
-        <label
+      <div class="page-heading">
+        <h2>本机目标</h2>
+        <div class="response-choices">
+          <button class="button" :disabled="busy" @click="run(loadTargets)">刷新目标</button>
+          <button v-if="filePickerAvailable" class="button" :disabled="busy" @click="pickFile">
+            选择本机文件
+          </button>
+        </div>
+      </div>
+      <details v-if="targetWarnings.length" class="notice warn">
+        <summary>部分目标无法读取（{{ targetWarnings.length }}）</summary>
+        <ul>
+          <li v-for="(item, i) in targetWarnings" :key="i">{{ item }}</li>
+        </ul>
+      </details>
+      <p v-if="!targets.length">{{ busy ? '正在读取目标…' : '当前没有可选目标。' }}</p>
+      <div v-else class="response-choices response-form">
+        <label class="response-query">
+          按名称查找
+          <input
+            class="input"
+            v-model="filter"
+            type="search"
+            :disabled="busy"
+            placeholder="名称、PID 或 IP"
+          />
+        </label>
+        <label class="response-target"
           >目标
           <select
+            class="input"
+            aria-label="目标"
             v-model="targetRef"
             :disabled="busy"
             @change="
@@ -189,14 +258,24 @@ function execute() {
             "
           >
             <option value="" disabled>选择本机目标</option>
-            <option v-for="target in targets" :key="target.targetRef" :value="target.targetRef">
+            <option
+              v-for="target in visibleTargets"
+              :key="target.targetRef"
+              :value="target.targetRef"
+            >
               {{ target.label }}
             </option>
           </select>
         </label>
         <label
           >动作
-          <select v-model="action" :disabled="!selected || busy" @change="snapshot = undefined">
+          <select
+            class="input"
+            aria-label="动作"
+            v-model="action"
+            :disabled="!selected || busy"
+            @change="snapshot = undefined"
+          >
             <option :value="undefined" disabled>选择动作</option>
             <option v-for="option in selected?.actions" :key="option" :value="option">
               {{ labels[option] }}
@@ -207,6 +286,13 @@ function execute() {
           运行无写预检
         </button>
       </div>
+      <p v-if="targets.length && filter.trim()" role="status" class="page-heading-meta">
+        {{
+          matchingTargets.length
+            ? `匹配 ${matchingTargets.length} / ${targets.length} 项`
+            : '没有匹配的目标，试试其他名称。'
+        }}
+      </p>
     </section>
     <section v-if="snapshot" class="panel">
       <h2>预检 · {{ labels[snapshot.action] }}</h2>
@@ -262,9 +348,16 @@ function execute() {
       @dismiss="confirm = false"
     >
       <template #description>确认沿用本次无写预检。若目标已变化，必须重新预检。</template>
-      <p>{{ snapshot && labels[snapshot.action] }}</p>
       <p>
-        预检指纹 <code>{{ snapshot?.fingerprint }}</code>
+        <strong>{{ snapshot && labels[snapshot.action] }}</strong>
+      </p>
+      <p v-if="selected">{{ selected.label }}</p>
+      <p>
+        预检指纹
+        <code class="response-fingerprint"
+          ><span>{{ snapshot?.fingerprint.slice(0, 32) }}</span
+          ><span>{{ snapshot?.fingerprint.slice(32) }}</span></code
+        >
       </p>
     </UiDialog>
   </div>
@@ -303,8 +396,27 @@ function execute() {
 .response-choices label {
   display: grid;
   gap: 5px;
+  min-width: 0;
 }
-dialog code {
+.response-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+}
+.response-query {
+  grid-column: 1 / -1;
+  width: min(100%, 32ch);
+}
+.response-target select {
+  text-overflow: ellipsis;
+}
+dialog p {
   overflow-wrap: anywhere;
+}
+.response-fingerprint,
+.response-fingerprint span {
+  display: block;
+}
+.response-fingerprint {
+  margin-top: 4px;
 }
 </style>

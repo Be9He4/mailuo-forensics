@@ -65,6 +65,11 @@ try {
   }
   await page.getByRole('button', { name: '读取处置审计' }).click();
   await page.getByText('结构核验通过 · 1 条记录').waitFor();
+  const auditPanel = page.getByRole('region', { name: '处置审计' });
+  await auditPanel.locator('summary').click();
+  await auditPanel.getByText('合成：已启用').waitFor();
+  await auditPanel.getByText('合成：未删除').waitFor();
+  await auditPanel.getByText('合成任务仍登记').waitFor();
   await page.screenshot({ path: join(run, 'response-result.png'), fullPage: true });
   await page.getByRole('button', { name: '现场采集', exact: true }).click();
   const inCollection = await invoke({ operation: 'response.readAudit' });

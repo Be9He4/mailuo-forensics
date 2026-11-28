@@ -47,6 +47,10 @@ try {
     { operation: 'response.killProcess', pid: '101' },
     { operation: 'response.revealInExplorer', path: report },
     { operation: 'response.openRegedit', location: 'HKCU\\Software\\VM3Fixture' },
+    { operation: 'response.targets', includeWarnings: true },
+    { operation: 'response.pickFile' },
+    { operation: 'response.blockedIps' },
+    { operation: 'response.quarantineList' },
     { operation: 'response.preflight', mode: 'live-response', action: 'kill_process' },
     { operation: 'response.execute' },
   ]) {
@@ -54,6 +58,20 @@ try {
     assert(!response.ok);
     assert.equal(response.error.code, 'WI_RESPONSE_MODE_FORBIDDEN');
   }
+  await page.reload();
+  await page.locator('.case-switch').click();
+  await page
+    .locator('.case-picker')
+    .getByRole('button', { name: 'VM-3 合成只读案件', exact: true })
+    .click();
+  await page.getByRole('button', { name: '现场采集', exact: true }).click();
+  await page.locator('.report-card').click();
+  const browser = page.getByRole('region', { name: '结构化报告浏览' });
+  await browser.getByRole('heading', { name: '主机与概览', exact: true }).waitFor();
+  assert.equal(
+    await browser.getByRole('button', { name: /处置|结束进程|定位|封禁|隔离|还原/ }).count(),
+    0,
+  );
   assert.deepEqual(pageErrors, []);
 } finally {
   await app.close();
@@ -64,6 +82,7 @@ const result = {
   passed: true,
   version,
   pageErrors,
+  offlineResponseShortcuts: 0,
   reportSha256Before: before,
   reportSha256After: after,
 };

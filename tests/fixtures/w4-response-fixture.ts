@@ -19,6 +19,16 @@ export function syntheticResponsePort(): ResponseWorkbenchPort {
     async targets() {
       return [{ targetRef, label: '合成计划任务', actions: ['delete_task'] }];
     },
+    async blockedIps() {
+      return {
+        rules: [],
+        cache: { status: 'missing', ips: [] },
+        mismatch: { cacheOnly: [], systemOnly: [], comparable: true },
+      };
+    },
+    async quarantineList() {
+      return { status: 'missing', records: [], orphans: [], missingCopies: [] };
+    },
     async preflight(request, host) {
       if (request.targetRef !== targetRef || request.action !== 'delete_task')
         throw new Error('Unknown fixture target');
