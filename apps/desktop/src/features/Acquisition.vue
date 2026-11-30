@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch, nextTick, shallowRef } from 'vue';
+import { computed, ref, watch, nextTick, onBeforeUnmount, shallowRef } from 'vue';
 import { FileJson, Monitor, MonitorDown, Upload } from '@lucide/vue';
 import { useWorkspace } from '../stores/workspace';
-import { bridge } from '../lib/bridge';
+import { bridge, invoke } from '../lib/bridge';
 import ReportBrowser from './ReportBrowser.vue';
 import BundleBrowser from './BundleBrowser.vue';
+import LiveInspectPanel from './LiveInspectPanel.vue';
 import Collector from './Collector.vue';
 import ResponseAudit from './ResponseAudit.vue';
 import UiStatus from '../ui/UiStatus.vue';
@@ -22,14 +23,52 @@ const importOpen = ref(false);
 const sourcePath = ref('');
 const importMode = ref<'report' | 'bundle'>('report');
 const selected = ref('');
+const liveInspect = ref(false);
+const modeBusy = ref(false);
+const livePanel = ref<InstanceType<typeof LiveInspectPanel>>();
+let scope = 0;
+
+async function changeMode(mode: 'read-only-case' | 'live-collection') {
+  if (modeBusy.value) return false;
+  const owner = scope;
+  modeBusy.value = true;
+  try {
+    await invoke({ operation: 'wiMode.select', mode });
+    return owner === scope;
+  } catch (error) {
+    store.error = String(error);
+    return false;
+  } finally {
+    modeBusy.value = false;
+  }
+}
+
+async function activateLive() {
+  if (!(await changeMode('live-collection'))) return;
+  selected.value = '';
+  liveInspect.value = true;
+}
+
+async function leaveLive() {
+  if (!(await changeMode('read-only-case'))) return;
+  liveInspect.value = false;
+  livePanel.value?.reset();
+}
 
 watch(
   () => store.activeCaseId,
   () => {
+    scope++;
+    liveInspect.value = false;
+    livePanel.value?.reset();
     selected.value = '';
     importOpen.value = false;
   },
 );
+
+onBeforeUnmount(() => {
+  scope++;
+});
 
 async function choose(event: MouseEvent) {
   dialogOpener.value = event.currentTarget as HTMLElement;
@@ -65,7 +104,10 @@ async function importReport() {
   }
 }
 
-function open(id: string) {
+async function open(id: string) {
+  if (!(await changeMode('read-only-case'))) return;
+  liveInspect.value = false;
+  livePanel.value?.reset();
   selected.value = id;
   void nextTick(() =>
     document.querySelector('.report-browser')?.scrollIntoView({ block: 'start' }),
@@ -109,6 +151,14 @@ function open(id: string) {
       v-if="isWindows && store.activeCaseId"
       :case-id="store.activeCaseId"
       @open-report="open"
+    />
+
+    <LiveInspectPanel
+      ref="livePanel"
+      :windows="isWindows"
+      :active="liveInspect"
+      @activate="activateLive"
+      @leave="leaveLive"
     />
 
     <div class="section-heading">

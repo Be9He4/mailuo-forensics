@@ -1,3 +1,11 @@
+import { WinInspectLiveAdapter } from '@adapters/wininspect-live-inspect';
+import { WorkspaceCaseMarks } from '@adapters/wininspect-marks-file';
+import {
+  acquisitionModeRejection,
+  LiveInspectService,
+  type LiveInspectPort,
+} from '@modules/acquisition/src/live-inspect';
+import { ReportMarksService } from '@modules/acquisition/src/marks';
 import { NativeSqliteError } from '@adapters/native-sqlite-error';
 import { raidCryptoSourceIds } from '@adapters/native-raid-crypto';
 import { queryEngineModules } from '@adapters/native-inspect-tools';
@@ -152,6 +160,7 @@ export async function createApplication(options: {
   desktopProfileRoot?: string;
   desktopProgramRoot?: string;
   reportOfflinePort?: ReportOfflinePort;
+  liveInspectPort?: LiveInspectPort;
   responseBackend?: ResponseBackend;
   responseAuditFile?: ResponseAuditFile;
   responsePickFile?: () => Promise<string | undefined>;
@@ -232,6 +241,31 @@ export async function createApplication(options: {
     () => repository.listEvidence(),
   );
   const acquisition = new AcquisitionService(repository, new ReportFileAdapter(), randomUUID, now);
+  let caseEpoch = 0;
+  const scope = () => ({ mode: response.mode, epoch: response.epoch + caseEpoch });
+  const marks = new ReportMarksService(
+    acquisition.reader,
+    new WorkspaceCaseMarks(dataRoot),
+    now,
+    scope,
+  );
+  const liveInspect = new LiveInspectService(
+    options.liveInspectPort ??
+      new WinInspectLiveAdapter(options.repoRoot, () =>
+        [
+          dataRoot,
+          resolve(options.repoRoot),
+          options.desktopProfileRoot,
+          options.desktopProgramRoot,
+          ...repository.listEvidence().map(({ sourcePath }) => sourcePath),
+          ...repository.listCases().flatMap(({ id }) =>
+            repository.listBundles(id).map(({ sourcePath }) => sourcePath),
+          ),
+          ...repository.listAcquisitions().map(({ sourcePath }) => sourcePath),
+        ].filter((value): value is string => Boolean(value)),
+      ),
+    scope,
+  );
   const offlineReports = new OfflineReportService(
     repository,
     options.reportOfflinePort ??
@@ -478,8 +512,8 @@ export async function createApplication(options: {
     let sqliteRead = false;
     try {
       if (closed) throw new AppError('WORKSPACE_CLOSED', '工作区已关闭');
-      const responseRejection = response.rejection(raw);
-      if (responseRejection) return responseRejection;
+      const denied = response.rejection(raw) ?? acquisitionModeRejection(raw, response.mode);
+      if (denied) return denied;
       if (response.handles(raw)) return { ok: true, data: await response.invoke(raw) };
       const parsed = requestSchema.safeParse(raw);
       if (!parsed.success)
@@ -695,6 +729,7 @@ export async function createApplication(options: {
         case 'cases.open':
           requireActiveCase(request.caseId);
           data = lifecycle.open(request.caseId);
+          caseEpoch++;
           break;
         case 'cases.close':
           requireActiveCase(request.caseId);
@@ -1574,13 +1609,30 @@ export async function createApplication(options: {
             referenceTime: request.referenceTime,
           });
           break;
-        case 'acquisition.exportSnapshot':
+        case 'acquisition.liveInspect':
+          data = await liveInspect.run(request.request);
+          break;
+        case 'acquisition.marks':
+          data = await marks.run(request.caseId, request.reportId, request.action);
+          break;
+        case 'acquisition.exportSnapshot': {
+          const { epoch } = scope();
+          const caseMarks = request.includeCaseMarks
+            ? await marks.run(request.caseId, request.reportId, { kind: 'list' })
+            : undefined;
           data = await offlineReports.run(request.caseId, request.reportId, {
             kind: 'export',
             format: request.format,
             destination: request.destination,
+            ...(caseMarks ? { caseMarks } : {}),
           });
+          if (caseMarks && scope().epoch !== epoch)
+            throw new AppError(
+              'WI_MARKS_STALE',
+              '模式或案件已切换；导出结果未回显，请核对选定目录。',
+            );
           break;
+        }
         case 'acquisition.summary':
           data = acquisition.reader.summary(request.caseId, request.reportId);
           break;
@@ -1633,6 +1685,7 @@ export async function createApplication(options: {
   return {
     invoke,
     responseBoundary: (raw: unknown) => response.rejection(raw),
+    acquisitionBoundary: (raw: unknown) => acquisitionModeRejection(raw, response.mode),
     richAsset: (id: string, range: string | null, method: string) =>
       richPreview.asset(id, range, method),
     async close() {

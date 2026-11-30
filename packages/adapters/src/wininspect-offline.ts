@@ -10,6 +10,8 @@ import {
   wiOfflineExportNames,
   wiOfflineManifest,
   wiOfflineReceipt,
+  wiMarksDocument,
+  wiMarksMaxBytes,
   wiWorkerRelativePathSchema,
   type WiOfflineAction,
   type WiOfflineReceipt,
@@ -99,17 +101,24 @@ async function launch(repoRoot: string, args: string[]) {
     'WI_OFFLINE_UNAVAILABLE',
     '离线 Worker 需要 Windows x64',
   );
-  const artifact = await readWinInspectArtifact(repoRoot, 'offlineWorkerArtifact').catch((error) => {
-    if (error instanceof AppError && error.code === 'WI_WORKER_BUILD')
-      throw new AppError('WI_OFFLINE_UNAVAILABLE', error.message);
-    throw error;
-  });
+  const artifact = await readWinInspectArtifact(repoRoot, 'offlineWorkerArtifact').catch(
+    (error) => {
+      if (error instanceof AppError && error.code === 'WI_WORKER_BUILD')
+        throw new AppError('WI_OFFLINE_UNAVAILABLE', error.message);
+      throw error;
+    },
+  );
   const result = await probeWinInspectWorker(artifact);
   invariant(
     result.descriptor?.capabilities.offlineSnapshot &&
       result.descriptor.worker.upstreamCommit === '525087c48a96967705936ed2de3c736385e69931',
     'WI_OFFLINE_UNAVAILABLE',
     result.state === 'available' ? '锁定的 Worker 不支持 WI W3' : result.detail,
+  );
+  invariant(
+    !args.includes('--marks-file') || result.descriptor.capabilities.offlineSnapshot.caseMarks,
+    'WI_MARKS_UNAVAILABLE',
+    '当前锁定的 Worker 只支持纯原始快照导出。',
   );
   try {
     const { stdout } = await execute(artifact.path, args, {
@@ -180,14 +189,35 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
     }
     const run = await mkdtemp(join(dataRoot, 'wi-offline-'));
     const input = join(run, 'input.json');
+    const marksPath = join(run, 'case-marks.json');
+    let marksSha256: string | undefined;
     let retain = false;
     try {
       await writeFile(input, bytes, { flag: 'wx' });
       const args = [action.kind, '--input', input, '--out-dir', external ?? run];
       if (action.kind === 'analyze' && action.referenceTime)
         args.push('--reference-time', action.referenceTime);
-      if (action.kind === 'export') args.push('--format', action.format);
-      const receipt = this.receipt(await this.peer(args), expectedSha256, action);
+      if (action.kind === 'export') {
+        args.push('--format', action.format);
+        if (action.caseMarks) {
+          const marks = wiMarksDocument.safeParse(action.caseMarks);
+          invariant(
+            marks.success && marks.data.sourceReportSha256 === expectedSha256,
+            'WI_MARKS_CORRUPT',
+            '派生标注必须绑定此次导出的原始报告。',
+          );
+          const payload = Buffer.from(JSON.stringify(marks.data));
+          invariant(payload.length <= wiMarksMaxBytes, 'WI_MARKS_SIZE', '标注副本超过 4 MiB。');
+          await checkedWorkerDirectory(
+            run,
+            process.platform === 'win32' ? checkWin32ReparsePoints : undefined,
+          );
+          await writeFile(marksPath, payload, { flag: 'wx', mode: 0o600 });
+          marksSha256 = createHash('sha256').update(payload).digest('hex');
+          args.push('--marks-file', marksPath);
+        }
+      }
+      const receipt = this.receipt(await this.peer(args), expectedSha256, action, marksSha256);
       const folder = external ? join(external, wiOfflineExportDirectory) : run;
       const check =
         process.platform === 'win32'
@@ -226,6 +256,7 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
       throw new AppError('WI_OFFLINE_IO', errorMessage(error));
     } finally {
       await unlink(input).catch(() => {});
+      if (marksSha256) await unlink(marksPath).catch(() => {});
       // Never recursively clean a user-selected location or a file we did not create.
       if (!retain) await rmdir(run).catch(() => {});
     }
@@ -239,7 +270,7 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
     }
   }
 
-  private receipt(stdout: string, sha256: string, action: WiOfflineAction) {
+  private receipt(stdout: string, sha256: string, action: WiOfflineAction, marksSha256?: string) {
     const line = stdout.replace(/\r?\n$/, '');
     invariant(
       !/[\r\n]/.test(line) && Buffer.byteLength(line) <= 65_536,
@@ -250,12 +281,15 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
     invariant(
       receipt.success &&
         receipt.data.kind === action.kind &&
-        receipt.data.sourceReportSha256 === sha256,
+        receipt.data.sourceReportSha256 === sha256 &&
+        receipt.data.marksSha256 === marksSha256,
       'WI_OFFLINE_PROTOCOL',
       '离线回执类型、版本或源报告 SHA-256 不匹配',
     );
     const expected =
-      action.kind === 'analyze' ? [wiOfflineAnalysisFile] : wiOfflineExportNames(action.format);
+      action.kind === 'analyze'
+        ? [wiOfflineAnalysisFile]
+        : wiOfflineExportNames(action.format, Boolean(marksSha256));
     const directory = action.kind === 'analyze' ? '.' : wiOfflineExportDirectory;
     const names = new Set(receipt.data.artifacts.map((row) => row.relativePath));
     invariant(
@@ -272,8 +306,11 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
     const lines = raw.replace(/^\uFEFF/, '').split(/\r?\n/);
     const rows = receipt.artifacts.filter((file) => file.relativePath !== wiOfflineManifest);
     const expected = [
-      'LovelyWinInspect 只读快照重导出',
+      receipt.marksSha256
+        ? 'LovelyWinInspect 含本案标注的派生导出'
+        : 'LovelyWinInspect 只读快照重导出',
       '源报告 SHA-256: ' + receipt.sourceReportSha256,
+      ...(receipt.marksSha256 ? ['本案标注 SHA-256: ' + receipt.marksSha256] : []),
       '',
       '文件\t大小\tSHA256',
       ...rows.map(({ relativePath, sizeBytes, sha256 }) =>

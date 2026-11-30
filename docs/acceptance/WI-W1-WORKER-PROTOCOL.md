@@ -144,3 +144,36 @@ LovelyWinInspectWorker.exe export --input <absReportJson> --out-dir <absDir> --f
 - **研判**：用显式参考时钟，否则依次用原报告 `finished`、`started`。都没有时返回错误；不会读分析机时钟或重跑基线。事件聚合与时间线的回溯窗口两端包含，长度为 `lookback_days` × 24 小时；无时刻的事件不计入聚合。不凭相同字段推断两行是同一原始事件。发布 `derived-analysis.json`，记录规则版本、UTC 参考时钟、源报告 SHA-256、发现、时间线和汇总；条目显示保留源时间偏移。
 - **重导出**：用原报告已保存的内容，不使用派生结果。选定目录下原子发布 `snapshot-export`；每种格式都含 `manifest_sha256.txt`。CSV 的 13 张表始终生成；HTML 为独立摘要，沿用原渲染的筛选和截取；规范 JSON 保留原始字段及宽整数。不会读取 EVTX、任务 XML、宿主文件或处置日志。
 - **结果**：成功退出 0，stdout 仅一行 `{version,kind,directory,sourceReportSha256,artifacts}`。其中 `directory` 为 `.` 或 `snapshot-export`，产物项沿用 `{relativePath,sizeBytes,sha256}`；回执含清单自身的 SHA-256。参数错误退出 2，读取、验证或发布失败退出非零，stderr 提供原因。Worker 拒绝畸形 JSON、超出 32 MiB、非普通本地路径、重解析点和目标覆盖。应用另外拒绝写入已登记证据根、工作区及桌面配置目录。
+
+## 按需检视：WI02 进程模块、WI11 本机文件
+
+第 29 份补丁在 `--describe` 中新增可选 `capabilities.liveInspect: {"version":"1.0.0","processModules":true,"fileBrowser":true}`。旧描述仍可解析；`responseActions` 保持 `false`，原 `collect` 的 Wire、阶段和旁车均不变。按需检视不随扫描执行，不从报告中的 PID 或路径启动。
+
+```text
+LovelyWinInspectWorker.exe live-host
+LovelyWinInspectWorker.exe process-modules --host <confirmedHost> --pid <u32> --start-time <rfc3339>
+LovelyWinInspectWorker.exe fs-roots
+LovelyWinInspectWorker.exe fs-list --dir <absPath> [--show-hidden]
+LovelyWinInspectWorker.exe fs-search --root <absPath> --name <substring|wildcard> [--show-hidden]
+LovelyWinInspectWorker.exe fs-preview --path <absPath>
+```
+
+- **门禁：** 「现场采集 → 本机只读检视」显式进入，再按按钮探测锁定 Windows x64 Worker。Electron IPC 和应用用例分别检查模式，只有 `live-collection` 允许；失败为 `WI_LIVE_MODE_FORBIDDEN`。切换模式或案件使在途回包失效（`WI_LIVE_STALE`）。
+- **身份：** `live-host` 读取 Windows 物理 DNS 主机名。操作员确认该主机，填写从当前本机独立取得的 PID、含偏移及原精度的启动时间。Worker 持有原进程句柄，核对存活与完整 FILETIME，枚举后再核对同一 PID 及主机；不匹配报 `WI_LIVE_IDENTITY`。基址、映像大小、文件大小为十进制字符串；模块文件无法安全核对时大小为 `null`。按需查询不运行 Authenticode 校验。
+- **路径：** 应用用 `file-attributes.exe` 预检显式路径，并核对原路径和实际路径。应用在子命令名之后传入 `--exclusions-stdin`，经 stdin 发送最多 1 MiB 的 JSON 路径数组，包含登记检材、导入报告／包、工作区、程序和桌面配置路径；无此参数的独立 CLI 不持有桌面登记表。Worker 在目录层级持有无删除共享的句柄，拒绝重解析、网络盘、设备路径、ADS；预览以只读句柄打开单链接普通文件，不执行或写入文件。受保护或无法校验的子项计入 `skipped`，显式不安全目标为 `WI_LIVE_PATH`。
+- **限额：** 文件列举和搜索最多返回 250 项，最多遍历 10,000 项，Worker 每次列举检查 3 秒预算，主进程另设 10 秒子命令超时。模块最多 250 项。达到限额显式返回 `limitReached`。文本最多读取 64 KiB；十六进制最多 4 KiB；只对不超过 8 MiB 的 MZ 文件读取完整 PE，回传节表、熵、高熵节和敏感导入；导入表设全局及单库上限，截断显式标明。不读取 ADS，不把 PE 签名数据标为可信签名。
+- **回执：** 成功退出 0，stdout 仅一行严格 UTF-8 JSON。非探针回执均带 `version` 和 `kind`。参数无效退出 2，无 stdout；运行或读取失败退出 1，stderr 含原因，`PATH:`、`IDENTITY:` 有独立应用错误码。主进程拒绝大于 4 MiB、非单行、格式或目标不匹配的回执。
+
+## WI12：案件标注与派生重导出
+
+在「现场采集 → 报告浏览」打开已导入报告后进入只读案件模式。在条目详情中选择「标注此条目」，在「本案研判标注」里查看、按标签或文字筛选、编辑或删除。键 `case:<section>:<原始零基行号>` 在同一不可变报告内稳定，分类和对象由原记录投影，不接受渲染器自填身份。案件、报告和原报告 SHA-256 共同绑定工作区标注，原报告中已有的 `marks` 仍可单独浏览。工作区 `wi-marks-<caseId>-<reportId>.json` 最多 500 条／4 MiB；使用同目录临时文件、同步及原子改名发布。重解析、多链接、损坏或绑定不符会报错，不视为空标注。SQLite schema v10 不变。
+
+`export` 默认继续生成 **纯原始快照**。操作者显式选择**含本案标注的派生导出**时，应用从独立存储取得标注快照，给 Worker 传入受控只读副本：
+
+```text
+LovelyWinInspectWorker.exe export --input <absReportJson> --out-dir <absDir> --format <csv|html|json|all> --marks-file <absCaseMarksJson>
+```
+
+此路径要求探针另声明 `capabilities.offlineSnapshot.caseMarks: true`；旧 Worker 继续支持纯快照。Worker 检查标注文档的版本、限额和原报告摘要，禁止覆盖或经重解析点打开。CSV 保留原 `marks.csv`，另加 `case_marks.csv`；HTML 另列本案人工标注；JSON 输出 `report-with-case-marks.json`，其 `originalReport`、`caseMarks` 分列。清单、回执及桌面单列 `marksSha256`，摘要覆盖传给 Worker 的标注副本原字节。原始报告及原标注不改写。未声明或不支持此能力时，不静默退回纯快照。
+
+发布时在已配置 MSVC x64 和 Windows SDK 的上游源码目录运行 `cargo build --release --locked --no-default-features --bin LovelyWinInspectWorker`。依本协议核对 `--describe`，锁定最终 EXE 的路径及 SHA-256 到 `offlineWorkerArtifact`，再走原生产打包流程。只部署桌面源码或旧锁定产物不会启用新原生入口。

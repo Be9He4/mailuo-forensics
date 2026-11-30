@@ -11,8 +11,10 @@ import { invoke } from '../lib/bridge';
 import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import UiDisclosure from '../ui/UiDisclosure.vue';
+import ReportCaseMarks from './ReportCaseMarks.vue';
 import ReportOfflineActions from './ReportOfflineActions.vue';
 
+const marks = ref<InstanceType<typeof ReportCaseMarks>>();
 const props = defineProps<{ caseId: string; reportId: string }>();
 const summary = ref<ReportSummary | null>(null);
 const section = ref<ReportSection | 'overview'>('overview');
@@ -40,7 +42,9 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 const visibleSections = computed(() => {
   const list = summary.value?.sections ?? [];
   if (!hideEmptySections.value) return list;
-  return list.filter((s) => s.total === null || s.total > 0 || s.state !== 'present' || s.section === section.value);
+  return list.filter(
+    (s) => s.total === null || s.total > 0 || s.state !== 'present' || s.section === section.value,
+  );
 });
 
 function clearDetail() {
@@ -248,7 +252,10 @@ function riskBadgeTone(colKey: string, val: string): string {
 </script>
 
 <template>
-  <section :class="['panel report-browser', { 'has-summary': Boolean(summary) }]" aria-label="结构化报告浏览">
+  <section
+    :class="['panel report-browser', { 'has-summary': Boolean(summary) }]"
+    aria-label="结构化报告浏览"
+  >
     <div class="section-heading">
       <h2>结构化报告浏览</h2>
       <button class="button small" :disabled="busy || rawBusy" @click="showRaw">
@@ -286,7 +293,10 @@ function riskBadgeTone(colKey: string, val: string): string {
         </template>
       </UiCallout>
 
-      <ReportOfflineActions :key="reportId" :record="summary.record" />
+      <div class="report-tools">
+        <ReportOfflineActions :key="reportId" :record="summary.record" />
+        <ReportCaseMarks ref="marks" :key="reportId + ':marks'" :record="summary.record" />
+      </div>
       <div class="report-layout">
         <div class="report-sidebar-col">
           <label class="report-hide-empty">
@@ -335,7 +345,11 @@ function riskBadgeTone(colKey: string, val: string): string {
 
         <div class="report-main">
           <div v-if="section === 'overview'" class="report-overview-scroll">
-            <UiCallout v-if="summary.offlineEventVerification" tone="info" style="margin-bottom: 8px">
+            <UiCallout
+              v-if="summary.offlineEventVerification"
+              tone="info"
+              style="margin-bottom: 8px"
+            >
               离线 EVTX 验证报告
             </UiCallout>
             <UiCallout
@@ -364,7 +378,11 @@ function riskBadgeTone(colKey: string, val: string): string {
             <UiCallout v-if="summary.host.issues.length" tone="warn" style="margin-bottom: 8px">
               主机字段结构提示 {{ summary.host.issues.length }} 项；原值保留在原始 JSON。
             </UiCallout>
-            <UiCallout v-if="summary.unknownRootFields.length" tone="info" style="margin-bottom: 8px">
+            <UiCallout
+              v-if="summary.unknownRootFields.length"
+              tone="info"
+              style="margin-bottom: 8px"
+            >
               其他原始根字段：{{ summary.unknownRootFields.join('、') }}。可按需查看原始 JSON。
             </UiCallout>
             <UiCallout v-if="summary.unknownHostFields.length" tone="info">
@@ -494,7 +512,16 @@ function riskBadgeTone(colKey: string, val: string): string {
             <section v-if="detail" class="report-detail" aria-label="报告条目详情">
               <div class="section-heading">
                 <h3>条目详情 · 原始行号 {{ detail.row.index + 1 }}</h3>
-                <button class="button small" @click="clearDetail">关闭详情</button>
+                <div class="report-tools">
+                  <button
+                    v-if="!detail.row.issues.some((row) => row.field === '$row')"
+                    class="button small"
+                    @click="marks?.show({ section: detail.section, index: detail.row.index })"
+                  >
+                    标注此条目
+                  </button>
+                  <button class="button small" @click="clearDetail">关闭详情</button>
+                </div>
               </div>
               <UiCallout v-if="detail.row.issues.length" tone="warn" style="margin-bottom: 10px">
                 结构提示：{{ detail.row.issues.map((x) => `${x.field}：${x.message}`).join('；') }}
@@ -534,6 +561,13 @@ function riskBadgeTone(colKey: string, val: string): string {
 </template>
 
 <style scoped>
+.report-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: start;
+}
+
 .report-browser {
   margin-top: 16px;
   min-width: 0;

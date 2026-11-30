@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 import type {
   AcquisitionRecord,
   WiOfflineFormat,
@@ -8,11 +8,16 @@ import type {
 import { bridge, invoke } from '../lib/bridge';
 import UiDialog from '../ui/UiDialog.vue';
 
+let mounted = true;
+onBeforeUnmount(() => {
+  mounted = false;
+});
 const props = defineProps<{ record: AcquisitionRecord }>();
 const mode = ref<'analyze' | 'export'>();
 const result = shallowRef<WiOfflineResult>();
 const busy = ref(false);
 const error = ref('');
+const includeCaseMarks = ref(false);
 const format = ref<WiOfflineFormat>('all');
 const reference = ref('');
 const category = ref<'findings' | 'timeline'>('findings');
@@ -50,13 +55,14 @@ async function run() {
       category.value = 'findings';
     } else {
       const destination = await bridge.chooseDirectory();
-      if (!destination) return;
+      if (!destination || !mounted) return;
       result.value = await invoke<WiOfflineResult>({
         operation: 'acquisition.exportSnapshot',
         caseId,
         reportId,
         destination,
         format: format.value,
+        ...(includeCaseMarks.value ? { includeCaseMarks: true } : {}),
       });
     }
   } catch (reason) {
@@ -181,14 +187,27 @@ function pickCategory(value: typeof category.value) {
         </section>
       </template>
       <template v-else>
-        <p class="muted">
-          在选定目录新建 <code>snapshot-export</code>，不覆盖已有产物。仅重导出原报告内容。
-        </p>
+        <p class="muted">在选定目录新建 <code>snapshot-export</code>，不覆盖已有产物。</p>
+        <label class="offline-field">
+          导出内容
+          <select
+            v-model="includeCaseMarks"
+            aria-label="导出内容"
+            class="input"
+            :disabled="busy"
+            @change="result = undefined"
+          >
+            <option :value="false">纯原始快照导出</option>
+            <option :value="true">含本案标注的派生导出</option>
+          </select>
+        </label>
         <label class="offline-field">
           重导出格式
           <select v-model="format" class="input" :disabled="busy">
             <option value="all">全部（CSV / HTML / JSON）</option>
-            <option value="csv">CSV（13 张表）</option>
+            <option value="csv">
+              {{ includeCaseMarks ? 'CSV（另附本案标注表）' : 'CSV（13 张表）' }}
+            </option>
             <option value="html">HTML</option>
             <option value="json">JSON</option>
           </select>
@@ -204,6 +223,12 @@ function pickCategory(value: typeof category.value) {
             <dd>
               <code>{{ result.sourceReportSha256 }}</code>
             </dd>
+            <template v-if="result.marksSha256">
+              <dt>本案标注 SHA-256</dt>
+              <dd>
+                <code>{{ result.marksSha256 }}</code>
+              </dd>
+            </template>
           </dl>
           <ul class="offline-artifacts">
             <li v-for="file in result.artifacts" :key="file.relativePath">

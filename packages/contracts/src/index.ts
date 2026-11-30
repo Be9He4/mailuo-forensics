@@ -7,6 +7,10 @@ export * from './raid-crypto';
 import { z } from 'zod';
 import { sqliteFailureSchema, sqliteFormatHintSchema, sqliteKeySchema } from './sqlite-preview';
 import { csvDelimiterSchema } from './csv-preview';
+import { wiLiveRequest } from './wininspect-live-inspect';
+import { wiMarksAction } from './wininspect-marks';
+export * from './wininspect-live-inspect';
+export * from './wininspect-marks';
 import { wiOfflineFormat, wiReferenceTime } from './wininspect-offline';
 export * from './csv-preview';
 import { structuredPreviewRequests } from './structured-preview';
@@ -413,12 +417,23 @@ export const requestSchema = z.discriminatedUnion('operation', [
     reportId: idSchema,
     referenceTime: wiReferenceTime.optional(),
   }).strict(),
+  z.strictObject({
+    operation: z.literal('acquisition.liveInspect'),
+    request: wiLiveRequest,
+  }),
+  z.strictObject({
+    operation: z.literal('acquisition.marks'),
+    caseId: idSchema,
+    reportId: idSchema,
+    action: wiMarksAction,
+  }),
   z.object({
     operation: z.literal('acquisition.exportSnapshot'),
     caseId: idSchema,
     reportId: idSchema,
     destination: z.string().min(1).max(4096),
     format: wiOfflineFormat,
+    includeCaseMarks: z.boolean().optional(),
   }).strict(),
   z.object({ operation: z.literal('acquisition.get'), caseId: idSchema, reportId: idSchema }),
   z.object({ operation: z.literal('acquisition.summary'), caseId: idSchema, reportId: idSchema }),

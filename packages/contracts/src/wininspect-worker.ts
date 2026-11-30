@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { nativeUnsigned } from './native-unsigned';
 import { sourceU64 } from './source-ref';
+import { wiLiveCapabilities } from './wininspect-live-inspect';
 import { wiOfflineCapabilities } from './wininspect-offline-capabilities';
 
 export const wiWorkerProtocol = 'wininspect-worker-jsonl';
@@ -78,6 +79,7 @@ export const wiWorkerDescriptorSchema = z
         structuredProgress: z.boolean(),
         diagnosticsSidecar: z.boolean(),
         responseActions: z.literal(false),
+        liveInspect: wiLiveCapabilities.optional(),
         offlineSnapshot: wiOfflineCapabilities.optional(),
       })
       .strict()

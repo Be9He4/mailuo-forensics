@@ -1,5 +1,19 @@
 # 开发状态
 
+### WI02／WI11／WI12：本机按需检视与本案研判标注
+
+**2026-11-30 · 源码接入，第 29 份锁定补丁。** [Worker 协议与操作入口](acceptance/WI-W1-WORKER-PROTOCOL.md#按需检视wi02-进程模块wi11-本机文件) · [锁定补丁](../third-party/patches/wininspect-on-demand-inspect-and-marks.patch)
+
+| 能力 | 入口与隔离 | 当前验收状态 |
+| --- | --- | --- |
+| WI02 按需模块 | 现场采集 → 本机只读检视 → 进程模块。显式确认主机，以本机 PID＋原精度启动时间核对进程身份。 | 应用／协议接入；合成 IPC 验证模式、PID 身份与十进制宽整数；Windows 实机未验。 |
+| WI11 本机文件及 PE | 同一检视面板；驱动器、快捷位置、限额搜索、文本／十六进制／PE。独立排除证据、工作区、程序和桌面配置，拒绝重解析点。 | 合成路径拒绝、Rust 有界预览与 PE 节熵／敏感导入通过；Windows 实机未验。 |
+| WI12 本案标注 | 只读案件 → 报告浏览；查看、筛选、增删改。原始与人工标注分开，W3 显式选择纯快照或派生导出。 | 合成 CRUD、重开、损坏拒绝及原报告 SHA-256 不变；Rust 派生投影通过，Windows 原生发布闭环未执行。 |
+
+[Electron 合成桌面回执及截图](../.work/wi-interactive-desktop-cm3bEH/result.json)覆盖目录浏览、搜索、PE、主机确认、标注 CRUD 与两种导出，深浅主题及 680 px 窄屏无横向溢出、无页面异常。[pnpm check](../.work/wi-interactive/pnpm-check.log) 600 通过、19 跳过；固定上游核验及 [29 份补丁 CRLF 重放](../.work/wi-interactive/patch-replay.log)通过。Linux Rust 合成 3 项通过；Windows x64 Worker 和测试源码通过 MSVC 目标类型检查。
+
+**生产 Worker 仍锁定旧产物。** 当前环境没有 MSVC 链接器，未生成或执行 Windows Release；发布端须构建并锁定第 29 份补丁对应的 Windows x64 EXE，探针才会开放现场检视和含标注 W3 导出。报告标注本身可独立使用。本轮未运行真实现场采集或处置。
+
 <a id="wi-w2-batch2"></a>
 
 ### WI W2（第 2 批）：按实际读取记录 WI01–WI09 来源

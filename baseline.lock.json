@@ -835,6 +835,43 @@
           "sha256Lf": "086e203101d83010063f43f265699718fdc0ec87310fa3fbd53bd81e86438ca4"
         }
       }
+    },
+    {
+      "source": "LovelyWinInspect",
+      "path": "third-party/patches/wininspect-on-demand-inspect-and-marks.patch",
+      "sha256": "48e421ed8da504343a8e99365b0f54c0a4fe9932ab54ef1c58c005c10d4e43e9",
+      "files": {
+        "src/collect/fsbrowse.rs": {
+          "sha256Lf": "1b9adb465427a55df16a2ef84b948b19113aa42a4cc650d7b8dba2d2014d73b5"
+        },
+        "src/collect/mod.rs": {
+          "sha256Lf": "c0004297e2831fb3f36412aaf6d4bdf5d55eb42540b24d01ee79962ee443bf39"
+        },
+        "src/collect/pe.rs": {
+          "sha256Lf": "7809fffee100d91aa8f4dd4a59548880766fe64bd11d89e30c0f734c99546919"
+        },
+        "src/report_snapshot.rs": {
+          "sha256Lf": "6f83350ab07a754fc6374d1a74428143c9c9f1bb1b9c79d83eee85946b94210f"
+        },
+        "src/worker/live.rs": {
+          "sha256Lf": "cc6225919f01850245d5dd4e227205bfb72b44ae232a9236dbc67af3f2662b46"
+        },
+        "src/worker/live/preview.rs": {
+          "sha256Lf": "f602bd28eb196ef76a9f6475747920d18edc36bfbeb81ba78efa5a2c09c9c790"
+        },
+        "src/worker/mod.rs": {
+          "sha256Lf": "04afb2734c55d0259b456baabace21dc0440b7edb01fb2d2686824227c8b01cd"
+        },
+        "src/worker/offline.rs": {
+          "sha256Lf": "d84930e2407c078e4a3bf1519d666bdddcbaf42f6d850b7c6fceae37a490f80b"
+        },
+        "src/worker/offline/marks.rs": {
+          "sha256Lf": "ae9bc76dbf3ea2f9d8a7d95525376af26a1838550729ad43fc1e265404b04ff9"
+        },
+        "src/worker/offline/tests.rs": {
+          "sha256Lf": "af3e7e3481f0ffff9dbdfc17121115fb3b70109ad98b55fa4613737b139de51a"
+        }
+      }
     }
   ],
   "counts": {

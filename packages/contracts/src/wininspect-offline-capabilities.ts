@@ -6,5 +6,6 @@ export const wiOfflineCapabilities = z
     version: z.literal(wiOfflineVersion),
     analyze: z.literal(true),
     export: z.literal(true),
+    caseMarks: z.literal(true).optional(),
   })
   .strict();

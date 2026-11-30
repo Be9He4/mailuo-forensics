@@ -1,0 +1,1476 @@
+diff --git a/src/collect/fsbrowse.rs b/src/collect/fsbrowse.rs
+index 9bb6033..d14d9e9 100644
+--- a/src/collect/fsbrowse.rs
++++ b/src/collect/fsbrowse.rs
+@@ -30,7 +30,7 @@ pub struct FsEntry {
+ }
+ 
+ impl FsEntry {
+-    fn from_meta(path: &Path, meta: &std::fs::Metadata) -> FsEntry {
++    pub(crate) fn from_meta(path: &Path, meta: &std::fs::Metadata) -> FsEntry {
+         let attrs = meta.file_attributes();
+         FsEntry {
+             path: path.display().to_string(),
+@@ -188,6 +188,10 @@ pub fn drives() -> Vec<FsEntry> {
+ 
+ /// 应急排查常看的位置（只返回存在的目录）。
+ pub fn quick_locations() -> Vec<(&'static str, PathBuf)> {
++    quick_location_candidates().into_iter().filter(|(_, path)| path.is_dir()).collect()
++}
++
++pub(crate) fn quick_location_candidates() -> Vec<(&'static str, PathBuf)> {
+     let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
+     let sys = PathBuf::from(super::util::system_root());
+     let mut v: Vec<(&'static str, Option<PathBuf>)> = vec![
+@@ -204,7 +208,7 @@ pub fn quick_locations() -> Vec<(&'static str, PathBuf)> {
+     ];
+     let www = PathBuf::from(format!("{}\\inetpub\\wwwroot", super::util::system_drive()));
+     v.push(("IIS 网站目录", Some(www)));
+-    v.into_iter().filter_map(|(l, p)| p.filter(|p| p.is_dir()).map(|p| (l, p))).collect()
++    v.into_iter().filter_map(|(l, p)| p.map(|p| (l, p))).collect()
+ }
+ 
+ /// 搜索条件。
+@@ -341,7 +345,7 @@ const HEX_LIMIT: usize = 4096;
+ const PE_LIMIT: u64 = 64 << 20;
+ 
+ /// 判断是否像文本：UTF-16 BOM，或前 4KB 中几乎没有控制字符。
+-fn looks_text(b: &[u8]) -> bool {
++pub(crate) fn looks_text(b: &[u8]) -> bool {
+     if b.starts_with(&[0xFF, 0xFE]) || b.starts_with(&[0xEF, 0xBB, 0xBF]) {
+         return true;
+     }
+diff --git a/src/collect/mod.rs b/src/collect/mod.rs
+index d277b72..85e8194 100644
+--- a/src/collect/mod.rs
++++ b/src/collect/mod.rs
+@@ -7,7 +7,6 @@ mod baseline_ext;
+ mod certs;
+ pub mod eventlog;
+ pub mod files;
+-#[cfg(feature = "gui")]
+ pub mod fsbrowse;
+ pub mod host;
+ pub mod lnk;
+diff --git a/src/collect/pe.rs b/src/collect/pe.rs
+index 266c072..63d70c0 100644
+--- a/src/collect/pe.rs
++++ b/src/collect/pe.rs
+@@ -156,6 +156,16 @@ fn subsystem_name(s: u16) -> &'static str {
+ 
+ /// 解析 PE 文件。`data` 应尽量包含完整文件（导入表可能位于文件后部）。
+ pub fn parse(data: &[u8]) -> Option<PeInfo> {
++    parse_with_limits(data, false).map(|(pe, _)| pe)
++}
++
++pub(crate) fn parse_bounded(data: &[u8]) -> Option<(PeInfo, bool)> {
++    parse_with_limits(data, true)
++}
++
++fn parse_with_limits(data: &[u8], bounded: bool) -> Option<(PeInfo, bool)> {
++    let mut truncated = false;
++    let mut remaining_imports = if bounded { 2048 } else { usize::MAX };
+     if data.get(0..2)? != b"MZ" {
+         return None;
+     }
+@@ -229,16 +239,20 @@ pub fn parse(data: &[u8]) -> Option<PeInfo> {
+     if imp_rva != 0
+         && let Some(mut d) = rva_to_off(imp_rva)
+     {
+-        for _ in 0..512 {
++        for library in 0..512 {
+             let (Some(oft), Some(name_rva), Some(ft)) = (u32_at(data, d), u32_at(data, d + 12), u32_at(data, d + 16)) else { break };
+             if oft == 0 && name_rva == 0 && ft == 0 {
+                 break;
+             }
++            if bounded && (library >= 128 || remaining_imports == 0) {
++                truncated = true;
++                break;
++            }
+             let dll = rva_to_off(name_rva).and_then(|o| cstr_at(data, o, 256)).unwrap_or_else(|| "?".into());
+             let mut funcs = Vec::new();
+             let thunk_rva = if oft != 0 { oft } else { ft };
+             if let Some(mut t) = rva_to_off(thunk_rva) {
+-                for _ in 0..4096 {
++                for slot in 0..4096 {
+                     let (val, ordinal) = if is_64 {
+                         let Some(v) = u64_at(data, t) else { break };
+                         (v, v & (1 << 63) != 0)
+@@ -249,6 +263,11 @@ pub fn parse(data: &[u8]) -> Option<PeInfo> {
+                     if val == 0 {
+                         break;
+                     }
++                    if bounded && (slot >= 256 || remaining_imports == 0) {
++                        truncated = true;
++                        break;
++                    }
++                    remaining_imports -= 1;
+                     if ordinal {
+                         funcs.push(format!("#{}", val & 0xFFFF));
+                     } else if let Some(name) = rva_to_off(val as u32).and_then(|o| cstr_at(data, o + 2, 256)) {
+@@ -273,7 +292,7 @@ pub fn parse(data: &[u8]) -> Option<PeInfo> {
+         file_len.saturating_sub(end_of_sections.max(sig_end))
+     };
+ 
+-    Some(PeInfo {
++    Some((PeInfo {
+         machine: machine_name(machine),
+         is_64,
+         is_dll: characteristics & 0x2000 != 0,
+@@ -287,7 +306,7 @@ pub fn parse(data: &[u8]) -> Option<PeInfo> {
+         sections,
+         imports,
+         overlay,
+-    })
++    }, truncated))
+ }
+ 
+ #[cfg(test)]
+diff --git a/src/report_snapshot.rs b/src/report_snapshot.rs
+index 3b5b7df..27a256b 100644
+--- a/src/report_snapshot.rs
++++ b/src/report_snapshot.rs
+@@ -44,7 +44,7 @@ pub(crate) fn evidence_text_tables(r: &ScanReport) -> [(&'static str, Vec<u8>);
+ 
+ // ---------------------------------------------------------------- CSV
+ 
+-fn csv_line(fields: &[String]) -> String {
++pub(crate) fn csv_line(fields: &[String]) -> String {
+     let mut s = fields
+         .iter()
+         .map(|f| format!("\"{}\"", f.replace('"', "\"\"").replace(['\r', '\n'], " ")))
+@@ -158,7 +158,7 @@ fn base64(data: &[u8]) -> String {
+     out
+ }
+ 
+-fn esc(s: &str) -> String {
++pub(crate) fn esc(s: &str) -> String {
+     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+ }
+ 
+diff --git a/src/worker/live.rs b/src/worker/live.rs
+new file mode 100644
+index 0000000..ea48fcb
+--- /dev/null
++++ b/src/worker/live.rs
+@@ -0,0 +1,639 @@
++// On-demand queries: no collection, attachment reads, writes, or response actions.
++use crate::collect::{fsbrowse, util};
++use chrono::{DateTime, FixedOffset, SecondsFormat};
++use serde_json::{Value, json};
++use std::{
++    ffi::OsString,
++    fs::{self, File, Metadata, OpenOptions},
++    io::{self, Read},
++    os::windows::{
++        fs::{MetadataExt, OpenOptionsExt},
++        io::AsRawHandle,
++    },
++    path::{Component, Path, PathBuf, Prefix},
++    time::{Duration, Instant},
++};
++use windows::{
++    Win32::{
++        Foundation::{CloseHandle, ERROR_BAD_LENGTH, ERROR_NO_MORE_FILES, HANDLE, WAIT_TIMEOUT},
++        Storage::FileSystem::{
++            BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
++            FILE_READ_ATTRIBUTES, FILE_SHARE_READ, GetDriveTypeW, GetFileInformationByHandle,
++        },
++        System::{
++            Diagnostics::ToolHelp::{
++                CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW,
++                TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32,
++            },
++            SystemInformation::{ComputerNamePhysicalDnsHostname, GetComputerNameExW},
++            Threading::{
++                GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
++                PROCESS_SYNCHRONIZE, WaitForSingleObject,
++            },
++        },
++    },
++    core::{PCWSTR, PWSTR},
++};
++
++mod preview;
++
++const LIMIT: usize = 250;
++const VISIT: usize = 10_000;
++const BUDGET: Duration = Duration::from_secs(3);
++const MAX_EXCLUSIONS: usize = 1024 * 1024;
++
++#[derive(Debug, PartialEq, Eq)]
++pub(super) enum Command {
++    Host,
++    Modules {
++        host: String,
++        pid: u32,
++        start: DateTime<FixedOffset>,
++    },
++    Roots,
++    List {
++        dir: PathBuf,
++        hidden: bool,
++    },
++    Search {
++        root: PathBuf,
++        name: String,
++        hidden: bool,
++    },
++    Preview(PathBuf),
++}
++
++fn normal(name: &str) -> bool {
++    let base = name
++        .split('.')
++        .next()
++        .unwrap_or("")
++        .trim_end()
++        .to_ascii_uppercase();
++    !name.is_empty()
++        && name != "."
++        && name != ".."
++        && !name.ends_with([' ', '.'])
++        && !name.contains(|c: char| c.is_control() || ":<>\"|?*".contains(c))
++        && !matches!(
++            base.as_str(),
++            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
++        )
++        && !["COM", "LPT"].iter().any(|prefix| {
++            base.strip_prefix(prefix).is_some_and(|n| {
++                matches!(
++                    n,
++                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
++                )
++            })
++        })
++}
++
++fn local_path(path: &Path) -> bool {
++    let Some(raw) = path.to_str() else {
++        return false;
++    };
++    let bytes = raw.as_bytes();
++    bytes.len() >= 3
++        && bytes.len() <= 4096
++        && bytes[0].is_ascii_alphabetic()
++        && bytes[1] == b':'
++        && [b'\\', b'/'].contains(&bytes[2])
++        && raw[3..]
++            .trim_end_matches(['\\', '/'])
++            .split(['\\', '/'])
++            .all(|name| normal(name) || raw[3..].trim_end_matches(['\\', '/']).is_empty())
++}
++
++pub(super) fn parse(
++    kind: &str,
++    args: impl Iterator<Item = OsString>,
++) -> Result<Command, &'static str> {
++    let (mut args, mut hidden) = (args, false);
++    let mut fields = std::collections::HashMap::new();
++    let expected: &[&str] = match kind {
++        "process-modules" => &["--host", "--pid", "--start-time"],
++        "fs-list" => &["--dir"],
++        "fs-search" => &["--root", "--name"],
++        "fs-preview" => &["--path"],
++        _ => &[],
++    };
++    while let Some(arg) = args.next() {
++        let arg = arg
++            .into_string()
++            .map_err(|_| "invalid live inspection argument")?;
++        if arg == "--show-hidden" && matches!(kind, "fs-list" | "fs-search") && !hidden {
++            hidden = true;
++            continue;
++        }
++        if !expected.contains(&arg.as_str()) || fields.contains_key(&arg) {
++            return Err("unknown or duplicate live inspection argument");
++        }
++        let value = args
++            .next()
++            .and_then(|a| a.into_string().ok())
++            .ok_or("missing or invalid live inspection argument value")?;
++        fields.insert(arg, value);
++    }
++    let argument = |name| {
++        fields
++            .get(name)
++            .map(String::as_str)
++            .ok_or("missing live inspection argument")
++    };
++    let path = |name| {
++        let path = PathBuf::from(argument(name)?);
++        if !local_path(&path) {
++            return Err("live inspection requires an ordinary absolute disk path");
++        }
++        Ok(path)
++    };
++    match kind {
++        "live-host" => Ok(Command::Host),
++        "fs-roots" => Ok(Command::Roots),
++        "process-modules" => {
++            let host = argument("--host")?;
++            if host.is_empty() || host.len() > 255 || host.chars().any(char::is_control) {
++                return Err("invalid --host");
++            }
++            let pid = argument("--pid")?;
++            let pid = pid
++                .parse::<u32>()
++                .ok()
++                .filter(|n| *n > 4 && pid.bytes().all(|b| b.is_ascii_digit()))
++                .ok_or("invalid --pid")?;
++            let start = argument("--start-time")?;
++            let start = DateTime::parse_from_rfc3339(start)
++                .ok()
++                .filter(|_| start.len() <= 40)
++                .ok_or("invalid --start-time (RFC3339 required)")?;
++            Ok(Command::Modules {
++                host: host.into(),
++                pid,
++                start,
++            })
++        }
++        "fs-list" => Ok(Command::List {
++            dir: path("--dir")?,
++            hidden,
++        }),
++        "fs-search" => {
++            let name = argument("--name")?.trim();
++            if name.is_empty() || name.chars().count() > 128 || name.contains('\0') {
++                return Err("invalid --name");
++            }
++            Ok(Command::Search {
++                root: path("--root")?,
++                name: name.to_lowercase(),
++                hidden,
++            })
++        }
++        "fs-preview" => Ok(Command::Preview(path("--path")?)),
++        _ => Err("unknown live inspection command"),
++    }
++}
++
++fn io_error(e: impl std::fmt::Display) -> io::Error {
++    io::Error::other(e.to_string())
++}
++fn path_error(e: impl std::fmt::Display) -> io::Error {
++    io_error(format!("PATH: {e}"))
++}
++fn identity_error(e: impl std::fmt::Display) -> io::Error {
++    io_error(format!("IDENTITY: {e}"))
++}
++
++fn host_name() -> io::Result<String> {
++    let mut buf = [0u16; 256];
++    let mut len = buf.len() as u32;
++    unsafe {
++        GetComputerNameExW(
++            ComputerNamePhysicalDnsHostname,
++            Some(PWSTR(buf.as_mut_ptr())),
++            &mut len,
++        )
++    }
++    .map_err(io_error)?;
++    String::from_utf16(&buf[..len as usize]).map_err(io_error)
++}
++
++fn folded(path: &Path) -> String {
++    let value = path.to_string_lossy().replace('/', "\\");
++    value
++        .strip_prefix(r"\\?\")
++        .unwrap_or(&value)
++        .trim_end_matches('\\')
++        .to_lowercase()
++}
++
++struct Policy(Vec<String>);
++impl Policy {
++    fn read(input: impl Read) -> io::Result<Self> {
++        let mut bytes = Vec::new();
++        input
++            .take((MAX_EXCLUSIONS + 1) as u64)
++            .read_to_end(&mut bytes)?;
++        // Standalone console callers have no application registry; the application always sends its full list.
++        if bytes.len() > MAX_EXCLUSIONS {
++            return Err(path_error("exclusion list exceeds limit"));
++        }
++        let paths: Vec<PathBuf> = serde_json::from_slice(&bytes).map_err(path_error)?;
++        if paths.iter().any(|path| {
++            let value = path.to_string_lossy();
++            !local_path(Path::new(value.strip_prefix(r"\\?\").unwrap_or(&value)))
++        }) {
++            return Err(path_error("invalid protected path"));
++        }
++        let mut paths: Vec<_> = paths.into_iter().map(|p| folded(&p)).collect();
++        paths.sort_unstable();
++        paths.dedup();
++        Ok(Self(paths))
++    }
++    fn protected(&self, path: &Path) -> bool {
++        let mut path = folded(path);
++        loop {
++            if self.0.binary_search(&path).is_ok() {
++                return true;
++            }
++            let Some(i) = path.rfind('\\') else {
++                return false;
++            };
++            path.truncate(i);
++        }
++    }
++    fn check(&self, path: &Path) -> io::Result<()> {
++        if !local_path(path) || self.protected(path) {
++            return Err(path_error("not an allowed local path"));
++        }
++        let mut parts = path.components();
++        if !matches!(parts.next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
++        {
++            return Err(path_error("not a local disk path"));
++        }
++        let root = format!("{}:\\", path.to_str().unwrap().as_bytes()[0] as char);
++        let root = util::wide(&root);
++        // Fixed, removable and RAM disks only; remote mappings cannot be queried.
++        if !matches!(unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) }, 2 | 3 | 6) {
++            return Err(path_error("not a local fixed, removable or RAM disk"));
++        }
++        Ok(())
++    }
++    fn canonical_check(&self, path: &Path) -> io::Result<PathBuf> {
++        let actual = fs::canonicalize(path).map_err(path_error)?;
++        let actual = actual
++            .to_str()
++            .ok_or_else(|| path_error("invalid normalized path"))?;
++        let actual = PathBuf::from(actual.strip_prefix(r"\\?\").unwrap_or(actual));
++        self.check(&actual)?;
++        Ok(actual)
++    }
++    fn directory(&self, path: &Path) -> io::Result<(Vec<File>, PathBuf)> {
++        self.check(path)?;
++        let held = super::offline::lock_directories(path).map_err(path_error)?;
++        Ok((held, self.canonical_check(path)?))
++    }
++    fn file(&self, path: &Path, contents: bool) -> io::Result<(Vec<File>, File, u64)> {
++        self.check(path)?;
++        let (held, _) =
++            self.directory(path.parent().ok_or_else(|| path_error("missing parent"))?)?;
++        let mut options = OpenOptions::new();
++        if contents {
++            options.read(true);
++        } else {
++            options.access_mode(FILE_READ_ATTRIBUTES.0);
++        }
++        let handle = options
++            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
++            .share_mode(FILE_SHARE_READ.0)
++            .open(path)
++            .map_err(path_error)?;
++        let meta = handle.metadata().map_err(path_error)?;
++        let mut info = BY_HANDLE_FILE_INFORMATION::default();
++        unsafe { GetFileInformationByHandle(HANDLE(handle.as_raw_handle()), &mut info) }
++            .map_err(path_error)?;
++        if !meta.is_file()
++            || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
++            || info.nNumberOfLinks != 1
++        {
++            return Err(path_error("not a single-link regular file"));
++        }
++        self.canonical_check(path)?;
++        Ok((held, handle, meta.len()))
++    }
++}
++
++fn entry(path: &Path, meta: &Metadata, label: &str) -> Value {
++    let entry = fsbrowse::FsEntry::from_meta(path, meta);
++    json!({"path":entry.path,"name":entry.name,"directory":entry.is_dir,
++        "sizeBytes":entry.size.to_string(),"attributes":entry.attrs,"label":label})
++}
++
++fn roots(policy: &Policy) -> Value {
++    let candidates = fsbrowse::drives()
++        .into_iter()
++        .map(|d| (d.note, PathBuf::from(d.path)))
++        .chain(
++            fsbrowse::quick_location_candidates()
++                .into_iter()
++                .map(|(label, path)| (label.into(), path)),
++        );
++    let mut entries = Vec::new();
++    let mut skipped = 0;
++    for (label, path) in candidates {
++        if let Ok(_held) = policy.directory(&path) {
++            match fs::symlink_metadata(&path) {
++                Ok(meta) => entries.push(entry(&path, &meta, &label)),
++                Err(_) => skipped += 1,
++            }
++        } else {
++            skipped += 1;
++        }
++    }
++    json!({"version":"1.0.0","kind":"fs-roots","entries":entries,"limitReached":false,"skipped":skipped})
++}
++
++fn browse(policy: &Policy, root: PathBuf, name: Option<&str>, hidden: bool) -> io::Result<Value> {
++    let _root_held = policy.directory(&root)?;
++    let mut pending = vec![root];
++    let mut entries = Vec::new();
++    let (mut skipped, mut visited) = (0, 0);
++    let mut limited = false;
++    let clock = Instant::now();
++    'search: while let Some(parent) = pending.pop() {
++        if clock.elapsed() >= BUDGET {
++            limited = true;
++            break;
++        }
++        let (_held, actual) = match policy.directory(&parent) {
++            Ok(held) => held,
++            Err(e) if visited == 0 => return Err(e),
++            Err(_) => {
++                skipped += 1;
++                continue;
++            }
++        };
++        let children = match fs::read_dir(&parent) {
++            Ok(children) => children,
++            Err(err) if visited == 0 => return Err(err),
++            Err(_) => {
++                skipped += 1;
++                continue;
++            }
++        };
++        for child in children {
++            if visited >= VISIT || clock.elapsed() >= BUDGET {
++                limited = true;
++                break 'search;
++            }
++            visited += 1;
++            let Ok(child) = child else {
++                skipped += 1;
++                continue;
++            };
++            let path = child.path();
++            if !local_path(&path)
++                || policy.protected(&path)
++                || policy.protected(&actual.join(child.file_name()))
++            {
++                skipped += 1;
++                continue;
++            }
++            let Ok(meta) = fs::symlink_metadata(&path) else {
++                skipped += 1;
++                continue;
++            };
++            let attrs = meta.file_attributes();
++            if attrs & fsbrowse::ATTR_REPARSE != 0 {
++                skipped += 1;
++                continue;
++            }
++            if !hidden && attrs & (fsbrowse::ATTR_HIDDEN | fsbrowse::ATTR_SYSTEM) != 0 {
++                continue;
++            }
++            let file_name = child.file_name();
++            let Some(file_name) = file_name.to_str() else {
++                skipped += 1;
++                continue;
++            };
++            if name.is_none_or(|pattern| fsbrowse::name_matches(&file_name.to_lowercase(), pattern))
++            {
++                if entries.len() == LIMIT {
++                    limited = true;
++                    break 'search;
++                }
++                entries.push(entry(&path, &meta, ""));
++            }
++            if name.is_some() && meta.is_dir() {
++                pending.push(path);
++            }
++        }
++    }
++    entries.sort_by_key(|row| {
++        (
++            !row["directory"].as_bool().unwrap_or_default(),
++            row["path"].as_str().unwrap_or_default().to_lowercase(),
++        )
++    });
++    Ok(
++        json!({"version":"1.0.0","kind":if name.is_some() {"fs-search"} else {"fs-list"},
++        "entries":entries,"limitReached":limited,"skipped":skipped}),
++    )
++}
++
++struct Held(HANDLE);
++impl Drop for Held {
++    fn drop(&mut self) {
++        let _ = unsafe { CloseHandle(self.0) };
++    }
++}
++
++fn start_time(proc: &Held) -> io::Result<DateTime<FixedOffset>> {
++    if unsafe { WaitForSingleObject(proc.0, 0) } != WAIT_TIMEOUT {
++        return Err(identity_error("target is no longer running"));
++    }
++    let (mut start, mut exit, mut kernel, mut user) = Default::default();
++    unsafe { GetProcessTimes(proc.0, &mut start, &mut exit, &mut kernel, &mut user) }
++        .map_err(identity_error)?;
++    util::filetime_to_local(start)
++        .map(|t| t.fixed_offset())
++        .ok_or_else(|| identity_error("missing start time"))
++}
++
++fn modules(
++    policy: &Policy,
++    host: String,
++    pid: u32,
++    expected: DateTime<FixedOffset>,
++) -> io::Result<Value> {
++    if host_name()? != host {
++        return Err(identity_error("host name changed"));
++    }
++    let proc = Held(
++        unsafe {
++            OpenProcess(
++                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
++                false,
++                pid,
++            )
++        }
++        .map_err(identity_error)?,
++    );
++    let actual = start_time(&proc)?;
++    if actual != expected {
++        return Err(identity_error("PID start time mismatch"));
++    }
++    let mut snapshot = None;
++    for _ in 0..5 {
++        match unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid) } {
++            Ok(handle) => {
++                snapshot = Some(Held(handle));
++                break;
++            }
++            Err(e) if e.code() == ERROR_BAD_LENGTH.to_hresult() => {}
++            Err(e) => return Err(io_error(e)),
++        }
++    }
++    let snapshot = snapshot.ok_or_else(|| io_error("module snapshot did not stabilize"))?;
++    let mut item = MODULEENTRY32W {
++        dwSize: size_of::<MODULEENTRY32W>() as u32,
++        ..Default::default()
++    };
++    unsafe { Module32FirstW(snapshot.0, &mut item) }.map_err(io_error)?;
++    let mut rows = Vec::new();
++    let (mut limited, clock) = (false, Instant::now());
++    loop {
++        if rows.len() == LIMIT || clock.elapsed() >= BUDGET {
++            limited = true;
++            break;
++        }
++        let path = util::from_wide(&item.szExePath);
++        let bytes = policy
++            .file(Path::new(&path), false)
++            .ok()
++            .map(|(_, _, size)| size.to_string());
++        rows.push(
++            json!({"path":path,"baseAddress":(item.modBaseAddr as u64).to_string(),
++            "imageBytes":item.modBaseSize.to_string(),"fileBytes":bytes}),
++        );
++        match unsafe { Module32NextW(snapshot.0, &mut item) } {
++            Ok(()) => {}
++            Err(e) if e.code() == ERROR_NO_MORE_FILES.to_hresult() => break,
++            Err(e) => return Err(io_error(e)),
++        }
++    }
++    let fresh = Held(
++        unsafe {
++            OpenProcess(
++                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
++                false,
++                pid,
++            )
++        }
++        .map_err(identity_error)?,
++    );
++    if start_time(&fresh)? != actual || start_time(&proc)? != actual || host_name()? != host {
++        return Err(identity_error(
++            "process identity changed during module enumeration",
++        ));
++    }
++    Ok(
++        json!({"version":"1.0.0","kind":"process-modules","host":host,"pid":pid,
++        "startTime":actual.to_utc().to_rfc3339_opts(SecondsFormat::AutoSi,true),"modules":rows,"limitReached":limited}),
++    )
++}
++
++pub(super) fn run(command: Command, exclusions: bool) -> io::Result<Value> {
++    if command == Command::Host {
++        return Ok(
++            json!({"kind":"probe","available":true,"host":host_name()?,"detail":"锁定 Worker 支持本机只读检视。"}),
++        );
++    }
++    let policy = if exclusions {
++        Policy::read(io::stdin().lock())?
++    } else {
++        Policy(vec![])
++    };
++    match command {
++        Command::Host => unreachable!(),
++        Command::Modules { host, pid, start } => modules(&policy, host, pid, start),
++        Command::Roots => Ok(roots(&policy)),
++        Command::List { dir, hidden } => browse(&policy, dir, None, hidden),
++        Command::Search { root, name, hidden } => browse(&policy, root, Some(&name), hidden),
++        Command::Preview(path) => {
++            let (_held, file, size) = policy.file(&path, true)?;
++            let result = preview::read(
++                file,
++                path.to_str().unwrap(),
++                size,
++                util::decode_text,
++                fsbrowse::looks_text,
++            )?;
++            Ok(result)
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn local_paths_and_excluded_descendants() {
++        for value in [r"C:\", r"c:\ordinary\sample.exe"] {
++            assert!(local_path(Path::new(value)));
++        }
++        for value in [
++            r"C:\a\..\b",
++            r"C:\a\NUL.txt",
++            r"C:\a:b",
++            r"C:\a.\b",
++            r"\\x\share",
++            r"\\?\C:\",
++        ] {
++            assert!(!local_path(Path::new(value)), "{value}");
++        }
++        let policy = Policy::read(br#"["C:\\Evidence"]"#.as_slice()).unwrap();
++        assert!(policy.protected(Path::new(r"c:\evidence\child")));
++        assert!(!policy.protected(Path::new(r"c:\evidence-peer")));
++    }
++
++    #[test]
++    fn malformed_live_arguments_are_rejected_before_execution() {
++        assert!(
++            parse(
++                "fs-list",
++                ["--dir", r"C:\Evidence", "--dir", r"C:\Other"]
++                    .map(OsString::from)
++                    .into_iter()
++            )
++            .is_err()
++        );
++        assert!(
++            parse(
++                "process-modules",
++                ["--pid", "42", "--host", "TEST", "--start-time", "nope"]
++                    .map(OsString::from)
++                    .into_iter()
++            )
++            .is_err()
++        );
++        assert!(parse("fs-roots", ["--path"].map(OsString::from).into_iter()).is_err());
++        for args in [
++            &["fs-preview", "--path", "relative"][..],
++            &[
++                "fs-list",
++                "--dir",
++                r"C:\foo",
++                "--show-hidden",
++                "--show-hidden",
++            ],
++            &["process-modules", "--pid", "0"],
++            &["export", "--marks-file", r"C:\marks.json"],
++        ] {
++            assert_eq!(
++                crate::worker::command_or_usage_error(args.iter().map(OsString::from)),
++                Err(std::process::ExitCode::from(2))
++            );
++        }
++    }
++}
+diff --git a/src/worker/live/preview.rs b/src/worker/live/preview.rs
+new file mode 100644
+index 0000000..c043033
+--- /dev/null
++++ b/src/worker/live/preview.rs
+@@ -0,0 +1,160 @@
++use crate::collect::pe::{self, PeSection};
++use serde_json::{Value, json};
++use std::io::{self, Read};
++
++const TEXT: usize = 64 * 1024;
++const HEX: usize = 4096;
++const PE: usize = 8 * 1024 * 1024;
++
++fn section(value: &PeSection) -> Value {
++    json!({"name":value.name,"virtualBytes":value.virtual_size.to_string(),"rawBytes":value.raw_size.to_string(),
++        "entropy":value.entropy.clamp(0.0,8.0),"executable":value.executable,"writable":value.writable})
++}
++
++pub(super) fn read(
++    mut source: impl Read,
++    path: &str,
++    size: u64,
++    decode_text: impl Fn(&[u8]) -> String,
++    looks_text: impl Fn(&[u8]) -> bool,
++) -> io::Result<Value> {
++    let expected = size.min(TEXT as u64) as usize;
++    let mut bytes = Vec::with_capacity(expected);
++    (&mut source)
++        .take(expected as u64)
++        .read_to_end(&mut bytes)?;
++    if expected != bytes.len() {
++        return Err(io::Error::other("preview short read"));
++    }
++    let (mut text, mut info) = (None, None);
++    let mut truncated = size > HEX as u64;
++    let state = if bytes.starts_with(b"MZ") {
++        if size > PE as u64 {
++            "size-limit"
++        } else {
++            let remaining = size - bytes.len() as u64;
++            source.take(remaining).read_to_end(&mut bytes)?;
++            if bytes.len() as u64 != size {
++                return Err(io::Error::other("PE short read"));
++            }
++            if let Some((image, imports_truncated)) = pe::parse_bounded(&bytes) {
++                info = Some(json!({
++                    "machine":image.machine,"is64":image.is_64,"dll":image.is_dll,"driver":image.is_driver,
++                    "dotnet":image.dotnet,"subsystem":image.subsystem,"timestamp":image.timestamp.map(|t| t.to_rfc3339()),
++                    "entryPoint":image.entry_point.to_string(),"imageBase":image.image_base.to_string(),
++                    "hasSignatureBlob":image.has_signature_blob,"overlayBytes":image.overlay.to_string(),
++                    "sections":image.sections.iter().map(section).collect::<Vec<_>>(),
++                    "highEntropySections":image.high_entropy_sections().into_iter().map(section).collect::<Vec<_>>(),
++                    "imports":image.imports.iter().map(|(library, functions)| json!({"library":library,"functions":functions})).collect::<Vec<_>>(),
++                    "sensitiveImports":image.sensitive_imports(),"importsTruncated":imports_truncated,
++                }));
++                truncated |= imports_truncated;
++                "parsed"
++            } else {
++                "invalid"
++            }
++        }
++    } else {
++        if looks_text(&bytes) {
++            text = Some(decode_text(&bytes));
++        }
++        "not-pe"
++    };
++    let hex = bytes
++        .iter()
++        .take(HEX)
++        .map(|byte| format!("{byte:02x}"))
++        .collect::<String>();
++    Ok(
++        json!({"version":"1.0.0","kind":"fs-preview","path":path,"sizeBytes":size.to_string(),
++        "text":text,"hex":hex,"truncated":truncated,"pe":info,"peStatus":state}),
++    )
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    const PATH: &str = "synthetic";
++
++    #[test]
++    fn preview_read_limits_and_short_reads() {
++        let raw = vec![b'a'; TEXT];
++        let response = read(
++            raw.as_slice(),
++            PATH,
++            u64::MAX,
++            |b| String::from_utf8_lossy(b).into(),
++            |_| true,
++        )
++        .unwrap();
++        assert_eq!(response["sizeBytes"], u64::MAX.to_string());
++        assert_eq!(response["text"].as_str().unwrap().len(), TEXT);
++        assert_eq!(response["hex"].as_str().unwrap().len(), HEX * 2);
++        assert_eq!(response["truncated"], true);
++        assert!(read(b"x".as_slice(), PATH, 2, |_| String::new(), |_| false).is_err());
++        let mut raw = raw;
++        raw[0..2].copy_from_slice(b"MZ");
++        let response = read(
++            raw.as_slice(),
++            PATH,
++            (PE + 1) as u64,
++            |_| String::new(),
++            |_| false,
++        )
++        .unwrap();
++        assert_eq!(response["peStatus"], "size-limit");
++    }
++
++    #[test]
++    fn synthetic_pe_entropy_and_sensitive_import() {
++        let mut raw = vec![0u8; 0xc00];
++        fn u16(raw: &mut [u8], off: usize, v: u16) {
++            raw[off..off + 2].copy_from_slice(&v.to_le_bytes());
++        }
++        fn u32(raw: &mut [u8], off: usize, v: u32) {
++            raw[off..off + 4].copy_from_slice(&v.to_le_bytes());
++        }
++        raw[..2].copy_from_slice(b"MZ");
++        u32(&mut raw, 0x3c, 0x80);
++        raw[0x80..0x84].copy_from_slice(b"PE\0\0");
++        u16(&mut raw, 0x84, 0x8664);
++        u16(&mut raw, 0x86, 2);
++        u16(&mut raw, 0x94, 0xf0);
++        let opt = 0x98;
++        u16(&mut raw, opt, 0x20b);
++        raw[opt + 24..opt + 32].copy_from_slice(&0xfedcba9876543210u64.to_le_bytes());
++        u32(&mut raw, opt + 108, 16);
++        u32(&mut raw, opt + 120, 0x2000);
++        let sec = opt + 0xf0;
++        raw[sec..sec + 5].copy_from_slice(b".text");
++        u32(&mut raw, sec + 12, 0x1000);
++        u32(&mut raw, sec + 16, 0x800);
++        u32(&mut raw, sec + 20, 0x200);
++        u32(&mut raw, sec + 36, 0x2000_0000);
++        for (i, byte) in raw[0x200..0xa00].iter_mut().enumerate() {
++            *byte = i as u8;
++        }
++        let sec = sec + 40;
++        raw[sec..sec + 6].copy_from_slice(b".idata");
++        u32(&mut raw, sec + 12, 0x2000);
++        u32(&mut raw, sec + 16, 0x200);
++        u32(&mut raw, sec + 20, 0xa00);
++        u32(&mut raw, 0xa00, 0x2060);
++        u32(&mut raw, 0xa0c, 0x2040);
++        raw[0xa40..0xa4d].copy_from_slice(b"kernel32.dll\0");
++        u32(&mut raw, 0xa60, 0x2080);
++        raw[0xa82..0xa95].copy_from_slice(b"WriteProcessMemory\0");
++        let response = read(
++            raw.as_slice(),
++            PATH,
++            raw.len() as u64,
++            |_| String::new(),
++            |_| false,
++        )
++        .unwrap();
++        assert_eq!(response["peStatus"], "parsed");
++        assert_eq!(response["pe"]["imageBase"], "18364758544493064720");
++        assert_eq!(response["pe"]["highEntropySections"][0]["entropy"], 8.0);
++        assert_eq!(response["pe"]["sensitiveImports"][0], "WriteProcessMemory");
++    }
++}
+diff --git a/src/worker/mod.rs b/src/worker/mod.rs
+index 3dd85c4..4abec74 100644
+--- a/src/worker/mod.rs
++++ b/src/worker/mod.rs
+@@ -11,6 +11,7 @@ use crate::collect;
+ use crate::model::{ScanReport, Stage, StageLog, StageStatus};
+ 
+ mod offline;
++mod live;
+ mod output;
+ #[cfg(test)]
+ mod tests;
+@@ -34,6 +35,7 @@ enum Command {
+     Describe,
+     Collect(Options),
+     Offline(offline::Options),
++    Live(live::Command, bool),
+ }
+ 
+ fn valid_uuid(id: &str) -> bool {
+@@ -77,7 +79,14 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, &'static s
+         Some("--describe") if args.next().is_none() => return Ok(Command::Describe),
+         Some("collect") => {}
+         Some(kind @ ("analyze" | "export")) => return offline::parse(kind, args).map(Command::Offline),
+-        _ => return Err("expected --describe, collect, analyze or export"),
++        Some(kind @ ("live-host" | "process-modules" | "fs-roots" | "fs-list" | "fs-search" | "fs-preview")) =>
++            {
++                let mut args = args.peekable();
++                let exclusions = kind != "live-host" && args.peek().is_some_and(|a| a == "--exclusions-stdin");
++                if exclusions { args.next(); }
++                return live::parse(kind, args).map(|command| Command::Live(command, exclusions));
++            },
++        _ => return Err("unknown Worker command"),
+     }
+     let (mut run_id, mut run_dir, mut days) = (None, None, None);
+     let (mut attachments, mut evtx) = (false, false);
+@@ -164,7 +173,8 @@ fn describe() -> Value {
+         "capabilities": {
+             "collect": true, "attachments": true, "evtx": true,
+             "structuredProgress": true, "diagnosticsSidecar": true, "responseActions": false,
+-            "offlineSnapshot": {"version": "1.0.0", "analyze": true, "export": true},
++            "offlineSnapshot": {"version": "1.0.0", "analyze": true, "export": true, "caseMarks": true},
++            "liveInspect": {"version": "1.0.0", "processModules": true, "fileBrowser": true},
+         },
+         "stages": Stage::ALL.map(|s| json!({"key": key(s), "label": s.label()})),
+     })
+@@ -441,17 +451,22 @@ fn publish(
+     Ok((terminal, exit))
+ }
+ 
++fn command_or_usage_error(args: impl IntoIterator<Item = OsString>) -> Result<Command, ExitCode> {
++    parse(args).map_err(|error| {
++        eprintln!("LovelyWinInspectWorker: {error}");
++        ExitCode::from(2)
++    })
++}
++
+ pub fn main() -> ExitCode {
+-    let command = match parse(std::env::args_os().skip(1)) {
++    let command = match command_or_usage_error(std::env::args_os().skip(1)) {
+         Ok(command) => command,
+-        Err(e) => {
+-            eprintln!("LovelyWinInspectWorker: {e}");
+-            return ExitCode::from(2);
+-        }
++        Err(code) => return code,
+     };
+     let stdout = io::stdout();
+     let result = match command {
+         Command::Describe => write_line(&mut stdout.lock(), &describe()).map(|_| 0),
++        Command::Live(command, exclusions) => live::run(command, exclusions).and_then(|value| write_line(&mut stdout.lock(), &value)).map(|_| 0),
+         Command::Offline(options) => offline::run(options).and_then(|receipt| write_line(&mut stdout.lock(), &receipt)).map(|_| 0),
+         Command::Collect(options) => run(&options, stdout.lock(), collect_stage, output::bundle),
+     };
+diff --git a/src/worker/offline.rs b/src/worker/offline.rs
+index 4ff9794..ad60787 100644
+--- a/src/worker/offline.rs
++++ b/src/worker/offline.rs
+@@ -26,7 +26,7 @@ enum Format { Csv, Html, Json, All }
+ #[derive(Debug, PartialEq, Eq)]
+ enum Action {
+     Analyze(Option<DateTime<FixedOffset>>),
+-    Export(Format),
++    Export(Format, Option<PathBuf>),
+ }
+ 
+ #[derive(Debug, PartialEq, Eq)]
+@@ -53,7 +53,7 @@ fn valid_path(path: &Path) -> bool {
+ }
+ 
+ pub(super) fn parse(kind: &str, mut args: impl Iterator<Item = OsString>) -> Result<Options, &'static str> {
+-    let (mut input, mut out_dir, mut reference, mut format) = (None, None, None, None);
++    let (mut input, mut out_dir, mut reference, mut format, mut marks) = (None, None, None, None, None);
+     while let Some(arg) = args.next() {
+         let value = args.next().ok_or("missing offline argument value")?;
+         match arg.to_str() {
+@@ -63,6 +63,9 @@ pub(super) fn parse(kind: &str, mut args: impl Iterator<Item = OsString>) -> Res
+                 reference = Some(DateTime::parse_from_rfc3339(value.to_str().unwrap_or(""))
+                     .map_err(|_| "--reference-time must be RFC3339 with an explicit offset")?);
+             }
++            Some("--marks-file") if kind == "export" && marks.is_none() => {
++                marks = Some(PathBuf::from(value));
++            }
+             Some("--format") if kind == "export" && format.is_none() => {
+                 format = Some(match value.to_str() {
+                     Some("csv") => Format::Csv,
+@@ -80,8 +83,11 @@ pub(super) fn parse(kind: &str, mut args: impl Iterator<Item = OsString>) -> Res
+     if !valid_path(&input) || !valid_path(&out_dir) {
+         return Err("--input and --out-dir must be absolute local paths");
+     }
++    if marks.as_ref().is_some_and(|p| !valid_path(p)) {
++        return Err("--marks-file must be an absolute local path");
++    }
+     let action = if kind == "analyze" { Action::Analyze(reference) }
+-        else { Action::Export(format.ok_or("missing --format")?) };
++        else { Action::Export(format.ok_or("missing --format")?, marks) };
+     Ok(Options { input, out_dir, action })
+ }
+ 
+@@ -91,7 +97,7 @@ fn invalid(message: impl Into<String>) -> io::Error {
+ 
+ // Open each component without following reparse points; keep all directory
+ // handles alive (no delete sharing) until the read or publication finishes.
+-fn lock_directories(path: &Path) -> io::Result<Vec<File>> {
++pub(super) fn lock_directories(path: &Path) -> io::Result<Vec<File>> {
+     let mut handles = Vec::new();
+     for ancestor in path.ancestors().filter(|p| p.has_root()).collect::<Vec<_>>().into_iter().rev() {
+         let dir = OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES.0)
+@@ -107,7 +113,7 @@ fn lock_directories(path: &Path) -> io::Result<Vec<File>> {
+     Ok(handles)
+ }
+ 
+-fn read_input(path: &Path) -> io::Result<Vec<u8>> {
++fn read_input(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+     let _ancestors = lock_directories(path.parent().ok_or_else(|| invalid("missing input parent"))?)?;
+     let input = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0)
+         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0).open(path)?;
+@@ -115,13 +121,14 @@ fn read_input(path: &Path) -> io::Result<Vec<u8>> {
+     if !meta.is_file() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+         return Err(invalid("input must be a regular file, not a reparse point"));
+     }
+-    if meta.len() > FILE_LIMIT as u64 {
+-        return Err(invalid("input exceeds 32 MiB"));
++    let mib = limit / (1024 * 1024);
++    if meta.len() > limit as u64 {
++        return Err(invalid(format!("input exceeds {mib} MiB")));
+     }
+     let mut bytes = Vec::with_capacity(meta.len() as usize);
+-    input.take((FILE_LIMIT + 1) as u64).read_to_end(&mut bytes)?;
+-    if bytes.len() as u64 != meta.len() || bytes.len() > FILE_LIMIT {
+-        return Err(invalid("input length changed or exceeds 32 MiB"));
++    input.take((limit + 1) as u64).read_to_end(&mut bytes)?;
++    if bytes.len() as u64 != meta.len() || bytes.len() > limit {
++        return Err(invalid(format!("input length changed or exceeds {mib} MiB")));
+     }
+     Ok(bytes)
+ }
+@@ -160,13 +167,20 @@ fn save(root: &Path, name: &str, bytes: &[u8]) -> io::Result<Value> {
+     Ok(json!({"relativePath": name, "sizeBytes": bytes.len().to_string(), "sha256": sha(bytes)}))
+ }
+ 
+-fn create_export(root: &Path, staging: &Path, report: &ScanReport, raw: &[u8], digest: &str, format: Format) -> io::Result<Vec<Value>> {
++fn create_export(root: &Path, staging: &Path, report: &ScanReport, raw: &[u8], digest: &str, format: Format, marks: Option<&marks::Derived>) -> io::Result<Vec<Value>> {
+     // Hold staging in place while writing; release its handle for the final rename.
+     let locks = lock_directories(staging)?;
+     let mut files = Vec::new();
+-    let mut manifest = format!("LovelyWinInspect 只读快照重导出\n源报告 SHA-256: {digest}\n\n文件\t大小\tSHA256\n");
++    let mut manifest = if let Some(marks) = marks {
++        format!("LovelyWinInspect 含本案标注的派生导出\n源报告 SHA-256: {digest}\n本案标注 SHA-256: {}\n\n文件\t大小\tSHA256\n", marks.sha256)
++    } else {
++        format!("LovelyWinInspect 只读快照重导出\n源报告 SHA-256: {digest}\n\n文件\t大小\tSHA256\n")
++    };
+     {
+         let mut write = |name: &str, bytes: &[u8]| -> io::Result<()> {
++            if marks.is_some() && bytes.len() > FILE_LIMIT {
++                return Err(invalid(format!("derived export artifact exceeds 32 MiB: {name}")));
++            }
+             let row = save(staging, name, bytes)?;
+             output::manifest_record(&mut manifest, name, bytes.len() as u64, row["sha256"].as_str().unwrap());
+             files.push(row);
+@@ -176,15 +190,22 @@ fn create_export(root: &Path, staging: &Path, report: &ScanReport, raw: &[u8], d
+             for (name, bytes) in report_snapshot::offline_csv_tables(report) {
+                 write(name, &bytes)?;
+             }
++            if let Some(marks) = marks { write("case_marks.csv", &marks.csv())?; }
+         }
+         if matches!(format, Format::Html | Format::All) {
+-            write("report.html", report_snapshot::html(report).as_bytes())?;
++            let mut html = report_snapshot::html(report);
++            if let Some(marks) = marks { marks.add_html(&mut html); }
++            write("report.html", html.as_bytes())?;
+         }
+         if matches!(format, Format::Json | Format::All) {
+             // The typed decode validates the ScanReport. Re-serialize the original
+             // value to preserve extension fields, offsets and large integers.
+             let value: Value = serde_json::from_slice(raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(raw))?;
+-            write("report.json", &serde_json::to_vec_pretty(&value)?)?;
++            if let Some(marks) = marks {
++                write("report-with-case-marks.json", &serde_json::to_vec(&marks.json(value, digest))?)?;
++            } else {
++                write("report.json", &serde_json::to_vec_pretty(&value)?)?;
++            }
+         }
+     }
+     files.push(save(staging, MANIFEST, &report_snapshot::with_bom(&manifest))?);
+@@ -202,34 +223,42 @@ fn reject_existing(path: &Path) -> io::Result<()> {
+ }
+ 
+ pub(super) fn run(options: Options) -> io::Result<Value> {
+-    let raw = read_input(&options.input).map_err(|e| io::Error::new(e.kind(), format!("reading --input: {e}")))?;
++    let raw = read_input(&options.input, FILE_LIMIT).map_err(|e| io::Error::new(e.kind(), format!("reading --input: {e}")))?;
+     let report = decode(&raw)?;
+     let digest = sha(&raw);
+     let _ancestors = lock_directories(&options.out_dir)?;
+-    let (kind, directory, artifacts) = match options.action {
++    let (kind, directory, artifacts, marks_sha) = match options.action {
+         Action::Analyze(reference) => {
+             reject_existing(&options.out_dir.join(ANALYSIS_FILE))?;
+             let bytes = derived(report, reference, &digest)?;
+             if bytes.len() > FILE_LIMIT {
+                 return Err(invalid("derived analysis exceeds the 32 MiB result limit"));
+             }
+-            ("analyze", ".", vec![save(&options.out_dir, ANALYSIS_FILE, &bytes)?])
++            ("analyze", ".", vec![save(&options.out_dir, ANALYSIS_FILE, &bytes)?], None)
+         }
+-        Action::Export(format) => {
++        Action::Export(format, marks_path) => {
++            let marks = marks_path.map(|path| {
++                let bytes = read_input(&path, marks::MAX_BYTES)?;
++                marks::Derived::read(&bytes, &digest)
++            }).transpose()?;
+             reject_existing(&options.out_dir.join(EXPORT_DIR))?;
+             let staging = options.out_dir.join("snapshot-export.tmp");
+             fs::create_dir(&staging)?;
+-            let result = create_export(&options.out_dir, &staging, &report, &raw, &digest, format);
++            let result = create_export(&options.out_dir, &staging, &report, &raw, &digest, format, marks.as_ref());
+             if result.is_err() {
+                 let _ = fs::remove_dir_all(&staging);
+             }
+-            ("export", EXPORT_DIR, result?)
++            ("export", EXPORT_DIR, result?, marks.map(|marks| marks.sha256))
+         }
+     };
+-    Ok(json!({"version": "1.0.0", "kind": kind, "directory": directory,
+-              "sourceReportSha256": digest, "artifacts": artifacts}))
++    let mut receipt = json!({"version": "1.0.0", "kind": kind, "directory": directory,
++              "sourceReportSha256": digest, "artifacts": artifacts});
++    if let Some(sha) = marks_sha { receipt["marksSha256"] = json!(sha); }
++    Ok(receipt)
+ }
+ 
++mod marks;
++
+ #[cfg(test)]
+ mod tests;
+ 
+diff --git a/src/worker/offline/marks.rs b/src/worker/offline/marks.rs
+new file mode 100644
+index 0000000..85dc37d
+--- /dev/null
++++ b/src/worker/offline/marks.rs
+@@ -0,0 +1,196 @@
++use crate::{model::Mark, report_snapshot};
++use serde::Deserialize;
++use serde_json::{Value, json};
++use std::{collections::HashSet, fmt::Write, io};
++
++pub(super) const MAX_BYTES: usize = 4 * 1024 * 1024;
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct Document {
++    version: String,
++    source_report_sha256: String,
++    marks: Vec<StrictMark>,
++}
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct StrictMark {
++    key: String,
++    category: String,
++    object: String,
++    tag: Value,
++    note: String,
++    time: String,
++}
++
++pub(super) struct Derived {
++    marks: Vec<Mark>,
++    original_marks: Value,
++    pub(super) sha256: String,
++}
++
++impl Derived {
++    pub(super) fn read(bytes: &[u8], source: &str) -> io::Result<Self> {
++        if bytes.len() > MAX_BYTES {
++            return Err(io::Error::other("marks file exceeds limit"));
++        }
++        let document: Document = serde_json::from_slice(bytes)?;
++        let mut keys = HashSet::new();
++        if document.version != "1.0.0"
++            || document.source_report_sha256 != source
++            || document.marks.len() > 500
++        {
++            return Err(io::Error::other(
++                "invalid marks document version, digest or count",
++            ));
++        }
++        let mut marks = Vec::with_capacity(document.marks.len());
++        let mut original = Vec::with_capacity(document.marks.len());
++        for row in document.marks {
++            let mut key = row.key.split(':');
++            if key.next() != Some("case")
++                || !key.next().is_some_and(|s| {
++                    !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
++                })
++                || !key.next().is_some_and(|n| {
++                    n.parse::<u32>().is_ok()
++                        && (n == "0" || !n.starts_with('0'))
++                        && n.bytes().all(|b| b.is_ascii_digit())
++                })
++                || key.next().is_some()
++                || row.key.len() > 96
++                || !keys.insert(row.key.clone())
++                || row.category.is_empty()
++                || row.category.encode_utf16().count() > 64
++                || row.object.is_empty()
++                || row.object.encode_utf16().count() > 512
++                || row.note.encode_utf16().count() > 2000
++                || (row.tag.is_null() && row.note.trim().is_empty())
++                || row.time.len() > 40
++                || chrono::DateTime::parse_from_rfc3339(&row.time).is_err()
++            {
++                return Err(io::Error::other("invalid, duplicate or empty case mark"));
++            }
++            let value = json!({"key":row.key,"category":row.category,"object":row.object,"tag":row.tag,"note":row.note,"time":row.time});
++            marks.push(serde_json::from_value(value.clone())?);
++            original.push(value);
++        }
++        Ok(Self {
++            marks,
++            original_marks: json!(original),
++            sha256: super::sha(bytes),
++        })
++    }
++
++    pub(super) fn csv(&self) -> Vec<u8> {
++        fn safe(value: &mut String) {
++            if value.starts_with(['\t', '\r', '\n'])
++                || value
++                    .trim_start()
++                    .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
++            {
++                value.insert(0, '\'');
++            }
++        }
++        let mut csv = report_snapshot::csv_line(
++            &[
++                "标注来源",
++                "模块",
++                "对象",
++                "标签",
++                "备注",
++                "标记时间",
++                "记录标识",
++            ]
++            .map(String::from),
++        );
++        for (row, wire) in self
++            .marks
++            .iter()
++            .zip(self.original_marks.as_array().unwrap())
++        {
++            let mut cells = [
++                "本案人工标注".into(),
++                row.category.clone(),
++                row.object.clone(),
++                row.tag.map(|t| t.label()).unwrap_or("").into(),
++                row.note.clone(),
++                wire["time"].as_str().unwrap().into(),
++                row.key.clone(),
++            ];
++            cells.iter_mut().for_each(safe);
++            csv.push_str(&report_snapshot::csv_line(&cells));
++        }
++        report_snapshot::with_bom(&csv)
++    }
++
++    pub(super) fn add_html(&self, html: &mut String) {
++        use report_snapshot::esc;
++        let Some(end) = html.rfind("</body>") else {
++            return;
++        };
++        let mut section = format!(
++            "<h2>本案人工研判标注（派生）</h2><p>下列记录由本案分析人员添加，与原始快照分开。标注 SHA-256：{}</p>",
++            self.sha256
++        );
++        section.push_str("<table><thead><tr><th>模块</th><th>对象</th><th>标签</th><th>备注</th><th>时间</th><th>记录标识</th></tr></thead><tbody>");
++        for (row, wire) in self
++            .marks
++            .iter()
++            .zip(self.original_marks.as_array().unwrap())
++        {
++            let _ = write!(
++                section,
++                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
++                esc(&row.category),
++                esc(&row.object),
++                esc(row.tag.map(|t| t.label()).unwrap_or("")),
++                esc(&row.note),
++                esc(wire["time"].as_str().unwrap()),
++                esc(&row.key)
++            );
++        }
++        section.push_str("</tbody></table>");
++        html.insert_str(end, &section);
++    }
++
++    pub(super) fn json(&self, original: Value, source: &str) -> Value {
++        json!({"kind":"snapshot-with-case-marks","version":"1.0.0","sourceReportSha256":source,
++            "marksSha256": self.sha256, "originalReport":original, "caseMarks":self.original_marks})
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn derived_marks_are_bounded_and_separate_in_each_projection() {
++        let digest = "0".repeat(64);
++        let mut doc = json!({"version":"1.0.0","sourceReportSha256":digest,"marks":[{
++            "category":"进程","object":"odd.exe","key":"case:processes:0","tag": "Suspicious",
++            "note":"=SUM(1,2)<img>","time":"2026-11-30T09:00:00+08:00"
++        }]});
++        let raw = serde_json::to_vec(&doc).unwrap();
++        let derived = Derived::read(&raw, &digest).unwrap();
++        assert_eq!(derived.sha256, super::super::sha(&raw));
++        let original = json!({"marks":[{"key":"original"}],"large":u64::MAX});
++        let rendered = derived.json(original.clone(), &digest);
++        assert_eq!(rendered["originalReport"], original);
++        assert_eq!(rendered["caseMarks"][0]["note"], "=SUM(1,2)<img>");
++        assert!(
++            String::from_utf8(derived.csv())
++                .unwrap()
++                .contains("'=SUM(1,2)<img>")
++        );
++        let mut html = String::from("<body>原始报告</body>");
++        derived.add_html(&mut html);
++        assert!(html.contains("原始报告<h2>本案人工研判标注（派生）</h2>"));
++        assert!(html.contains("&lt;img&gt;") && !html.contains("<img>"));
++        assert!(Derived::read(&raw, &"1".repeat(64)).is_err());
++        let duplicate = doc["marks"][0].clone();
++        doc["marks"].as_array_mut().unwrap().push(duplicate);
++        assert!(Derived::read(&serde_json::to_vec(&doc).unwrap(), &digest).is_err());
++    }
++}
+diff --git a/src/worker/offline/tests.rs b/src/worker/offline/tests.rs
+index 7b300ba..666f270 100644
+--- a/src/worker/offline/tests.rs
++++ b/src/worker/offline/tests.rs
+@@ -123,7 +123,7 @@ fn package_has_13_tables_safe_html_lossless_json_and_verified_manifest() {
+     value["extra_large_integer"] = serde_json::from_str("18446744073709551616").unwrap();
+     let bytes = report_snapshot::with_bom(&value.to_string());
+     fs::write(&original, &bytes).unwrap();
+-    let opts = |format| Options { input: original.clone(), out_dir: temp.0.clone(), action: Action::Export(format) };
++    let opts = |format| Options { input: original.clone(), out_dir: temp.0.clone(), action: Action::Export(format, None) };
+     let receipt = run(opts(Format::All)).unwrap();
+     assert_eq!(receipt["sourceReportSha256"], sha(&bytes));
+     assert_eq!(receipt["directory"], EXPORT_DIR);
+@@ -154,7 +154,7 @@ fn package_has_13_tables_safe_html_lossless_json_and_verified_manifest() {
+     assert!(!temp.0.join("snapshot-export.tmp").exists());
+     let larger = temp.0.join("larger.json");
+     File::create(&larger).unwrap().set_len(FILE_LIMIT as u64 + 1).unwrap();
+-    assert!(read_input(&larger).unwrap_err().to_string().contains("32 MiB"));
++    assert!(read_input(&larger, FILE_LIMIT).unwrap_err().to_string().contains("32 MiB"));
+ }
+ 
+ #[test]
+@@ -188,3 +188,34 @@ fn refuses_reparse_ancestors_existing_targets_and_failed_publication() {
+     assert_eq!(fs::read(file).unwrap(), raw);
+ }
+ 
++
++#[test]
++fn exports_case_marks_separately_without_modifying_the_source() {
++    let temp = Temp::new();
++    let original = temp.0.join("report.json");
++    let bytes = serde_json::to_vec(&fixture()).unwrap();
++    fs::write(&original, &bytes).unwrap();
++    let source = sha(&bytes);
++    let marks_file = temp.0.join("marks.json");
++    let marks = serde_json::to_vec(&json!({"version":"1.0.0","sourceReportSha256":source,"marks":[{
++        "key":"case:findings:0","category":"发现","object":"first","tag":"Suspicious",
++        "note":"=1+1 <img src=x>","time":"2024-02-03T08:00:00+08:00"
++    }]})).unwrap();
++    fs::write(&marks_file, &marks).unwrap();
++    let raw = |path: &Path| path.as_os_str().to_os_string();
++    let args = ["--input".into(), raw(&original), "--out-dir".into(), raw(&temp.0),
++        "--format".into(), "all".into(), "--marks-file".into(), raw(&marks_file)];
++    let receipt = run(parse("export", args.into_iter()).unwrap()).unwrap();
++    assert_eq!(receipt["marksSha256"], sha(&marks));
++    let folder = temp.0.join(EXPORT_DIR);
++    assert!(folder.join("marks.csv").is_file());
++    assert!(fs::read_to_string(folder.join("case_marks.csv")).unwrap().contains("'=1+1"));
++    let html = fs::read_to_string(folder.join("report.html")).unwrap();
++    assert!(html.contains("本案人工研判标注（派生）") && html.contains("&lt;img src=x&gt;"));
++    let json: Value = serde_json::from_slice(&fs::read(folder.join("report-with-case-marks.json")).unwrap()).unwrap();
++    assert_eq!(json["originalReport"], serde_json::from_slice::<Value>(&bytes).unwrap());
++    assert_eq!(json["caseMarks"][0]["key"], "case:findings:0");
++    assert_eq!(sha(&fs::read(original).unwrap()), source);
++    assert_eq!(fs::read(marks_file).unwrap(), marks);
++    assert!(parse("export", ["--marks-file", "relative.json"].map(OsString::from).into_iter()).is_err());
++}

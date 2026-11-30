@@ -18,6 +18,7 @@ import { responseModeRejection } from './mode-policy';
 export type ResponseBackend = { port: ResponseWorkbenchPort; sha256: string };
 
 export class ResponseWorkbench {
+  private generation = 0;
   private selected: WiMode = 'read-only-case';
   private readonly approval?: ResponseApproval;
   private readonly running = new Set<Promise<unknown>>();
@@ -54,9 +55,14 @@ export class ResponseWorkbench {
     return this.selected;
   }
 
+  get epoch() {
+    return this.generation;
+  }
+
   leave() {
     this.approval?.leave();
     this.selected = 'read-only-case';
+    this.generation++;
   }
 
   async close() {
@@ -140,6 +146,7 @@ export class ResponseWorkbench {
           '请先退出当前处置会话。',
         );
         const sessionId = await this.approval.enter(request.confirmed);
+        this.generation++;
         this.selected = 'live-response';
         return { mode: this.selected, sessionId };
       }

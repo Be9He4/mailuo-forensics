@@ -41,7 +41,7 @@ function guard(event: Electron.IpcMainInvokeEvent): void {
 export async function startDesktop(
   responseOptions: Pick<
     Parameters<typeof createApplication>[0],
-    'responseBackend' | 'responseAuditFile'
+    'responseBackend' | 'responseAuditFile' | 'liveInspectPort' | 'reportOfflinePort'
   > = {},
 ): Promise<void> {
   await app.whenReady();
@@ -110,7 +110,11 @@ export async function startDesktop(
   });
   ipcMain.handle('mailuo:invoke', (event, request: unknown) => {
     guard(event);
-    return application.responseBoundary(request) ?? application.invoke(request);
+    return (
+      application.responseBoundary(request) ??
+      application.acquisitionBoundary(request) ??
+      application.invoke(request)
+    );
   });
   ipcMain.handle('mailuo:choose-directory', async (event) => {
     guard(event);

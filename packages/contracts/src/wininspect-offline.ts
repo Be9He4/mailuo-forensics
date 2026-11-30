@@ -1,3 +1,4 @@
+import type { WiMarksDocument } from './wininspect-marks';
 import { z } from 'zod';
 import { wiWorkerFileRefSchema, wiWorkerSha256Schema } from './wininspect-worker';
 
@@ -23,11 +24,14 @@ export const wiOfflineExportDirectory = 'snapshot-export';
 export const wiOfflineAnalysisFile = 'derived-analysis.json';
 export const wiOfflineManifest = 'manifest_sha256.txt';
 
-export function wiOfflineExportNames(format: WiOfflineFormat) {
+export function wiOfflineExportNames(format: WiOfflineFormat, marked = false) {
   return [
     ...(format === 'csv' || format === 'all' ? csvNames.map((name) => name + '.csv') : []),
     ...(format === 'html' || format === 'all' ? ['report.html'] : []),
-    ...(format === 'json' || format === 'all' ? ['report.json'] : []),
+    ...(format === 'json' || format === 'all'
+      ? [marked ? 'report-with-case-marks.json' : 'report.json']
+      : []),
+    ...(marked && (format === 'all' || format === 'csv') ? ['case_marks.csv'] : []),
     wiOfflineManifest,
   ];
 }
@@ -38,7 +42,8 @@ export const wiOfflineReceipt = z
     kind: z.enum(['analyze', 'export']),
     directory: z.enum(['.', wiOfflineExportDirectory]),
     sourceReportSha256: wiWorkerSha256Schema,
-    artifacts: z.array(wiWorkerFileRefSchema).min(1).max(16),
+    marksSha256: wiWorkerSha256Schema.optional(),
+    artifacts: z.array(wiWorkerFileRefSchema).min(1).max(17),
   })
   .strict();
 
@@ -117,7 +122,7 @@ export const wiDerivedAnalysis = z
 export type WiOfflineFormat = z.infer<typeof wiOfflineFormat>;
 export type WiOfflineAction =
   | { kind: 'analyze'; referenceTime?: string }
-  | { kind: 'export'; format: WiOfflineFormat; destination: string };
+  | { kind: 'export'; format: WiOfflineFormat; destination: string; caseMarks?: WiMarksDocument };
 export type WiDerivedAnalysis = z.infer<typeof wiDerivedAnalysis>;
 export type WiOfflineReceipt = z.infer<typeof wiOfflineReceipt>;
 type Published = Omit<WiOfflineReceipt, 'kind'>;
