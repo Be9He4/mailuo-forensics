@@ -313,8 +313,16 @@ export class TaskService {
         throw new AppError('FILE_TASK_BUSY', '此检材正在执行批量或整检材任务');
     }
   }
-  list(): TaskRecord[] {
-    return [...this.records.values()].map((record) => ({ ...record })).reverse();
+  list(details = true): TaskRecord[] {
+    return [...this.records.values()]
+      .reverse()
+      .map((record) => {
+        if (details) return { ...record };
+        const { fileOperation, evidenceOperation: _evidenceOperation, ...summary } = record;
+        return fileOperation?.destination
+          ? { ...summary, fileDestination: fileOperation.destination }
+          : summary;
+      });
   }
   start(
     title: string,

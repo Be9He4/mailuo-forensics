@@ -98,6 +98,7 @@ const savedReads = new Set([
   'evidence.operations',
   'files.operations',
   'searches.history',
+  'searches.historyPage',
   'acquisition.collection',
   'acquisition.collections',
   'acquisition.collectionLogs',
@@ -973,6 +974,9 @@ export async function createApplication(options: {
         case 'searches.history':
           data = searches.history(request.evidenceId);
           break;
+        case 'searches.historyPage':
+          data = searches.historyPage(request.evidenceId, request.page, request.pageSize);
+          break;
         case 'searches.page':
           data = await searches.page(request.searchId, request.cursor, request.pageSize);
           break;
@@ -987,7 +991,7 @@ export async function createApplication(options: {
             cases: repository.listCases(),
             evidence: repository.listEvidence(),
             acquisitions: repository.listAcquisitions(),
-            tasks: tasks.list(),
+            tasks: tasks.list(request.taskDetails),
             capabilities: includeStatic ? capabilities : [],
             engines,
             environment: { platform: process.platform, node: process.versions.node, dataRoot },

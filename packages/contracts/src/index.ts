@@ -181,7 +181,11 @@ export const requestSchema = z.discriminatedUnion('operation', [
     snapshotId: idSchema,
     destination: z.string().min(1).max(4096),
   }),
-  z.object({ operation: z.literal('workspace.get'), includeStatic: z.boolean().optional() }),
+  z.object({
+    operation: z.literal('workspace.get'),
+    includeStatic: z.boolean().optional(),
+    taskDetails: z.boolean().optional(),
+  }),
   z.object({
     operation: z.literal('evidence.hash'),
     evidenceId: idSchema,
@@ -340,6 +344,12 @@ export const requestSchema = z.discriminatedUnion('operation', [
     encoding: z.enum(['UTF-8', 'UTF-16LE']).default('UTF-8'),
   }),
   z.object({ operation: z.literal('searches.history'), evidenceId: idSchema }),
+  z.object({
+    operation: z.literal('searches.historyPage'),
+    evidenceId: idSchema,
+    page: z.number().int().min(0).max(Math.floor(Number.MAX_SAFE_INTEGER / 100)),
+    pageSize: z.number().int().min(1).max(100),
+  }),
   z.object({
     operation: z.literal('searches.page'),
     searchId: idSchema,
@@ -704,6 +714,8 @@ export type TaskRecord = {
   caseId?: string;
   evidenceId?: string;
   fileOperation?: FileOperationRecord;
+  /** Display destination when workspace.get requests a task summary. */
+  fileDestination?: string;
   searchId?: string;
   unlock?: boolean;
   unlockResult?: IosUnlockState;
@@ -764,6 +776,7 @@ export type SearchRun = {
   summary?: Record<string, unknown>;
   error?: string;
 };
+export type SearchHistoryPage = { items: SearchRun[]; total: number };
 export type SearchHit = {
   volumeKey?: string;
   id: string;

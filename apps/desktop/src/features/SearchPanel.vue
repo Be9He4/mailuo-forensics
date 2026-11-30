@@ -7,11 +7,12 @@ import {
   type SearchHitAction,
   type SearchView,
 } from '../lib/search-state';
-import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { computed, ref, shallowRef, watch, onBeforeUnmount } from 'vue';
 import { Search, RefreshCw, X } from '@lucide/vue';
 import type {
   NativeSearchHistoryRow,
   SearchRun,
+  SearchHistoryPage,
   SearchPage,
   SearchLocation,
   TaskRecord,
@@ -58,7 +59,13 @@ const store = useWorkspace();
 const mode = ref<'name' | 'content'>('name');
 const query = ref('');
 const encoding = ref<'UTF-8' | 'UTF-16LE'>('UTF-8');
-const runs = ref<SearchRun[]>([]);
+const historyPageSize = 10;
+const runs = shallowRef<SearchRun[]>([]);
+const historyIndex = ref(0);
+const historyTotal = ref(0);
+const historyBusy = ref(false);
+const activeNativeSearchId = ref<string>();
+let historyRequest = 0;
 const active = ref('');
 const result = ref<SearchPage | null>(null);
 const error = ref('');
@@ -119,10 +126,7 @@ const distinct = ref<'none' | 'file' | 'sha256'>('none');
 const csvTaskId = ref('');
 const csvTask = computed(() => store.workspace?.tasks.find((t) => t.id === csvTaskId.value));
 const activeNativeId = computed(() => {
-  const run = runs.value.find((row) => row.id === active.value && row.mode === 'content');
-  return typeof run?.summary?.searchId === 'string' && !result.value?.expired
-    ? run.summary.searchId
-    : undefined;
+  return result.value?.expired ? undefined : activeNativeSearchId.value;
 });
 let nativeEpoch = 0;
 onBeforeUnmount(() => {
@@ -203,12 +207,41 @@ async function deleteSearch() {
   if (deleteTarget.value === searchId) deleteTarget.value = undefined;
 }
 
-async function history(current: () => boolean) {
-  const records = await invoke<SearchRun[]>({
-    operation: 'searches.history',
-    evidenceId: props.evidenceId,
-  });
-  if (current()) runs.value = records;
+function rememberNativeSearch(record?: SearchRun) {
+  const id = record?.mode === 'content' ? record.summary?.searchId : undefined;
+  activeNativeSearchId.value = typeof id === 'string' ? id : undefined;
+}
+
+async function history(current: () => boolean, index = 0) {
+  const request = ++historyRequest;
+  historyBusy.value = true;
+  try {
+    const records = await invoke<SearchHistoryPage>({
+      operation: 'searches.historyPage',
+      evidenceId: props.evidenceId,
+      page: index,
+      pageSize: historyPageSize,
+    });
+    if (!current() || request !== historyRequest) return;
+    const selected = records.items.find(({ id }) => id === active.value);
+    if (selected) rememberNativeSearch(selected);
+    runs.value = records.items;
+    historyTotal.value = records.total;
+    historyIndex.value = index;
+  } finally {
+    if (request === historyRequest) historyBusy.value = false;
+  }
+}
+
+async function changeHistoryPage(index: number) {
+  const epoch = generation;
+  const applies = () => epoch === generation;
+  error.value = '';
+  try {
+    await history(applies, index);
+  } catch (reason) {
+    if (applies()) error.value = String(reason);
+  }
 }
 
 async function loadPage() {
@@ -250,6 +283,7 @@ async function start(record?: SearchRun) {
   error.value = '';
   result.value = null;
   active.value = '';
+  rememberNativeSearch();
   loading.value = true;
   try {
     const task = await invoke<TaskRecord>({
@@ -283,6 +317,7 @@ async function view(record: SearchRun) {
     return;
   }
   active.value = record.id;
+  rememberNativeSearch(record);
   page.value = 0;
   cursors.value = [null];
   await loadPage();
@@ -319,7 +354,10 @@ watch(
   () => {
     const applies = ticket();
     runs.value = [];
+    historyIndex.value = 0;
+    historyTotal.value = 0;
     active.value = '';
+    rememberNativeSearch();
     result.value = null;
     error.value = '';
     loading.value = false;
@@ -569,9 +607,11 @@ watch(
 
     <UiDisclosure title="搜索历史">
       <template #meta>
-        <span class="muted mono">({{ runs.length }})</span>
+        <span class="muted mono">({{ historyTotal }})</span>
       </template>
-      <p v-if="!runs.length" class="muted">暂无历史搜索记录（内容命中保留最近 20 次）。</p>
+      <p v-if="!runs.length && !historyBusy" class="muted">
+        暂无历史搜索记录（内容命中保留最近 20 次）。
+      </p>
       <div v-for="run in runs" :key="run.id" class="history-item">
         <div class="history-item-head">
           <strong>
@@ -601,6 +641,30 @@ watch(
           {{ formatDisplayTime(run.startedAt) }} {{ run.error ?? '' }}
         </p>
         <UiKeyValue :rows="[]" :raw="run" raw-label="来源与摘要" />
+      </div>
+      <div v-if="historyTotal > historyPageSize" class="search-pager">
+        <button
+          class="button small"
+          :disabled="historyBusy || loading || running || historyIndex === 0"
+          @click="changeHistoryPage(historyIndex - 1)"
+        >
+          上一页搜索历史
+        </button>
+        <span class="muted mono"
+          >第 {{ historyIndex + 1 }} / {{ Math.ceil(historyTotal / historyPageSize) }} 页</span
+        >
+        <button
+          class="button small"
+          :disabled="
+            historyBusy ||
+            loading ||
+            running ||
+            (historyIndex + 1) * historyPageSize >= historyTotal
+          "
+          @click="changeHistoryPage(historyIndex + 1)"
+        >
+          下一页搜索历史
+        </button>
       </div>
     </UiDisclosure>
     <UiDialog
@@ -673,6 +737,13 @@ watch(
 .search-footer-actions {
   display: flex;
   gap: 6px;
+}
+.search-pager {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
 }
 .history-item {
   border-top: 1px solid var(--line-soft);

@@ -20,23 +20,41 @@ import type {
   FileOperationPage,
   SearchRun,
 } from '@contracts';
-import type { WorkspaceRepository } from '@domain/ports';
+import type { DeliverySourceRow, WorkspaceRepository } from '@domain/ports';
 import { EvidenceHashJournal } from './evidence-hash-journal';
 import { SqliteTaskJournal, taskRunTables } from './task-journal';
 
 export class SqliteWorkspaceRepository implements WorkspaceRepository {
   deliveryRows(caseId: string): import('@contracts').DeliveryRows {
+    const records: import('@contracts').DeliveryRows['records'] = [];
+    const schemaVersion = this.readDeliveryRows(caseId, (row) => records.push(row), false);
+    return { schemaVersion, records };
+  }
+  visitDeliveryRows(caseId: string, visit: (row: DeliverySourceRow) => void): number {
+    return this.readDeliveryRows(caseId, visit, true);
+  }
+  private readDeliveryRows(
+    caseId: string,
+    visit: (row: DeliverySourceRow) => void,
+    project: boolean,
+  ): number {
+    // Only omit top-level baseline (never a summary field). SQLite keeps numeric
+    // tokens as text; invalid / overdeep JSON goes through the original parser.
+    const projection = (column: string) =>
+      project
+        ? `, CASE WHEN json_valid(${column}) THEN json_remove(${column}, '$.baseline') END AS projected`
+        : '';
     this.database.exec('BEGIN');
     try {
-      const records: import('@contracts').DeliveryRows['records'] = [];
       const collect = (table: string, sql: string, rowJson = false) => {
-        for (const row of this.database.prepare(sql).all(caseId)) {
-          records.push({
+        for (const row of this.database.prepare(sql).iterate(caseId)) {
+          visit({
             table,
             id: String(row.id),
             text: rowJson ? JSON.stringify(row) : String(row.record),
             encoding: rowJson ? 'sql-row-json-v1' : 'stored-utf8',
             ...(row.raw === undefined ? {} : { raw: String(row.raw) }),
+            ...(typeof row.projected === 'string' ? { projectedText: row.projected } : {}),
           });
         }
       };
@@ -48,15 +66,15 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       );
       collect(
         'file_operations',
-        'SELECT f.id,f.record FROM file_operations f JOIN evidence e ON e.id=f.evidenceId WHERE f.caseId=? AND e.caseId=f.caseId ORDER BY f.id',
+        `SELECT f.id,f.record${projection('f.record')} FROM file_operations f JOIN evidence e ON e.id=f.evidenceId WHERE f.caseId=? AND e.caseId=f.caseId ORDER BY f.id`,
       );
       collect(
         'evidence_operations',
-        'SELECT o.id,o.record FROM evidence_operations o JOIN evidence e ON e.id=o.evidenceId WHERE e.caseId=? ORDER BY o.id',
+        `SELECT o.id,o.record${projection('o.record')} FROM evidence_operations o JOIN evidence e ON e.id=o.evidenceId WHERE e.caseId=? ORDER BY o.id`,
       );
       collect(
         'search_runs',
-        'SELECT s.id,s.record FROM search_runs s JOIN evidence e ON e.id=s.evidenceId WHERE e.caseId=? ORDER BY s.id',
+        `SELECT s.id,s.record${projection('s.record')} FROM search_runs s JOIN evidence e ON e.id=s.evidenceId WHERE e.caseId=? ORDER BY s.id`,
       );
       collect('acquisitions', 'SELECT id,record,raw FROM acquisitions WHERE caseId=? ORDER BY id');
       collect(
@@ -79,7 +97,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         this.database.prepare('PRAGMA user_version').get()!.user_version,
       );
       this.database.exec('COMMIT');
-      return { schemaVersion, records };
+      return schemaVersion;
     } catch (e) {
       this.database.exec('ROLLBACK');
       throw e;
@@ -351,6 +369,20 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       .prepare('SELECT record FROM search_runs WHERE evidenceId=? ORDER BY rowid DESC')
       .all(evidenceId)
       .map((row) => JSON.parse(String(row.record)) as SearchRun);
+  }
+  pageSearches(evidenceId: string, page: number, pageSize: number) {
+    const total = Number(
+      this.database
+        .prepare('SELECT count(*) AS total FROM search_runs WHERE evidenceId=?')
+        .get(evidenceId)!.total,
+    );
+    const items = this.database
+      .prepare(
+        'SELECT record FROM search_runs WHERE evidenceId=? ORDER BY rowid DESC LIMIT ? OFFSET ?',
+      )
+      .all(evidenceId, pageSize, page * pageSize)
+      .map((row) => JSON.parse(String(row.record)) as SearchRun);
+    return { items, total };
   }
   private bookmarkTable() {
     return `CREATE TABLE IF NOT EXISTS case_bookmarks (

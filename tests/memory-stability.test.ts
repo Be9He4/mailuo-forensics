@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,6 +14,8 @@ import type {
   CaseRecord,
   DeliverySnapshot,
   EvidenceRecord,
+  SearchHistoryPage,
+  SearchRun,
   TaskRecord,
   Workspace,
 } from '@contracts';
@@ -63,7 +66,10 @@ describe('memory stability and bounded state', () => {
     const caseA = randomUUID();
     const caseB = randomUUID();
     const tasks = new TaskService(randomUUID, () => '2026-11-21T00:00:00.000Z', [], 1);
-    const native = { release: async () => {}, closeCase: async () => {} } as unknown as NativeEvidencePort;
+    const native = {
+      release: async () => {},
+      closeCase: async () => {},
+    } as unknown as NativeEvidencePort;
     const lifecycle = new CaseLifecycleService(
       (id) => {
         if (id !== caseA && id !== caseB) throw new Error('missing case');
@@ -100,7 +106,10 @@ describe('memory stability and bounded state', () => {
     const source = join(root, 'evidence');
     await mkdir(source);
     await writeFile(join(source, 'sample.txt'), 'MAILUO_STATIC_FLAG_TEST\n');
-    const app = await createApplication({ dataRoot: join(root, 'workspace'), repoRoot: resolve('.') });
+    const app = await createApplication({
+      dataRoot: join(root, 'workspace'),
+      repoRoot: resolve('.'),
+    });
     try {
       const full = unwrap<Workspace>(await app.invoke({ operation: 'workspace.get' }));
       expect(full.capabilities).toHaveLength(153);
@@ -328,7 +337,10 @@ describe('memory stability and bounded state', () => {
         }),
       ).rejects.toThrow();
       const incomplete = JSON.parse(
-        await readFile(join(out, `mailuo-delivery-${abortSnapshot.snapshotId}`, 'incomplete.json'), 'utf8'),
+        await readFile(
+          join(out, `mailuo-delivery-${abortSnapshot.snapshotId}`, 'incomplete.json'),
+          'utf8',
+        ),
       );
       expect(incomplete.state).toBe('cancelled');
     } finally {
@@ -336,4 +348,243 @@ describe('memory stability and bounded state', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+it('drops empty admission buckets without losing another request or its close barrier', async () => {
+  const tasks = new TaskService(randomUUID, () => '2026-11-30T00:00:00.000Z');
+  const native = { release: async () => {} } as unknown as NativeEvidencePort;
+  const lifecycle = new CaseLifecycleService(
+    () => {},
+    () => [],
+    native,
+    tasks,
+    async () => {},
+    () => {},
+  );
+  const admitted = Reflect.get(lifecycle, 'admitted') as Map<string, Set<unknown>>;
+  for (let round = 0; round < 40; round++) {
+    const caseId = randomUUID();
+    const leaveFirst = lifecycle.enter(caseId);
+    const leaveSecond = lifecycle.enter(caseId);
+    leaveFirst();
+    expect(admitted.get(caseId)?.size).toBe(1);
+    leaveSecond();
+    const leaveLast = lifecycle.enter(caseId);
+    leaveSecond(); // A stale release must not remove the current admission bucket.
+    expect(admitted.get(caseId)?.size).toBe(1);
+    const close = lifecycle.close(caseId);
+    await Promise.resolve();
+    expect(tasks.get(close.id)?.state).toBe('running');
+    leaveLast();
+    await tasks.completion(close.id);
+    expect(admitted.size).toBe(0);
+    expect(tasks.get(close.id)?.state).toBe('succeeded');
+  }
+});
+
+it('pages full saved search records across close, with stable ordering and evidence isolation', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'mailuo-search-memory-'));
+  const caseId = randomUUID(),
+    evidenceId = randomUUID(),
+    otherEvidence = randomUUID();
+  const createdAt = '2026-11-30T00:00:00.000Z';
+  const repo = new SqliteWorkspaceRepository(dir);
+  try {
+    repo.insertCase({ id: caseId, name: 'case', createdAt });
+    for (const id of [evidenceId, otherEvidence]) {
+      repo.insertEvidence({
+        id,
+        caseId,
+        name: id,
+        createdAt,
+        kind: 'native',
+        sourcePath: join(dir, id),
+      });
+      for (let i = 0; i < 41; i++)
+        repo.saveSearch({
+          id: randomUUID(),
+          caseId,
+          evidenceId: id,
+          mode: 'content',
+          state: 'succeeded',
+          query: String(i),
+          encoding: 'UTF-8',
+          startedAt: createdAt,
+          baseline: { preserved: 'x'.repeat(1024) },
+          summary: { searchId: String(i) },
+        });
+    }
+  } finally {
+    repo.close();
+  }
+  const app = await createApplication({ dataRoot: dir, repoRoot: resolve('.') });
+  try {
+    const close = unwrap<TaskRecord>(await app.invoke({ operation: 'cases.close', caseId }));
+    for (let i = 0; i < 30; i++) {
+      const task = unwrap<TaskRecord | null>(
+        await app.invoke({ operation: 'tasks.get', taskId: close.id }),
+      );
+      if (task?.finishedAt) {
+        expect(task.state).toBe('succeeded');
+        break;
+      }
+      if (i === 29) throw new Error('case did not close');
+      await new Promise((done) => setTimeout(done, 5));
+    }
+    const full = unwrap<SearchRun[]>(
+      await app.invoke({ operation: 'searches.history', evidenceId }),
+    );
+    expect(full).toHaveLength(41);
+    expect(full[0].query).toBe('40');
+    for (let page = 0; page < 6; page++) {
+      const output = unwrap<SearchHistoryPage>(
+        await app.invoke({
+          operation: 'searches.historyPage',
+          evidenceId,
+          page,
+          pageSize: 10,
+        }),
+      );
+      expect(output).toEqual({ items: full.slice(page * 10, (page + 1) * 10), total: 41 });
+    }
+    const missing = await app.invoke({
+      operation: 'searches.historyPage',
+      evidenceId: randomUUID(),
+      page: 0,
+      pageSize: 10,
+    });
+    expect(missing).toMatchObject({ ok: false, error: { code: 'EVIDENCE_NOT_FOUND' } });
+    const invalid = await app.invoke({
+      operation: 'searches.historyPage',
+      evidenceId,
+      page: 0,
+      pageSize: 101,
+    });
+    expect(invalid).toMatchObject({ ok: false, error: { code: 'INVALID_REQUEST' } });
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('rolls back a failed delivery row visitor and reopens the transaction without changing raw source bytes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'mailuo-delivery-visit-'));
+  const repo = new SqliteWorkspaceRepository(dir);
+  const id = randomUUID();
+  try {
+    repo.insertCase({ id, name: '事务回归', createdAt: '2026-11-30T00:00:00.000Z' });
+    const expected = repo.deliveryRows(id);
+    expect(expected.records).toHaveLength(1);
+    expect(() =>
+      repo.visitDeliveryRows(id, () => {
+        throw new Error('visitor failed');
+      }),
+    ).toThrow('visitor failed');
+    const records: typeof expected.records = [];
+    expect(repo.visitDeliveryRows(id, (row) => records.push(row))).toBe(10);
+    expect(records).toEqual(expected.records);
+  } finally {
+    repo.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('sends lightweight task rows to workspace polling without changing detailed task lookup', async () => {
+  const large = 'baseline'.repeat(5000);
+  const startedAt = '2026-11-30T00:00:00.000Z';
+  const tasks = new TaskService(randomUUID, () => startedAt, [
+    {
+      id: 'file',
+      title: 'export',
+      state: 'succeeded',
+      startedAt,
+      progress: '64',
+      fileOperation: { destination: '/export/sample', baseline: large } as NonNullable<
+        TaskRecord['fileOperation']
+      >,
+    },
+    {
+      id: 'evidence',
+      title: 'hash',
+      state: 'succeeded',
+      startedAt,
+      progress: '64',
+      evidenceOperation: { baseline: large } as NonNullable<TaskRecord['evidenceOperation']>,
+      result: 'digest',
+    },
+  ]);
+  expect(tasks.list(false)).toEqual([
+    {
+      id: 'evidence',
+      title: 'hash',
+      state: 'succeeded',
+      startedAt,
+      progress: '64',
+      result: 'digest',
+    },
+    {
+      id: 'file',
+      title: 'export',
+      state: 'succeeded',
+      startedAt,
+      progress: '64',
+      fileDestination: '/export/sample',
+    },
+  ]);
+  expect(tasks.list()).toEqual([tasks.get('evidence'), tasks.get('file')]);
+  expect(tasks.get('file')?.fileOperation?.baseline).toBe(large);
+  expect(tasks.get('evidence')?.evidenceOperation?.baseline).toBe(large);
+});
+
+it('omits baseline only from the summary projection, preserving exact numeric tokens and raw digest', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'mailuo-delivery-projection-'));
+  const repo = new SqliteWorkspaceRepository(dir);
+  const caseId = randomUUID(),
+    evidenceId = randomUUID(),
+    searchId = randomUUID();
+  const time = '2026-11-30T00:00:00.000Z';
+  try {
+    repo.insertCase({ id: caseId, name: 'case', createdAt: time });
+    repo.insertEvidence({
+      id: evidenceId,
+      caseId,
+      name: 'source',
+      sourcePath: join(dir, 'source'),
+      kind: 'native',
+      createdAt: time,
+    });
+    const text = ` { "id":"${searchId}","caseId":"${caseId}","evidenceId":"${evidenceId}","state":"succeeded","summary":{"indexes":[{"sourceVolumeSize":18446744073709551615}]},"baseline":{"large":"${'x'.repeat(32768)}"} } `;
+    const write = new DatabaseSync(join(dir, 'workspace.sqlite'));
+    try {
+      write.prepare('INSERT INTO search_runs VALUES (?,?,?)').run(searchId, evidenceId, text);
+    } finally {
+      write.close();
+    }
+    const tasks = new TaskService(randomUUID, () => time);
+    const service = new DeliveryService(
+      repo,
+      {
+        async export() {
+          throw new Error('unused');
+        },
+      },
+      tasks,
+      randomUUID,
+      () => time,
+      sha,
+      {},
+    );
+    const info = service.prepare(caseId);
+    const page = service.page(caseId, info.snapshotId, 'searches', 0, 10);
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
+      reference: { id: searchId, recordSha256: sha(text), encoding: 'stored-utf8' },
+      data: { summary: { indexes: [{ sourceVolumeSize: '18446744073709551615' }] } },
+    });
+    expect(page.items[0].data).not.toHaveProperty('baseline');
+    expect(repo.deliveryRows(caseId).records.find((row) => row.id === searchId)?.text).toBe(text);
+  } finally {
+    repo.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

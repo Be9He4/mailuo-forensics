@@ -19,6 +19,7 @@ import type {
   FileProgress,
   NativeFileResult,
   SearchRun,
+  SearchHistoryPage,
   SearchPage,
   SearchLocation,
   IosUnlockState,
@@ -37,8 +38,15 @@ export interface TaskJournalPort {
 export interface CaseLookup {
   getCase(id: string): CaseRecord | undefined;
 }
+/** Original text is always used for the record digest; projection only feeds summary fields. */
+export type DeliverySourceRow = import('@contracts').DeliveryRows['records'][number] & {
+  projectedText?: string;
+};
 export interface DeliveryRepository {
-  deliveryRows(caseId: string): import('@contracts').DeliveryRows;
+  visitDeliveryRows(
+    caseId: string,
+    visit: (row: DeliverySourceRow) => void,
+  ): number;
 }
 export interface DeliveryOutputPort {
   export(
@@ -108,6 +116,7 @@ export interface WorkspaceRepository
   saveSearch(record: SearchRun): void;
   getSearch(id: string): SearchRun | undefined;
   listSearches(evidenceId: string): SearchRun[];
+  pageSearches(evidenceId: string, page: number, pageSize: number): SearchHistoryPage;
 }
 export interface BatchOutputPort {
   prepare(parent: string, batchId: string, sources: EvidenceRecord[]): Promise<string>;

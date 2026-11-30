@@ -45,11 +45,11 @@ export const useWorkspace = defineStore('workspace', () => {
 
   async function refresh() {
     const includeStatic = cachedCapabilities === null || cachedBaseline === null;
-    const result = await invoke<Workspace>(
-      includeStatic
-        ? { operation: 'workspace.get' }
-        : { operation: 'workspace.get', includeStatic: false },
-    );
+    const result = await invoke<Workspace>({
+      operation: 'workspace.get',
+      includeStatic,
+      taskDetails: false,
+    });
     if (includeStatic) {
       cachedCapabilities = result.capabilities;
       cachedBaseline = result.baseline;

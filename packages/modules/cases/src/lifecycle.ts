@@ -62,7 +62,8 @@ export class CaseLifecycleService {
     active.add(entry);
     this.admitted.set(id, active);
     return () => {
-      active.delete(entry);
+      if (!active.delete(entry)) return;
+      if (active.size === 0) this.admitted.delete(id);
       finish();
     };
   }

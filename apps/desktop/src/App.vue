@@ -672,8 +672,8 @@ function toggleTheme() {
                 <small v-if="task.state === 'unknown' && task.sourceState"
                   >源状态：{{ task.sourceState }}</small
                 >
-                <small v-if="task.fileOperation?.destination" class="mono"
-                  >导出目标：{{ task.fileOperation.destination }}</small
+                <small v-if="task.fileDestination ?? task.fileOperation?.destination" class="mono"
+                  >导出目标：{{ task.fileDestination ?? task.fileOperation?.destination }}</small
                 >
                 <small v-if="task.batch?.destination" class="mono"
                   >导出目录：{{ task.batch.destination }}</small

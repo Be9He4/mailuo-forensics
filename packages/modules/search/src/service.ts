@@ -76,6 +76,10 @@ export class SearchService {
     this.evidence.require(evidenceId);
     return this.repository.listSearches(evidenceId);
   }
+  historyPage(evidenceId: string, page: number, pageSize: number) {
+    this.evidence.require(evidenceId);
+    return this.repository.pageSearches(evidenceId, page, pageSize);
+  }
   private require(id: string) {
     const run = this.repository.getSearch(id);
     invariant(run, 'SEARCH_NOT_FOUND', '搜索记录不存在');

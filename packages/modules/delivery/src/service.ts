@@ -286,15 +286,12 @@ export class DeliveryService {
     private readonly tool: Record<string, unknown>,
   ) {}
   prepare(caseId: string): DeliveryInfo {
-    const rows = this.repository.deliveryRows(caseId);
-    if (!rows.records.some((r) => r.table === 'cases'))
-      throw new AppError('CASE_NOT_FOUND', '案件不存在');
     const snapshot: DeliverySnapshot = {
       formatVersion: '1.0.0',
       snapshotId: this.id(),
       caseId,
       generatedAt: this.now(),
-      tool: { ...this.tool, databaseVersion: rows.schemaVersion },
+      tool: { ...this.tool },
       sections: Object.fromEntries(
         deliverySections.map((s) => [s, [] as DeliveryEntry[]]),
       ) as DeliverySnapshot['sections'],
@@ -309,9 +306,11 @@ export class DeliveryService {
         state: 'gap',
         data: { message },
       });
-    for (const row of rows.records) {
-      const original = parseLosslessJson(row.text) as Record<string, any>;
-      if (original.caseId !== undefined && original.caseId !== caseId) continue;
+    let foundCase = false;
+    snapshot.tool.databaseVersion = this.repository.visitDeliveryRows(caseId, (row) => {
+      if (row.table === 'cases') foundCase = true;
+      const original = parseLosslessJson(row.projectedText ?? row.text) as Record<string, any>;
+      if (original.caseId !== undefined && original.caseId !== caseId) return;
       const data = pickClean(original, fields[row.table] ?? []) as Record<string, any>;
       if (row.table === 'evidence' && typeof data.sourceFingerprint === 'string')
         data.sourceFingerprint = parseLosslessJson(data.sourceFingerprint);
@@ -423,7 +422,8 @@ export class DeliveryService {
         gap(entry, '单文件导出未核验通过或缺少核验记录');
       snapshot.sections[section].push(entry);
       snapshot.states[entry.state] = (snapshot.states[entry.state] ?? 0) + 1;
-    }
+    });
+    if (!foundCase) throw new AppError('CASE_NOT_FOUND', '案件不存在');
     const batches = new Map<string, DeliveryEntry[]>();
     for (const entry of snapshot.sections.fileOperations) {
       const batch = entry.data.batch as { id?: string } | undefined;

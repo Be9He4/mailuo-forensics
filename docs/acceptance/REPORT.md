@@ -16,7 +16,7 @@
 | P0-06 WI真实结构 | unaccepted | 3/3 | pending | wi-offline-evtx、wi-offline-report、wi-offline-desktop | 三个保存EVTX的文件读取与应用诊断已验证。采集仍为partial；未提权，原5错误／2缺口保留；13条其余事件未做EVTX字段差分，9条单向匹配不证明完整性；不能再采集来绕过旧失败 |
 | P0-07 格式／样本 | unaccepted | 2/2 | pending | p0-02-lc-forensic-fixtures、p0-02-lc-usn-window | 自有NTFS含稀疏非驻留USN V3、结构预览、加密卷和线性RAID已有限定证据。真实Windows创建4Kn、其他凭据／父链和其余格式待验收。 |
 | P0-08 系统／驱动／EVTX | unaccepted | 未登记场景 | pending | 待关联 | 其他Windows／Server、管理员、7未导出通道、驱动安装／挂载均未验收；需专用环境，不擅自提升本机权限 |
-| P0-09 性能 | unaccepted | 10/10 | pending | p0-09-source-scale-50gib、p0-09-index-scale-1000000、p0-09-index-scale-visible-results、p0-09-source-scale-100gib、p0-09-sequential-reads | 50／100 GiB、百万FAT32页面P95及同卷限流通过。八小时运行完成 240 轮，功能与清理通过。限制内存任务历史后的短程对照仍观察到 Electron 主、渲染进程私有内存增长，长时场景未计通过。200 GiB、跨卷、异盘、复合存储、自动建索引、冷启动及干净环境仍待验。 |
+| P0-09 性能 | unaccepted | 10/10 | pending | p0-09-source-scale-50gib、p0-09-index-scale-1000000、p0-09-index-scale-visible-results、p0-09-source-scale-100gib、p0-09-sequential-reads | 50／100 GiB、百万FAT32页面P95及同卷限流通过。八小时运行完成 240 轮，功能与清理通过。[Linux WSLg 两组各 40 轮](DESKTOP-SOAK-0.10.0.md#2026-11-30-linux-wslg40-轮修复前后对照)显示主、渲染私有驻留内存斜率下降，主进程仍有正斜率；修复后的 Windows 八小时长时场景待复跑。200 GiB、跨卷、异盘、复合存储、自动建索引、冷启动及干净环境仍待验。 |
 | P0-10 采集／处置 | unaccepted | 4/4 | pending | wi-offline-evtx、wi-offline-report、wi-offline-desktop、p0-10-wi-failure-20261117 | 保存EVTX、固定／候选失败与BITS差分、取消／缺输出及生产桌面报告已验。固定版本已知差异继续保留；真实数据源和逐项处置待验。 |
 | P1-01 壳层设计 | unaccepted | 未登记场景 | pending | 待关联 | 完整页面、无障碍、其他系统及真实数据原GUI全流程仍未验收 |
 | P1-02 桥接 | accepted | 4/4 | complete | p1-02-bridge-desktop、p1-02-bridge-protocol | 生产桥接四场景验收通过。进程路径由本地配置指定，握手核对协议兼容性。其他Windows及安装分发由各自门槛验收。 |

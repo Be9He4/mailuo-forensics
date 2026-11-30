@@ -32,29 +32,39 @@ import type {
   TaskRecord,
   Workspace,
 } from '@contracts';
+import electronPath from 'electron';
+import { instrumentMain, linuxProcesses, slope } from './desktop-soak-linux';
 import { syntheticFat12 } from './synthetic-fat12';
 
+const linux = process.argv[2] === '--linux-memory';
 const pilot = process.argv[2] === '--pilot';
 const diagnostic = process.argv[2] === '--history-diagnostic' ? process.argv[3] : undefined;
 const retentionLimit = diagnostic === 'bounded' ? 16 : undefined;
 assert(
-  process.platform === 'win32' &&
-    (process.argv.length === 2 ||
-      (pilot && process.argv.length === 3) ||
-      (process.argv.length === 4 && (diagnostic === 'retain' || diagnostic === 'bounded'))),
+  (linux && process.platform === 'linux' && process.argv.length === 3 && process.env.DISPLAY) ||
+    (process.platform === 'win32' &&
+      (process.argv.length === 2 ||
+        (pilot && process.argv.length === 3) ||
+        (process.argv.length === 4 && (diagnostic === 'retain' || diagnostic === 'bounded')))),
 );
-const cycleCount = diagnostic ? 24 : pilot ? 3 : 240;
-const intervalMs = pilot || diagnostic ? 0 : 120_000;
+const cycleCount = linux ? 40 : diagnostic ? 24 : pilot ? 3 : 240;
+const intervalMs = pilot || diagnostic || linux ? 0 : 120_000;
 const root = await mkdtemp(resolve('.work/desktop-soak-'));
 const runtime = join(root, 'runtime');
+const distSource = linux ? resolve(process.env.MAILUO_SOAK_DIST ?? 'dist') : 'dist';
 const workspace = join(root, 'workspace');
 const outputs = join(root, 'exports');
 const scratch = join(root, 'scratch');
 const cliDir = 'third-party/LovelyCarve/src-tauri/target/debug';
-const cliName = 'lovelycarve-cli.exe';
-const pinned = JSON.parse(
-  (await readFile('artifacts/csv-0.10.0-baseline-hashes.json', 'utf8')).replace(/^\uFEFF/, ''),
-) as { Path: string; Hash: string }[];
+const cliName = linux ? 'lovelycarve-cli' : 'lovelycarve-cli.exe';
+const cliSource = linux
+  ? resolve(process.env.MAILUO_LC_CLI ?? join(cliDir, cliName))
+  : join(cliDir, cliName);
+const pinned = linux
+  ? []
+  : (JSON.parse(
+      (await readFile('artifacts/csv-0.10.0-baseline-hashes.json', 'utf8')).replace(/^\uFEFF/, ''),
+    ) as { Path: string; Hash: string }[]);
 const log = join(root, 'events.ndjson');
 const event = (kind: string, data: Record<string, unknown> = {}) =>
   appendFile(log, JSON.stringify({ kind, time: new Date().toISOString(), ...data }) + '\n');
@@ -84,17 +94,29 @@ await Promise.all(
     mkdir(path, { recursive: true }),
   ),
 );
-await cp('dist', join(runtime, 'dist'), { recursive: true, errorOnExist: true, force: false });
+await cp(distSource, join(runtime, 'dist'), { recursive: true, errorOnExist: true, force: false });
 const copied = [
   'package.json',
   'baseline.lock.json',
   'docs/generated/capabilities.json',
   `${cliDir}/${cliName}`,
-  `${cliDir}/dokan2.dll`,
+  ...(!linux ? [`${cliDir}/dokan2.dll`] : []),
 ];
 await mkdir(join(runtime, cliDir), { recursive: true });
 for (const path of copied)
-  await cp(path, join(runtime, path), { errorOnExist: true, force: false });
+  await cp(
+    path === join(cliDir, cliName).replaceAll('\\', '/') ? cliSource : path,
+    join(runtime, path),
+    { errorOnExist: true, force: false },
+  );
+if (linux) {
+  await cp('engines/runtime/linux-x64', join(runtime, 'engines/runtime/linux-x64'), {
+    recursive: true,
+    dereference: true,
+  });
+  const bundle = join(runtime, 'dist/main.cjs');
+  await writeFile(bundle, instrumentMain(await readFile(bundle, 'utf8')));
+}
 const identityPaths = [
   ...copied,
   ...(await files(join(runtime, 'dist'))).map((path) => relative(runtime, path)),
@@ -102,7 +124,7 @@ const identityPaths = [
 const identities = [];
 for (const path of identityPaths) {
   const hash = await hashFile(join(runtime, path));
-  assert.equal(hash, await hashFile(path), `Runtime copy differs for ${path}`);
+  if (!linux) assert.equal(hash, await hashFile(path), `Runtime copy differs for ${path}`);
   identities.push({ path: path.replaceAll('\\', '/'), sha256: hash });
 }
 if (retentionLimit !== undefined) {
@@ -110,23 +132,23 @@ if (retentionLimit !== undefined) {
   const rel = 'dist/main.cjs';
   const bundle = join(runtime, rel);
   const original = await readFile(bundle, 'utf8');
-  const key = 'return [...this.records.values()].map((record2) => ({ ...record2 })).reverse();';
+  const key = '  list(details = true) {';
   assert.equal(original.split(key).length, 2, 'TaskService.list instrumentation anchor changed');
   const modified = original.replace(
     key,
-    `
+    `${key}
     const settled = [...this.records.values()].filter((row) =>
       !['running', 'cancelling'].includes(row.state));
     for (const row of settled.slice(0, Math.max(0, settled.length - ${retentionLimit}))) {
       this.records.delete(row.id);
+      this.settledOrder.delete(row.id);
     }
-    ${key}
   `,
   );
   await writeFile(bundle, modified);
   identities.find((entry) => entry.path === rel)!.sha256 = await hashFile(bundle);
 }
-for (const name of [cliName, 'dokan2.dll']) {
+for (const name of linux ? [] : [cliName, 'dokan2.dll']) {
   const path = `${cliDir}/${name}`;
   assert.equal(
     identities.find((row) => row.path === path)?.sha256,
@@ -158,13 +180,25 @@ const env = {
   MAILUO_LC_CLI: join(runtime, cliDir, cliName),
   TEMP: scratch,
   TMP: scratch,
+  ...(linux && {
+    TMPDIR: scratch,
+    XDG_CACHE_HOME: join(root, 'xdg-cache'),
+    XDG_CONFIG_HOME: join(root, 'xdg-config'),
+    XDG_DATA_HOME: join(root, 'xdg-data'),
+  }),
   MAILUO_SEQUENTIAL_READ_LIMIT: '1',
 } as Record<string, string>;
 delete env.MAILUO_DEV_URL;
 delete env.ELECTRON_RUN_AS_NODE;
 const startup = performance.now();
 const desktop = await electron.launch({
-  args: [runtime, `--user-data-dir=${join(root, 'profile')}`],
+  args: [
+    runtime,
+    `--user-data-dir=${join(root, 'profile')}`,
+    ...(linux ? ['--js-flags=--expose-gc'] : []),
+  ],
+  ...(linux && { executablePath: String(electronPath) }),
+
   env,
 });
 const mainPid = await desktop.evaluate(() => process.pid);
@@ -181,17 +215,22 @@ type ProcessSample = {
   privateBytes: number;
 };
 async function sampleProcesses(): Promise<ProcessSample[]> {
-  const { stdout } = await exec(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      `$owned = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId = ${mainPid}'); $result = foreach ($idValue in @(${mainPid}) + @($owned.ProcessId)) { $proc = Get-Process -Id $idValue -ErrorAction SilentlyContinue; if ($proc) { @{id=$proc.Id;native=($proc.ProcessName -eq 'lovelycarve-cli');role=$(if ($idValue -eq ${mainPid}) { 'main' } elseif ($proc.ProcessName -eq 'lovelycarve-cli') { 'native' } else { $command = ($owned | Where-Object ProcessId -eq $idValue).CommandLine; if ($command -match '--type=([a-z-]+)') { $Matches[1] } else { 'other' } });handles=$proc.HandleCount;rss=$proc.WorkingSet64;privateBytes=$proc.PrivateMemorySize64} } }; ConvertTo-Json -InputObject @($result) -Compress`,
-    ],
-    { windowsHide: true, timeout: 15_000 },
-  );
-  const processes = JSON.parse(stdout) as ProcessSample[];
+  const processes = linux
+    ? await linuxProcesses(mainPid)
+    : (JSON.parse(
+        (
+          await exec(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              `$owned = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId = ${mainPid}'); $result = foreach ($idValue in @(${mainPid}) + @($owned.ProcessId)) { $proc = Get-Process -Id $idValue -ErrorAction SilentlyContinue; if ($proc) { @{id=$proc.Id;native=($proc.ProcessName -eq 'lovelycarve-cli');role=$(if ($idValue -eq ${mainPid}) { 'main' } elseif ($proc.ProcessName -eq 'lovelycarve-cli') { 'native' } else { $command = ($owned | Where-Object ProcessId -eq $idValue).CommandLine; if ($command -match '--type=([a-z-]+)') { $Matches[1] } else { 'other' } });handles=$proc.HandleCount;rss=$proc.WorkingSet64;privateBytes=$proc.PrivateMemorySize64} } }; ConvertTo-Json -InputObject @($result) -Compress`,
+            ],
+            { windowsHide: true, timeout: 15_000 },
+          )
+        ).stdout,
+      ) as ProcessSample[]);
   assert(processes.some((entry) => entry.id === mainPid));
   for (const entry of processes) observedPids.add(entry.id);
   return processes;
@@ -216,6 +255,7 @@ const summaries: {
   workspaceBytes: number;
   tasks: number;
 }[] = [];
+const memorySeries: Record<string, number[]> = {};
 let startupMs: number | undefined;
 let elapsedMs: number | undefined;
 let workloadFailure: unknown;
@@ -227,7 +267,91 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.getByRole('button', { name: '案件概览', exact: true }).click();
   startupMs = Math.round(performance.now() - startup);
-  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
+  if (linux) assert.equal(electronVersion, '45.0.0');
+  else await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
+  const cdp = linux ? await page.context().newCDPSession(page) : undefined;
+  await cdp?.send('Performance.enable');
+  async function refreshRenderer(evidence?: EvidenceRecord) {
+    await page.evaluate(async (source) => {
+      const container = document.querySelector('#app') as Element & {
+        __vue_app__: {
+          config: {
+            globalProperties: {
+              $pinia: {
+                _s: Map<
+                  string,
+                  { refresh(): Promise<void>; activeCaseId: string; openEvidence(id: string): void }
+                >;
+              };
+            };
+          };
+        };
+      };
+      const store = container.__vue_app__.config.globalProperties.$pinia._s.get('workspace')!;
+      await store.refresh();
+      if (source) {
+        store.activeCaseId = source.caseId;
+        store.openEvidence(source.id);
+      }
+    }, evidence);
+  }
+  async function memorySample() {
+    await delay(150);
+    const preGc = await sampleProcesses();
+    const before = await cdp!.send('Runtime.getHeapUsage');
+    const preMain = await desktop.evaluate(() => process.memoryUsage());
+    await cdp!.send('HeapProfiler.collectGarbage');
+    const main = await desktop.evaluate(({ app, BrowserWindow, ipcMain }) => {
+      const globals = globalThis as typeof globalThis & {
+        gc?: () => void;
+        __mailuoSoakRegistries(): Record<string, number>;
+      };
+      if (!globals.gc) throw new Error('Main GC unavailable');
+      globals.gc();
+      const listeners = Object.fromEntries(
+        Object.entries({
+          ipcEvents: ipcMain,
+          app,
+          webContents: BrowserWindow.getAllWindows()[0].webContents,
+        }).map(([key, emitter]) => [
+          key,
+          emitter.eventNames().reduce((n, name) => n + emitter.listenerCount(name), 0),
+        ]),
+      );
+      const handlers = (ipcMain as typeof ipcMain & { _invokeHandlers: Map<string, unknown> })
+        ._invokeHandlers;
+      return {
+        usage: process.memoryUsage(),
+        heapSpaces: process.getBuiltinModule('node:v8')!.getHeapSpaceStatistics(),
+        activeResources: process.getActiveResourcesInfo().sort(),
+        registries: globals.__mailuoSoakRegistries(),
+        listeners: { ...listeners, ipcHandlers: handlers.size },
+      };
+    });
+    const heap = await cdp!.send('Runtime.getHeapUsage');
+    const { metrics } = await cdp!.send('Performance.getMetrics');
+    const dom = await cdp!.send('Memory.getDOMCounters');
+    const pinia = await page.evaluate(() => {
+      const container = document.querySelector('#app') as Element & {
+        __vue_app__: { config: { globalProperties: { $pinia: { state: { value: unknown } } } } };
+      };
+      return new TextEncoder().encode(
+        JSON.stringify(container.__vue_app__.config.globalProperties.$pinia.state.value),
+      ).byteLength;
+    });
+    return {
+      preGc,
+      preMain,
+      preRenderer: before,
+      main,
+      renderer: {
+        heap,
+        metrics: Object.fromEntries(metrics.map(({ name, value }) => [name, value])),
+        dom,
+        piniaBytes: pinia,
+      },
+    };
+  }
   await event('shell-ready', { startupMs, mainPid, electronVersion, targetSha256, harnessSha256 });
   async function invoke<T>(request: AppRequest): Promise<T> {
     const response: AppResponse = await page.evaluate(
@@ -240,9 +364,11 @@ try {
   async function observe(id: string, predicate: (task: TaskRecord) => boolean) {
     const deadline = performance.now() + 60_000;
     while (performance.now() < deadline) {
-      const task = (await invoke<Workspace>({ operation: 'workspace.get' })).tasks.find(
-        (entry) => entry.id === id,
-      );
+      const task = linux
+        ? await invoke<TaskRecord | null>({ operation: 'tasks.get', taskId: id })
+        : (await invoke<Workspace>({ operation: 'workspace.get' })).tasks.find(
+            (entry) => entry.id === id,
+          );
       assert(task);
       if (predicate(task)) return task;
       await delay(15);
@@ -259,7 +385,7 @@ try {
   async function source(path: string) {
     const c = await invoke<CaseRecord>({
       operation: 'cases.create',
-      name: 'SYNTHETIC DESKTOP SOAK',
+      name: linux ? `SOAK ${basename(path)}` : 'SYNTHETIC DESKTOP SOAK',
     });
     return invoke<EvidenceRecord>({ operation: 'evidence.addNative', caseId: c.id, path });
   }
@@ -276,7 +402,7 @@ try {
   for (let cycle = 1; cycle <= cycleCount; cycle++) {
     const scheduled = started + (cycle - 1) * intervalMs;
     if (scheduled > performance.now()) await delay(scheduled - performance.now());
-    if (!pilot && !diagnostic)
+    if (!pilot && !diagnostic && !linux)
       assert(
         performance.now() - scheduled < intervalMs,
         'Host interruption missed a load interval',
@@ -377,7 +503,7 @@ try {
       cancelled.id,
       (task) =>
         terminal(task) ||
-        (!((pilot || diagnostic) && cycle === cycleCount) && BigInt(task.progress) > 0n),
+        (!((pilot || diagnostic || linux) && cycle === cycleCount) && BigInt(task.progress) > 0n),
     );
     await invoke({ operation: 'tasks.cancel', taskId: cancelled.id });
     const cancelledResult = await observe(cancelled.id, terminal);
@@ -389,6 +515,18 @@ try {
       assert.equal(cancelledResult.result, sampleHashes.large);
       committedBeforeCancellation++;
     }
+    let activeMemory: Awaited<ReturnType<typeof memorySample>> | undefined;
+    if (linux) {
+      await refreshRenderer(a);
+      const history = page
+        .locator('details')
+        .filter({ has: page.locator('summary').getByText('搜索历史', { exact: true }) })
+        .last();
+      await history.locator(':scope > summary').click();
+      await history.getByRole('button', { name: '查看命中列表', exact: true }).first().waitFor();
+      activeMemory = await memorySample();
+      await page.getByRole('button', { name: '案件概览', exact: true }).click();
+    }
     const running = await sampleProcesses();
     const native = running.filter((entry) => entry.native);
     assert(native.length > 0, 'Fixed CLI was not seen during the cycle');
@@ -399,7 +537,46 @@ try {
       native.every((entry) => absent(entry.id)),
       'A native child survived case close',
     );
+    if (linux) await refreshRenderer();
+    const memory = linux ? await memorySample() : undefined;
     const idle = await sampleProcesses();
+    if (memory) {
+      const track = (prefix: string, counters: Record<string, number>) => {
+        for (const [name, value] of Object.entries(counters))
+          (memorySeries[`${prefix}.${name}`] ??= []).push(value);
+      };
+      track('activeMain', { ...activeMemory!.main.usage });
+      track('activeRendererHeap', activeMemory!.renderer.heap);
+      track('activeRendererDom', activeMemory!.renderer.dom);
+      track(
+        'activePreGc',
+        Object.fromEntries(
+          ['main', 'renderer'].map((role) => [
+            role + 'PrivateBytes',
+            activeMemory!.preGc
+              .filter((p) => p.role === role)
+              .reduce((sum, p) => sum + p.privateBytes, 0),
+          ]),
+        ),
+      );
+      track('main', { ...memory.main.usage });
+      track('mainPreGc', { ...memory.preMain });
+      track('mainRegistries', memory.main.registries);
+      track('mainListeners', memory.main.listeners);
+      track('rendererHeap', memory.renderer.heap);
+      track('rendererDom', memory.renderer.dom);
+      track('rendererStore', { bytes: memory.renderer.piniaBytes });
+      for (const [phase, processes] of [
+        ['preGc', memory.preGc],
+        ['postGc', idle],
+      ] as const)
+        for (const role of ['main', 'renderer'])
+          track(phase, {
+            [role + 'PrivateBytes']: processes
+              .filter((p) => p.role === role)
+              .reduce((sum, p) => sum + p.privateBytes, 0),
+          });
+    }
     assert(!idle.some((entry) => entry.native));
     const cache = await files(join(workspace, 'rich-preview-cache'));
     assert.deepEqual(
@@ -408,9 +585,13 @@ try {
     );
     assert.equal(JSON.parse(await readFile(cache[0], 'utf8')).pid, mainPid);
     assert.deepEqual(await files(join(scratch, 'lovelycarve-snapshots')), []);
+    if (linux) assert.deepEqual(await readdir(scratch), []);
     assert.deepEqual(await readdir(outputs), []);
     assert.deepEqual(errors, []);
-    const state = await invoke<Workspace>({ operation: 'workspace.get' });
+    const state = await invoke<Workspace>({
+      operation: 'workspace.get',
+      ...(linux && { includeStatic: false }),
+    });
     assert(state.tasks.every(terminal));
     if (retentionLimit !== undefined) assert(state.tasks.length <= retentionLimit);
     const entry = {
@@ -432,7 +613,8 @@ try {
       liveNativeChildren: native.length,
       closedNativeChildren: 0,
       cancellationOutcome: cancelledResult.state,
-      ...(diagnostic && { idleProcesses: idle, activeProcesses: running }),
+      ...((linux || diagnostic) && { idleProcesses: idle, activeProcesses: running }),
+      ...(memory && { memory, activeMemory }),
     });
     if (pilot || cycle % 10 === 0)
       console.log(JSON.stringify({ phase: 'cycle-complete', ...entry }));
@@ -466,12 +648,29 @@ try {
   assert(cancelledCycles > 0, 'No cycle reached cancellation before commit');
   assert.equal(cancelledCycles + committedBeforeCancellation, cycleCount);
   assert(!pilot || committedBeforeCancellation > 0, 'Pilot missed the committed outcome');
-  assert(pilot || diagnostic || elapsedMs! >= 8 * 60 * 60_000);
+  assert(pilot || diagnostic || linux || elapsedMs! >= 8 * 60 * 60_000);
   const receipt = {
     kind: 'production-desktop-mixed-workload',
     passed: true,
     pilot,
     ...(diagnostic && { diagnostic, retentionLimit, formalSoak: false }),
+    ...(linux && {
+      diagnostic: 'linux-memory',
+      formalSoak: false,
+      warmupCycles: 10,
+      memoryTrends: Object.fromEntries(
+        Object.entries(memorySeries).map(([metric, values]) => [
+          metric,
+          {
+            first: values[0],
+            last: values.at(-1),
+            min: Math.min(...values),
+            max: Math.max(...values),
+            slopePerCycle: slope(values, 10),
+          },
+        ]),
+      ),
+    }),
     elapsedMs,
     intervalMs,
     cycleCount,
