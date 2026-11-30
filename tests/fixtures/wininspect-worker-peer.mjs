@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { batch2Sources, batch2Stages } from './wininspect-batch2-sources.ts';
 import { linkFileOrJunction } from './file-link.ts';
 
 const [mode, command, ...args] = process.argv.slice(2);
@@ -124,13 +125,18 @@ if (command === '--describe') {
       ? ['access-denied', 'channel-missing', 'truncated', 'parse-failed', 'unsupported', 'error']
       : []),
   ];
+  const scaled = mode === 'diag-batch2-scale';
+  const sources = scaled ? batch2Sources() : statuses.map(status);
+  const diagnosticsJson = JSON.stringify({
+    protocolVersion,
+    runId: mode === 'diag-run-id' ? foreignId : runId,
+    generatedAt: timestamp,
+    sources,
+  });
   const diagnostics = Buffer.from(
-    JSON.stringify({
-      protocolVersion,
-      runId: mode === 'diag-run-id' ? foreignId : runId,
-      generatedAt: timestamp,
-      sources: statuses.map(status),
-    }),
+    scaled
+      ? diagnosticsJson.replaceAll('"18446744073709551615"', '18446744073709551615')
+      : diagnosticsJson,
   );
   let diagnosticsName = 'diagnostics.json';
   if (mode === 'diag-link') {
@@ -140,10 +146,10 @@ if (command === '--describe') {
     atomic(target, diagnostics);
     diagnosticsName = await linkArtifact(target, diagnosticsName, 'diagnostics-link');
   } else atomic(join(root, diagnosticsName), diagnostics);
-  const terminal = frame(3, {
+  const terminal = frame(scaled ? batch2Stages.length + 2 : 3, {
     kind: 'terminal',
     outcome:
-      mode === 'partial'
+      mode === 'partial' || scaled
         ? 'partial'
         : ['failed', 'nonzero-missing'].includes(mode) || mode.startsWith('failed-with-report')
           ? 'failed'
@@ -224,7 +230,26 @@ if (command === '--describe') {
         elevated: null,
       }),
     );
-    const stageLine = line(stage, true);
+    const stageLine = scaled
+      ? Buffer.concat(
+          batch2Stages.map((key, index) => {
+            const issueCount = sources.filter(
+              (row) =>
+                row.stage === key && (row.truncated || !['ok', 'empty'].includes(row.status)),
+            ).length;
+            return line(
+              frame(index + 2, {
+                kind: 'stage',
+                stage: key,
+                status: 'partial',
+                summary: '中文取证',
+                sourceIssues: String(issueCount),
+              }),
+              true,
+            );
+          }),
+        )
+      : line(stage, true);
     const final = line(terminal);
     if (mode === 'wait') {
       const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], {

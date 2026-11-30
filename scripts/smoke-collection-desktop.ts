@@ -5,6 +5,11 @@ import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { SqliteWorkspaceRepository } from '@adapters/sqlite';
 import { AcquisitionService } from '@modules/acquisition/src/service';
+import {
+  batch2Sources,
+  batch2WideCount,
+  batch2LongDetail,
+} from '../tests/fixtures/wininspect-batch2-sources';
 import { syntheticReport } from '../tests/report-fixture';
 import { observeReportIpc, hold, release, waitHeld } from '../tests/report-ipc-timing';
 import { writeFile } from 'node:fs/promises';
@@ -44,7 +49,7 @@ repo.saveCollectionJob({
   finishedAt: '2026-10-28T00:01:00Z',
   exitCode: 0,
   reportId: report.id,
-  issues: ['合成夹具：部分通道读取受限'],
+  issues: Array.from({ length: 50 }, (_, index) => `合成任务告警 ${index + 1}`),
   completedStages: ['主机信息'],
   executableSha256: '0'.repeat(64),
   worker: {
@@ -79,6 +84,7 @@ repo.saveCollectionJob({
           code: '1460',
           detail: '合成夹具：查询达到时间上限',
         },
+        ...batch2Sources(),
       ],
     },
   },
@@ -97,11 +103,14 @@ const errors: string[] = [];
 try {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.getByRole('button', { name: '现场采集', exact: true }).click();
+  const legacyDisclosure = page.getByText('查看本机现场采集', { exact: true });
+  if (await legacyDisclosure.isVisible()) await legacyDisclosure.click();
   await page.locator('.collection-card').waitFor();
   await page.locator('.collection-card').click();
   assert.equal(await page.getByRole('button', { name: '查看本次报告' }).count(), 1);
-  await page.getByText('逐源诊断 · 3 个结果 / 2 项受限', { exact: true }).click();
+  await page.getByText('逐源诊断 · 1283 个结果 / 1042 项受限', { exact: true }).click();
   const sources = page.getByRole('list', { name: '逐源诊断结果' });
+  await page.getByLabel('诊断阶段').selectOption('event_log');
   assert.equal(await sources.getByRole('listitem').count(), 2);
   const diagnostics = await sources.innerText();
   for (const value of [
@@ -114,9 +123,35 @@ try {
     '合成夹具：查询达到时间上限',
   ])
     assert.ok(diagnostics.includes(value), value);
-  await page.getByLabel('仅看受限项').uncheck();
+  await page.getByLabel('诊断状态').selectOption('all');
   assert.equal(await sources.getByRole('listitem').count(), 3);
-  assert.ok((await sources.innerText()).includes('可读，无符合条件的记录'));
+  assert.ok((await sources.innerText()).includes('可读，无记录'));
+  await page.getByLabel('诊断阶段').selectOption('baseline');
+  const next = page.getByRole('button', { name: '下一页诊断' });
+  assert.equal(await sources.getByRole('listitem').count(), 24);
+  assert.ok((await sources.innerText()).includes(batch2WideCount));
+  for (let i = 0; i < 6; i++) await next.click();
+  assert.equal(await next.isDisabled(), true);
+  assert.equal(await sources.getByRole('listitem').count(), 16);
+  assert.ok((await sources.innerText()).includes(batch2LongDetail));
+  await page.getByLabel('诊断状态').selectOption('access-denied');
+  assert.equal(await sources.getByRole('listitem').count(), 20);
+  assert.ok(
+    (await sources.getByRole('listitem').first().innerText()).includes('synthetic/baseline/2'),
+  );
+  assert.ok((await sources.innerText()).includes('错误或原因码 5'));
+  await page.getByLabel('诊断状态').selectOption('all');
+  assert.ok(
+    (await sources.getByRole('listitem').first().innerText()).includes('synthetic/baseline/0'),
+  );
+  const warnings = page.locator('.job-warnings');
+  await warnings.getByText('任务告警（50）', { exact: true }).click();
+  const nextWarning = warnings.getByRole('button', { name: '下一页告警' });
+  await nextWarning.click();
+  await nextWarning.click();
+  assert.equal(await nextWarning.isDisabled(), true);
+  assert.ok((await warnings.innerText()).includes('合成任务告警 50'));
+  await warnings.getByText('任务告警（50）', { exact: true }).click();
   assert.equal(await page.getByLabel('采集最近天数').inputValue(), '1');
   assert.equal(await page.getByLabel('采集附件包', { exact: true }).isChecked(), false);
   assert.equal(await page.getByLabel('额外导出 EVTX').isEnabled(), false);
@@ -145,7 +180,8 @@ try {
         pageErrors: [],
         checks: [
           'synthetic persisted history renders through production IPC',
-          'structured diagnostics: filters, status, count, truncation, code and detail',
+          '1,283 structured diagnostics: stage/status filter, bounded DOM, tail page, exact u64, long detail',
+          'paginated task warnings',
           'default days/JSON and EVTX dependency',
           'late history response suppressed after case switch',
           'synthetic screenshot only',

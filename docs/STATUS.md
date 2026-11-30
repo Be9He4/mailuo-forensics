@@ -1,5 +1,28 @@
 # 开发状态
 
+<a id="wi-w2-batch2"></a>
+
+### WI W2（第 2 批）：按实际读取记录 WI01–WI09 来源
+
+**2026-11-30 · 已锁定源码补丁，未切换生产 Worker 二进制。** 第 28 份补丁 [wininspect-w2-batch2-diagnostics.patch](../third-party/patches/wininspect-w2-batch2-diagnostics.patch) 用实际 API／文件／注册表读取替换第 1 批的占位行。Wire 1.0.0、阶段键、状态枚举、`ScanReport` 顶层、`responseActions: false` 和 SQLite schema v10 不变。
+
+| 阶段 | 本批接入的来源 |
+| --- | --- |
+| WI01 host | CurrentVersion 系统版本及安装时间、注册表时区、架构／用户／用户域和主机名环境回退、网卡／网关／地址、当前令牌提升、Defender、SecurityCenter2 及实时防护注册表回退 |
+| WI02 process | Toolhelp 枚举后进程映像路径、令牌账户／SID、命令行、创建时间、工作集、内嵌和编录 Authenticode 验证；进程句柄失败保留 Win32 码，命令行保留不能拆分的 NTSTATUS |
+| WI03 network | DNS 客户端缓存表、本地缓存记录读取（不发网络查询）、CNAME 归并及链上限 |
+| WI04 persistence | 服务配置值／最后写入时间、ServiceDll、服务签名；Run／RunOnce／StartupApproved、Winlogon、IFEO／SilentProcessExit、AppInit、LSA、BootExecute、启动目录和 .lnk；辅助功能、Netsh、COM、WMI 消费者／筛选器／绑定、ROOT 证书；故障恢复命令、登录／GPO 脚本、PowerShell 配置脚本、Session Manager、KnownDLLs／WOW64、打印监视器、时间提供程序、Active Setup、文件关联、屏保、端口转发、防火墙规则 |
+| WI05 account | 逐字段记录 WTS 用户、域、客户端名称和客户端地址；后 3 项只查询有用户的会话 |
+| WI06 event_log | 保留第 1 批的通道查询及显式 EVTX 导出诊断 |
+| WI07 file | Prefetch 文件时间和属性、受限落地／Web 目录、Recent 与 .lnk、Hosts、PSReadLine、ADS／Zone.Identifier／PE 文件头、BAM、RunMRU、RDP 外连、软件、USBSTOR、CIM 卷影／卷映射及 QueryDosDeviceW 盘符映射 |
+| WI08 registry | ShimCache、UserAssist、MuiCache、RecentDocs、TypedPaths、WordWheelQuery、LastVisitedPidlMRU、NetworkList、MountPoints2、Office、Sysinternals |
+| WI09 baseline | 逐项记录实际查询的策略／本机注册表值（含日志容量、保留、归档和服务启动配置）；已加载用户 hive、NetBT、Defender 排除项、HotFix、DeviceGuard、BitLocker、Defender 模式／首选项；复用主机、账户、服务与卷影来源的原诊断，不从快照默认值推断读取成功 |
+
+- **范围限制：** Worker 不调用会在运行目录外写文件的 `secedit`（`CHECK_UNKNOWN`），也不枚举按需进程模块（`NOT_APPLICABLE`）。WindowsApps 签名目录推断、未识别的 ShimCache 格式和缺少前置读取结果仍显式报原因；确认不适用的域成员、RDP、Defender 主防护或锁定时长检查使用 `NOT_APPLICABLE`。受限源仍计入阶段 `sourceIssues`，有权威报告时终态为 `partial`。
+- **桌面：** 逐源诊断默认查看受限项，支持阶段与状态组合筛选，每页 24 项，可翻到末项；条数仍显示无损十进制字符串，长详情可换行。任务告警单独分页。旁车完整保存在现有 SQLite 任务 JSON。
+- **验证：** 28 份补丁、121 个不同文件通过固定提交及干净 CRLF 逐阶段回放。Linux 纯 Rust 合成测试 4 项通过；Windows x64 MSVC **目标类型检查**通过（Worker 与测试代码），未链接或运行 Windows Worker。旧 GUI 跨目标检查在 `stacker` 需要 Windows SDK 的 `windows.h` 时停止；Windows Release Worker、旧 GUI 构建与普通／管理员令牌真实来源矩阵仍待验证。本轮未运行宿主／VM 现场采集、全盘扫描或处置。
+- **应用验证：** [pnpm check](../.work/wi-w2-batch2/pnpm-check.log) 通过（595 通过、19 跳过，含生产构建）。合成 IPC 验证 1,280 条旁车来源、8 阶段受限计数、阈外 u64 与 SQLite 重开无损回读；[Electron 45.0.0 合成回归](../.work/wi-w2-batch2/collection-0.10.0-synthetic-desktop.json) 用 1,283 条来源实测组合筛选、逐页翻至末项、完整长说明及任务告警分页，无页面错误。[界面截图](../.work/wi-w2-batch2/collection-0.10.0-synthetic.png)。
+
 ### VM-3B：只读与合成验证通过，管理员真机矩阵未运行
 
 **VM-3B 部分验证（2026-11-28，`main` 的 `22af121`）：** 强制原生构建的 Electron 45.0.0 在只读案件模式拦截了 10 个处置 IPC 请求，合成离线报告 SHA-256 前后一致，未暴露报告处置快捷入口。合成端口通过三模式门禁、二次确认、`partial`、审计失败分报和采集模式审计回看；两个桌面探针均无页面异常。强制原生 `pnpm check`（609 通过、3 跳过）、固定上游校验及 27 份补丁 CRLF 回放均通过。执行端仍为普通令牌，`net use` 仍列出不可用的 VMware `Z:` 映射；管理员处置闭环和 WI14 真机矩阵未运行（0／19），未创建真实处置哑对象。 [回执和截图索引](../.work/vm-wi-w4-response-20261128/vm-3b-200020831/vm-3-acceptance.json)
@@ -108,6 +131,8 @@ W4-2A 未整体通过：待实现原生目标签发、防火墙规则库存、15
 **待隔离 Windows 测试机验收：** 现场文本／任务 XML 附件、整通道 EVTX 导出及实际写失败。本轮不运行宿主现场采集、全盘扫描或处置。
 
 ### WI W2（第 1 批）：逐源采集诊断
+
+> 本节保留第 1 批验收时的状态；占位来源的后续实现见 [WI W2 第 2 批](#wi-w2-batch2)。
 
 **2026-11-27 · Windows x64 候选已构建并通过合成回归；现场权限矩阵待隔离 VM。** Worker 从实际采集调用记录逐源结果，不从报告空数组推断读取成功。事件区分无命中、拒读、缺失／停用、读不全、解析失败和其他错误，保留 Win32 原始码。任何非 `ok`／`empty` 或 `truncated: true` 使有权威报告的终态为 `partial`；按旁车受限行计算阶段 `sourceIssues`，请求附件时等待 EVTX／附件发布后再终结相关阶段。GUI／`--json` 的 `ScanReport` 顶层和默认 `WindowsCollector` 未切换，schema v10 不变；`responseActions: false`。
 

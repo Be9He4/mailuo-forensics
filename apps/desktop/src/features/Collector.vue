@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount } from 'vue';
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import type { CollectionJob } from '../../../../packages/contracts/src/index';
 import CollectionDiagnostics from './CollectionDiagnostics.vue';
+import { collectionDetailPage } from './collection-diagnostics';
 import { invoke } from '../lib/bridge';
 import { formatDisplayTime } from '../lib/format';
 import { useWorkspace } from '../stores/workspace';
@@ -15,6 +16,18 @@ const attachments = ref(false);
 const evtx = ref(false);
 const rows = ref<CollectionJob[]>([]);
 const selected = ref<CollectionJob | null>(null);
+const warningsOpen = ref(false);
+const warningPage = ref(0);
+const warnings = computed(() =>
+  collectionDetailPage(selected.value?.issues ?? [], warningPage.value),
+);
+watch(
+  () => selected.value?.id,
+  () => {
+    warningsOpen.value = false;
+    warningPage.value = 0;
+  },
+);
 const error = ref('');
 const log = ref('');
 const stream = ref<'stdout' | 'stderr'>('stdout');
@@ -250,16 +263,40 @@ function turn(delta: number) {
         :key="selected.id"
         :diagnostics="selected.worker.diagnostics"
       />
-      <details v-if="selected.worker?.diagnostics && selected.issues.length" class="job-warnings">
+      <details
+        v-if="selected.worker?.diagnostics && selected.issues.length"
+        :key="selected.id"
+        class="job-warnings"
+        @toggle="warningsOpen = ($event.currentTarget as HTMLDetailsElement).open"
+      >
         <summary>任务告警（{{ selected.issues.length }}）</summary>
-        <UiCallout
-          v-for="(issue, i) in selected.issues"
-          :key="i"
-          tone="warn"
-          style="margin-top: 8px"
-        >
-          {{ issue }}
-        </UiCallout>
+        <template v-if="warningsOpen">
+          <nav v-if="warnings.pageCount > 1" class="collector-pagination" aria-label="任务告警分页">
+            <button
+              class="button small"
+              :disabled="warnings.index === 0"
+              @click="warningPage = warnings.index - 1"
+            >
+              上一页告警
+            </button>
+            <span class="muted">第 {{ warnings.index + 1 }} / {{ warnings.pageCount }} 页</span>
+            <button
+              class="button small"
+              :disabled="warnings.index === warnings.pageCount - 1"
+              @click="warningPage = warnings.index + 1"
+            >
+              下一页告警
+            </button>
+          </nav>
+          <UiCallout
+            v-for="(issue, i) in warnings.rows"
+            :key="i"
+            tone="warn"
+            style="margin-top: 8px; overflow-wrap: anywhere"
+          >
+            {{ issue }}
+          </UiCallout>
+        </template>
       </details>
       <template v-else>
         <UiCallout

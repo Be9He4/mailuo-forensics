@@ -72,9 +72,17 @@ stdout 每行一个 UTF-8 JSON 对象，无 BOM、空行或非协议正文；每
 }
 ```
 
-`ok` 表示读取正常，`empty` 表示**可读但无记录**。不可读、不存在、读不全或不能解释的源分别使用 `access-denied / channel-missing / truncated / parse-failed / unsupported / error`；记录实际原因，不用零条记录替代状态。任何非 `ok` / `empty` 状态或 `truncated: true` 都令有权威报告的运行成为 `partial`。
+`ok` 表示实际读取到记录，`empty` 表示**成功读取但无记录**（或实际查询确认可选位置未配置）。访问被拒绝、日志通道不存在或未启用、读不全、数据格式不符、无法执行或确认的读取及其他故障，分别使用 `access-denied / channel-missing / truncated / parse-failed / unsupported / error`；记录实际原因，不用零条记录替代状态。任何非 `ok` / `empty` 状态或 `truncated: true` 都令有权威报告的运行成为 `partial`。
 
 W2 的事件源按通道及查询区分。条数是该查询成功解析的事件数（报告进一步筛选、归并之前），不是全通道计数。同一查询可因不同故障生成多行。Win32 错误码以十进制字符串保留，无法拆出 Win32 编码的 HRESULT 保留十六进制。Wire 1.0.0 用 `unsupported` 配合 `CHECK_UNKNOWN` 或 `NOT_APPLICABLE` 表达基线未知或已确认不适用，未扩展状态枚举。Worker 的阶段终结帧 `sourceIssues` 按该阶段旁车中的受限行计数；若请求附件，事件和研判阶段先发 `running`，等 EVTX／附件结果确定后再发终结帧。
+
+### 第 2 批：阶段如何记录读取结果
+
+新增来源清单见 [WI W2（第 2 批）](../STATUS.md#wi-w2-batch2)。同一阶段对多个 PID、文件或用户 hive 的重复读取按稳定的来源 ID 汇总；`recordCount` 是读取观测的条数（例如返回的策略值、枚举条目或元数据），不是报告数组长度或不同对象的总数。复合来源可同时保留已读条数和错误；主错误保留原始 Win32 十进制码／不能拆分的十六进制 HRESULT，NT 查询保留十六进制 NTSTATUS，附加失败类型／代码可在说明中给出。API 未提供可靠错误码时不造码。事件通道仍允许同一查询有多行。
+
+基线注册表行使用 `registry/<hive>/<path>/<value>`，HKU 的 SID 用 `<SID>` 聚合；复用已采集来源的行使用 `snapshot/<stage>/<sourceId>`，保留原读取状态。缺少前置结果时不把基线默认值当作读取成功。Worker 不运行会在运行目录外写入的 `secedit`（`CHECK_UNKNOWN`）；按需进程模块不属于此命令（`NOT_APPLICABLE`）。后者与已确认不适用的基线检查一样，仍计作受限项。阶段与终态按**旁车行**计算受限数，截断标记与非成功状态同时出现只计一次。
+
+桌面以同一旁车筛选阶段和状态，再按每页 24 行显示，默认优先查看受限项。分页只影响渲染；完整来源、十进制条数和详情仍经回读校验存入现有 SQLite 任务 JSON。第 28 份补丁验证到源码回放、合成路径和 Worker Windows x64 目标类型检查；Windows Release 构建和真实源权限矩阵仍待验收，现有生产可执行文件锁不变。
 
 ## 原子发布与导入判定
 

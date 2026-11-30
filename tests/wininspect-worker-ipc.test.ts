@@ -20,6 +20,11 @@ import { AcquisitionService } from '@modules/acquisition/src/service';
 import { BundleImportService } from '@modules/acquisition/src/bundle';
 import { CollectionService } from '@modules/acquisition/src/collection';
 import { syntheticReport } from './report-fixture';
+import { batch2Sources, batch2Stages } from './fixtures/wininspect-batch2-sources';
+import {
+  collectionDetailPage,
+  filterCollectionSources,
+} from '../apps/desktop/src/features/collection-diagnostics';
 import { linkFileOrJunction } from './fixtures/file-link';
 
 const peer = resolve('tests/fixtures/wininspect-worker-peer.mjs');
@@ -617,6 +622,35 @@ it('blocks launch when the reparse-point check rejects a prepared directory', as
   expect(checkReparsePoints).toHaveBeenCalledWith(join(f.root, 'collection-runs'), []);
   expect(f.launches).toEqual([]);
   noImports(f);
+});
+
+it('retains all 1,280 batch 2 observations across IPC, filtering, pagination and SQLite reopen', async () => {
+  const f = await fixture('diag-batch2-scale');
+  const published: Record<string, string | undefined> = {};
+  const result = await run(f, create(f), controller().signal, (job) => {
+    const progress = job.worker?.progress;
+    if (progress?.kind === 'stage') published[progress.stage] = progress.sourceIssues;
+  });
+  expect(result.state).toBe('partial');
+  expect(result.worker?.terminal?.outcome).toBe('partial');
+  expect(published).toEqual(Object.fromEntries(batch2Stages.map((stage) => [stage, '130'])));
+  const restarted = f.reopen().getCollectionJob(f.caseId, result.id)!;
+  const rows = restarted.worker?.diagnostics?.sources;
+  expect(rows).toEqual(batch2Sources());
+  expect(restarted.reportId).toBe(result.reportId);
+  const restricted = filterCollectionSources(rows!, 'baseline', 'issues');
+  expect(restricted).toHaveLength(130);
+  const first = collectionDetailPage(restricted, 0);
+  expect(first.rows).toHaveLength(24);
+  const allPages = Array.from(
+    { length: first.pageCount },
+    (_, i) => collectionDetailPage(restricted, i).rows,
+  ).flat();
+  expect(allPages).toEqual(restricted);
+  expect(allPages.at(-1)?.code).toBe('0x8004100E');
+  const denied = filterCollectionSources(rows!, 'baseline', 'access-denied');
+  expect(denied).toHaveLength(20);
+  expect(collectionDetailPage(denied, 5).index).toBe(0);
 });
 
 it.each(['collection.json', 'diagnostics.json', 'bundle'])(

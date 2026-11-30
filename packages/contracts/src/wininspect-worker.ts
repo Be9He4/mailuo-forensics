@@ -171,6 +171,17 @@ export const wiWorkerEventSchema = z
       ctx.addIssue({ code: 'custom', path: ['report'], message: '终态缺少报告引用' });
   });
 
+export const wiWorkerSourceStatusSchema = z.enum([
+  'ok',
+  'empty',
+  'access-denied',
+  'channel-missing',
+  'truncated',
+  'parse-failed',
+  'unsupported',
+  'error',
+]);
+
 export const wiWorkerDiagnosticsSchema = z
   .object({
     protocolVersion,
@@ -182,16 +193,7 @@ export const wiWorkerDiagnosticsSchema = z
           stage: wiWorkerStageSchema,
           sourceId: shortText,
           label: shortText,
-          status: z.enum([
-            'ok',
-            'empty',
-            'access-denied',
-            'channel-missing',
-            'truncated',
-            'parse-failed',
-            'unsupported',
-            'error',
-          ]),
+          status: wiWorkerSourceStatusSchema,
           recordCount: nativeUnsigned.optional(),
           truncated: z.boolean().optional(),
           code: shortText.optional(),

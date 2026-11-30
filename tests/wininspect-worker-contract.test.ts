@@ -6,7 +6,9 @@ import {
   wiWorkerEventSchema,
   wiWorkerRelativePathSchema,
   wiWorkerStageLabels,
+  wiWorkerSourceHasIssue,
 } from '@contracts';
+import { batch2Sources } from './fixtures/wininspect-batch2-sources';
 import { WinInspectWorkerStream } from '@adapters/wininspect-worker-stream';
 const id = randomUUID();
 const timestamp = '2026-11-26T01:02:03.123456789+08:00';
@@ -147,4 +149,12 @@ it('rejects fractional wire numbers that JavaScript would round to an integer', 
   expect(() =>
     stream.push(Buffer.from(started.replace('"seq":1', '"seq":1.00000000000000001') + '\n')),
   ).toThrow('JSON 无效');
+});
+
+it('preserves all batch 2 source classes and counts without a row-count cap or numeric coercion', () => {
+  const sources = batch2Sources();
+  const result = wiWorkerDiagnosticsSchema.parse({ ...diagnostics, sources });
+  expect(result.sources).toEqual(sources);
+  expect(result.sources.filter(wiWorkerSourceHasIssue)).toHaveLength(1040);
+  expect(result.sources[0].recordCount).toBe('18446744073709551615');
 });
