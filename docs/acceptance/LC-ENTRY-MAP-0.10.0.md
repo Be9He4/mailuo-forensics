@@ -10,6 +10,8 @@
 
 LC-011、LC-090～097 的 E6-C 桌面入口与 Windows 受控验收见[开发状态](../STATUS.md#e6-cwindows-物理磁盘与只读挂载)。下表仍保留首批核心运行轨迹。
 
+27 条独立 CLI 的实测命令、前置条件及终端排除说明见[独立 CLI 核查](LC-NATIVE-CLI-0.10.0.md)。
+
 | ID | 原生符号或处理器 | CLI | 映射 | 应用引用 | 首批核心操作 | 复核状态 |
 | --- | --- | --- | --- | --- | --- | --- |
 | LC-001 | commands::analysis::bcp::bcp_catalog | bcp tables list | direct | packages/adapters/src/native-bcp.ts:109 | 未列入首批 | 已关联限定证据，完整变体待验收 |
@@ -165,33 +167,33 @@ LC-011、LC-090～097 的 E6-C 桌面入口与 Windows 受控验收见[开发状
 | LC-151 | commands::casework::case_snapshot::snapshot_build | indexes create | direct | packages/adapters/src/native-search.ts:186 | searches.start | 本轮真实CLI轨迹覆盖的命令已记录，完整变体待验收 |
 | LC-152 | commands::casework::case_snapshot::snapshot_list | indexes list | direct | packages/adapters/src/native-bitlocker.ts:118、packages/adapters/src/native-search.ts:174、packages/adapters/src/native-search.ts:196、packages/adapters/src/native-search.ts:339 | searches.start | 本轮真实CLI轨迹覆盖的命令已记录，完整变体待验收 |
 | LC-153 | commands::casework::case_snapshot::snapshot_drop | indexes delete | direct | 待定位 | 未列入首批 | 已核对入口和验证前提，待实际验证 |
-| LC-NATIVE-001 | schema | schema | native-cli | 独立CLI | 未列入首批 | 独立CLI已实测，桌面端无调用 |
-| LC-NATIVE-002 | complete | complete | native-cli | 独立CLI | 未列入首批 | 独立CLI已实测，桌面端无调用 |
-| LC-NATIVE-003 | tools | tools | native-cli | 待定位 | 未列入首批 | 固定CLI已作限定实测，完整能力待验收 |
-| LC-NATIVE-004 | session | session | native-cli | packages/adapters/src/lovelycarve.ts:59 | 未列入首批 | JSONL传输已实测，完整协议待验收 |
-| LC-NATIVE-005 | shell | shell | native-cli | 待定位 | 未列入首批 | 已核对入口和验证前提，待实际验证 |
-| LC-NATIVE-006 | cli-search | cli search | native-cli | 待定位 | 未列入首批 | 固定CLI已作限定实测，完整能力待验收 |
-| LC-NATIVE-007 | docs-search | docs search | native-cli | 待定位 | 未列入首批 | 固定CLI已作限定实测，完整能力待验收 |
-| LC-NATIVE-008 | docs-list | docs list | native-cli | 待定位 | 未列入首批 | 固定CLI已作限定实测，完整能力待验收 |
-| LC-NATIVE-009 | docs-get | docs get | native-cli | 待定位 | 未列入首批 | 固定CLI已作限定实测，完整能力待验收 |
-| LC-NATIVE-010 | sessions-open | sessions open | native-cli | 待定位 | 未列入首批 | 已核对入口和验证前提，待实际验证 |
-| LC-NATIVE-011 | sessions-attach | sessions attach | native-cli | 待定位 | 未列入首批 | 已核对入口和验证前提，待实际验证 |
-| LC-NATIVE-012 | sessions-get | sessions get | native-cli | 待定位 | 未列入首批 | 已核对入口和验证前提，待实际验证 |
-| LC-NATIVE-013 | sessions-list | sessions list | native-cli | 待定位 | 未列入首批 | 已核对入口和验证前提，待实际验证 |
-| LC-NATIVE-014 | sessions-close | sessions close | native-cli | 待定位 | 未列入首批 | 已核对入口和验证前提，待实际验证 |
-| LC-NATIVE-015 | sessions-serve | sessions serve | native-cli | 待定位 | 未列入首批 | 已核对入口和验证前提，待实际验证 |
-| LC-NATIVE-016 | context-use | context use | native-cli | 待定位 | 未列入首批 | 自有样本限定CLI差分通过，完整契约待验收 |
-| LC-NATIVE-017 | context-get | context get | native-cli | 待定位 | 未列入首批 | 自有样本限定CLI差分通过，完整契约待验收 |
-| LC-NATIVE-018 | context-set | context set | native-cli | 待定位 | 未列入首批 | 自有样本限定CLI差分通过，完整契约待验收 |
-| LC-NATIVE-019 | timezones-get | timezones get | native-cli | 待定位 | 未列入首批 | 固定CLI已作限定实测，完整能力待验收 |
-| LC-NATIVE-020 | timezones-set | timezones set | native-cli | 待定位 | 未列入首批 | 自有样本限定CLI差分通过，完整契约待验收 |
-| LC-NATIVE-021 | files-tree-list | files tree list | native-cli | 待定位 | 未列入首批 | 固定CLI已作限定实测，完整能力待验收 |
-| LC-NATIVE-022 | files-get | files get | native-cli | packages/adapters/src/native-evidence.ts:726、packages/adapters/src/native-evidence.ts:1301 | searches.locate | 本轮真实CLI轨迹覆盖的命令已记录，完整变体待验收 |
-| LC-NATIVE-023 | files-read | files read | native-cli | packages/adapters/src/native-evidence.ts:1063 | files.preview、searches.locate | 本轮真实CLI轨迹覆盖的命令已记录，完整变体待验收 |
-| LC-NATIVE-024 | files-search | files search | native-cli | 待定位 | 未列入首批 | 已有应用替代流程，原入口契约待完整对照 |
-| LC-NATIVE-025 | files-strings | files strings list | native-cli | 待定位 | 未列入首批 | 固定CLI已作限定实测，完整能力待验收 |
-| LC-NATIVE-026 | system-get | system get | native-cli | packages/adapters/src/lovelycarve.ts:35、packages/adapters/src/lovelycarve.ts:43、packages/adapters/src/native-evidence.ts:353 | evidence.addNative | 本轮真实CLI轨迹覆盖的命令已记录，完整变体待验收 |
-| LC-NATIVE-027 | tasks-wait | tasks wait | native-cli | 待定位 | 未列入首批 | 自有样本限定CLI差分通过，完整契约待验收 |
+| LC-NATIVE-001 | schema | schema | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-002 | complete | complete | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-003 | tools | tools | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-004 | session | session | native-cli | packages/adapters/src/lovelycarve.ts:59 | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-005 | shell | shell | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-006 | cli-search | cli search | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-007 | docs-search | docs search | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-008 | docs-list | docs list | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-009 | docs-get | docs get | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-010 | sessions-open | sessions open | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-011 | sessions-attach | sessions attach | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-012 | sessions-get | sessions get | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-013 | sessions-list | sessions list | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-014 | sessions-close | sessions close | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-015 | sessions-serve | sessions serve | native-cli | 独立CLI | 未列入首批 | Linux 间接实测（见独立 CLI 核查） |
+| LC-NATIVE-016 | context-use | context use | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-017 | context-get | context get | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-018 | context-set | context set | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-019 | timezones-get | timezones get | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-020 | timezones-set | timezones set | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-021 | files-tree-list | files tree list | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-022 | files-get | files get | native-cli | packages/adapters/src/native-evidence.ts:726、packages/adapters/src/native-evidence.ts:1301 | searches.locate | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-023 | files-read | files read | native-cli | packages/adapters/src/native-evidence.ts:1063 | files.preview、searches.locate | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-024 | files-search | files search | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-025 | files-strings | files strings list | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-026 | system-get | system get | native-cli | packages/adapters/src/lovelycarve.ts:35、packages/adapters/src/lovelycarve.ts:43、packages/adapters/src/native-evidence.ts:353 | evidence.addNative | Linux 限定实测通过（见独立 CLI 核查） |
+| LC-NATIVE-027 | tasks-wait | tasks wait | native-cli | 独立CLI | 未列入首批 | Linux 限定实测通过（见独立 CLI 核查） |
 | LC-EXT-001 | files-job | files jobs create | local-extension | packages/adapters/src/native-evidence.ts:1584 | files.export、files.hash | 本轮真实CLI轨迹覆盖的命令已记录，完整变体待验收 |
 | LC-EXT-002 | ios-unlock-job | ios-backups jobs create | local-extension | packages/adapters/src/native-ios.ts:52 | 未列入首批 | 已关联限定证据，完整变体待验收 |
 | LC-EXT-003 | search-records | searches records list | local-extension | packages/adapters/src/native-search.ts:253、packages/adapters/src/native-search.ts:297 | searches.locate、searches.page、searches.start | 本轮真实CLI轨迹覆盖的命令已记录，完整变体待验收 |

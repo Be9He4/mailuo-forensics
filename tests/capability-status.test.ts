@@ -18,9 +18,12 @@ describe('desktop capability matrix', () => {
     }
   });
 
-  it('states E6-A Linux scope and the fixed engine limits', () => {
-    for (const id of ['007', '136', '142', '143', '146', '149'])
-      expect(capabilityById.get(`LC-${id}`)?.verification).toBe('linux');
+  it('preserves the Linux-only mapping and limited recognition / case boundaries', () => {
+    expect(
+      capabilityEntries.filter((entry) => entry.verification === 'linux').map(({ id }) => id),
+    ).toEqual(['LC-131']);
+    for (const id of ['LC-111', 'LC-112'])
+      expect(capabilityById.get(id)?.verification, id).toBe('limited');
     expect(capabilityById.get('LC-137')).toMatchObject({
       verification: 'limited',
       entry: expect.stringContaining('Linux'),
@@ -31,14 +34,12 @@ describe('desktop capability matrix', () => {
     });
   });
 
-  it('records E6-B and maps the entire inventory with E6-C verified on Windows', () => {
-    for (const id of ['050', '051', '052'])
-      expect(capabilityById.get(`LC-${id}`)?.verification).toBe('linux');
-    for (const id of ['111', '112'])
-      expect(capabilityById.get(`LC-${id}`)?.verification).toBe('limited');
-    expect(capabilityEntries).toHaveLength(153);
-    expect(inventory.every(({ id }) => capabilityById.has(id))).toBe(true);
-    for (const id of [
+  it('records Windows releases from E6-A/B, 4A and VM-2 within their scopes', () => {
+    for (const number of ['007', '050', '051', '052', '136', '142', '143', '146', '149', '153'])
+      expect(capabilityById.get(`LC-${number}`)?.verification, number).toBe('both');
+    expect(
+      capabilityEntries.filter((entry) => entry.verification === 'windows').map(({ id }) => id),
+    ).toEqual([
       'LC-011',
       'LC-090',
       'LC-091',
@@ -48,16 +49,31 @@ describe('desktop capability matrix', () => {
       'LC-095',
       'LC-096',
       'LC-097',
-    ])
-      expect(capabilityById.get(id)?.verification, id).toBe('windows');
+    ]);
+    expect(
+      Object.fromEntries(
+        Object.keys(capabilityLabels).map((scope) => [
+          scope,
+          capabilityEntries.filter(({ verification }) => verification === scope).length,
+        ]),
+      ),
+    ).toEqual({
+      both: 123,
+      linux: 1,
+      windows: 9,
+      limited: 20,
+    });
+    expect(capabilityEntries).toHaveLength(153);
+    expect(inventory.every(({ id }) => capabilityById.has(id))).toBe(true);
   });
 
   it('matches the complete STATUS.md integration ledger, including platform scope', () => {
     const status = readFileSync(new URL('../docs/STATUS.md', import.meta.url), 'utf8');
     const ledger = status.split('### U2 能力矩阵接入台账')[1]?.split('台账共接入')[0] ?? '';
-    const documented = [...ledger.matchAll(/^\| (both|linux|windows|limited) \| ([\d ]+) \|/gm)].flatMap(
-      ([, verification, numbers]) =>
-        numbers!.split(' ').map((number) => `LC-${number}:${verification}`),
+    const documented = [
+      ...ledger.matchAll(/^\| (both|linux|windows|limited) \| ([\d ]+) \|/gm),
+    ].flatMap(([, verification, numbers]) =>
+      numbers!.split(' ').map((number) => `LC-${number}:${verification}`),
     );
     expect(documented.length).toBeGreaterThan(0);
     expect(capabilityEntries.map(({ id, verification }) => `${id}:${verification}`).sort()).toEqual(

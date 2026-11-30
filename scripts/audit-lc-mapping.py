@@ -12,6 +12,7 @@ from upstream_patches import verify_patches
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / 'third-party/LovelyCarve'
 CATALOG = 'src-tauri/src/cli/commands.toml'
+NATIVE_CLI_REVIEW = 'docs/acceptance/LC-NATIVE-CLI-0.10.0.md'
 
 
 def read_json(path):
@@ -24,6 +25,15 @@ def sha(path):
 
 def blob(commit, path):
     return subprocess.check_output(['git', '-C', str(NATIVE), 'show', f'{commit}:{path}'])
+
+
+def read_native_cli_review():
+    entries = re.findall(
+        r'^\| (LC-NATIVE-\d{3}) \| `([^`]+)` \| (Linux 限定实测通过|Linux 间接实测) \| (.+?) \|$',
+        (ROOT / NATIVE_CLI_REVIEW).read_text(encoding='utf-8'), re.M,
+    )
+    assert len(entries) == len({identifier for identifier, *_ in entries}) == 27
+    return {identifier: (command, state, scope) for identifier, command, state, scope in entries}
 
 
 def main():
@@ -119,6 +129,8 @@ def main():
         forensic_checks = {result['command']: result for result in receipt['results']}
         assert len(forensic_checks) == len(receipt['results'])
         assert set(forensic_checks) <= {path for row in residual_reviews.values() for path in row['commands']}
+    native_cli_review = read_native_cli_review()
+    assert native_cli_review.keys() == {row['id'] for row in rows if row['mapping'] == 'native-cli'}
     for row in rows:
         paths = row['commands']
         row['sourceReferences'] = {path: references[path] for path in paths if references[path]}
@@ -164,12 +176,17 @@ def main():
             row['scope'] = ('自有样本限定CLI差分通过，完整契约待验收'
                             if all(check['outcome'] == 'matched' for check in checks)
                             else '固定CLI仅验证了拒绝路径，成功流程待验收')
+        if row['id'] in native_cli_review:
+            command, state, scope = native_cli_review[row['id']]
+            assert paths == [command]
+            row['nativeCliReview'] = dict(state=state, scope=scope)
+            row['scope'] = state + '（见独立 CLI 核查）'
     assert entry_reviews.keys() <= {row['id'] for row in rows}
     assert residual_reviews.keys() <= {row['id'] for row in rows}
 
     inputs = ['baseline.lock.json', 'third-party/LovelyCarve/' + CATALOG,
               'docs/generated/capabilities.json', 'docs/generated/lc-native-cli.json',
-              'docs/generated/local-cli-extensions.json', 'artifacts/p0-02-lc-core.json']
+              'docs/generated/local-cli-extensions.json', 'artifacts/p0-02-lc-core.json', NATIVE_CLI_REVIEW]
     inputs.extend(sorted({location.rsplit(':', 1)[0] for locations in references.values()
                           for location in locations}))
     if replacements:
@@ -203,12 +220,12 @@ def main():
         lines.extend(['143行补充复核的限定实测、应用替代流程和剩余前提见[剩余入口复核](LC-RESIDUAL-0.10.0.md)。', ''])
     if forensic_checks:
         lines.extend(['新增的原生取证样本、会话及错误差分见[自有样本验证](LC-FORENSIC-FIXTURES-0.10.0.md)。', ''])
+    lines.extend(['27 条独立 CLI 的实测命令、前置条件及终端排除说明见[独立 CLI 核查](LC-NATIVE-CLI-0.10.0.md)。', ''])
     lines.extend(['| ID | 原生符号或处理器 | CLI | 映射 | 应用引用 | 首批核心操作 | 复核状态 |',
                   '| --- | --- | --- | --- | --- | --- | --- |'])
     for row in rows:
         locations = [loc for values in row['sourceReferences'].values() for loc in values]
-        review = row.get('entryReview', {})
-        location = '、'.join(locations) or ('独立CLI' if review.get('kind') == 'cli-only' else '待定位')
+        location = '、'.join(locations) or ('独立CLI' if row['mapping'] == 'native-cli' else '待定位')
         values = (row['id'], row['upstream'], '、'.join(row['commands']), row['mapping'],
                   location, '、'.join(row['observedOperations']) or '未列入首批', row['scope'])
         lines.append('| ' + ' | '.join(values) + ' |')

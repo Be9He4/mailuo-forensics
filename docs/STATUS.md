@@ -1,5 +1,43 @@
 # 开发状态
 
+### LovelyCarve：桌面矩阵校准与 27 条独立 CLI 收口
+
+**2026-11-30。** [153 项桌面台账](#u2-能力矩阵接入台账153-个注册编号)按第 3 步、第 4A 初验及 16 项补验、第 4B 33 项核心回归、VM-2 逐项对照：**92 项从 `linux` 改为 `both`**。LC-131 保持 `linux`：测试磁盘未给出可核对的 Windows 原盘符映射。LC-111／112（QR／OCR）保持 `limited`：两端固定构建只验禁用错误，启用态未验。LC-137／150 的平台或检材状态限制见矩阵。Windows x64 采用本页历史实测汇总与对应脚本断言；当前 Linux 环境没有这些 Windows 原始日志，不新增 Windows 实测回执。
+
+**固定 Linux CLI 1.2.0：26 条直接实测通过，1 条间接实测。** [复跑入口、逐项范围与终端排除](acceptance/LC-NATIVE-CLI-0.10.0.md) · [本轮回执](../.work/lc-native-cli-QdGdei/result.json)；未重跑 Windows CLI。
+
+| 独立 CLI 编号 | 本轮结果 |
+| --- | --- |
+| LC-NATIVE-001 | `schema`：通过，181 个唯一条目，含 27 个独立命令；核对 files read 请求与字节输出，未知命令拒绝。 |
+| LC-NATIVE-002 | `complete`：通过，四种 shell 的补全脚本生成及 re 候选；未安装或执行 profile。 |
+| LC-NATIVE-003 | `tools`：通过，181 个 MCP 定义与 schema 目录对照；核对必填、互选、类型及枚举；未接入 MCP 宿主。 |
+| LC-NATIVE-004 | `session`：通过，真实 JSONL 帧 ID、非法命令及后续命令可用、EOF 与退出码。 |
+| LC-NATIVE-005 | `shell`：通过，独立 shell 的非 TTY pwd/exit 与 JSONL 初始目录一致；交互编辑未测。 |
+| LC-NATIVE-006 | `cli search`：通过，文件读取入口首位、候选来自固定目录、无匹配为空。 |
+| LC-NATIVE-007 | `docs search`：通过，章节命中关联目录页面，无匹配为空。 |
+| LC-NATIVE-008 | `docs list`：通过，内置页面路径唯一，含 CLI 手册。 |
+| LC-NATIVE-009 | `docs get`：通过，Markdown 整页与命中章节对照、未知页面拒绝。 |
+| LC-NATIVE-010 | `sessions open`：通过，真实后台会话、非法名称拒绝、重复打开复用 PID。 |
+| LC-NATIVE-011 | `sessions attach`：通过，非 TTY 接入并读到常驻目录；退出接入不关闭服务。 |
+| LC-NATIVE-012 | `sessions get`：通过，命名会话状态与实际检材及当前目录一致，缺失会话拒绝。 |
+| LC-NATIVE-013 | `sessions list`：通过，隔离登记簿从空到单会话，并与 get 回包一致。 |
+| LC-NATIVE-014 | `sessions close`：通过，关闭后会话从登记簿消失，再查询拒绝。 |
+| LC-NATIVE-015 | `sessions serve`：间接实测，由 sessions open 间接执行并覆盖服务生命周期；未直接启动前台 serve。 |
+| LC-NATIVE-016 | `context use`：通过，路径加载只读目录；用已加载 ID 切换而不重复登记。 |
+| LC-NATIVE-017 | `context get`：通过，跨独立进程读取相同案件、检材及目录节点。 |
+| LC-NATIVE-018 | `context set`：通过，进入镜像内子目录；错误路径不改变上下文。 |
+| LC-NATIVE-019 | `timezones get`：通过，无检材配置时 UTC 回退及原因；会话覆盖和清除后回读。 |
+| LC-NATIVE-020 | `timezones set`：通过，+05:45 改显示且保持时间点和小数精度；非法偏移不生效，auto 清除。 |
+| LC-NATIVE-021 | `files tree list`：通过，真实目录路径和节点与合成树、files get 对照；单节点上限明确截断。 |
+| LC-NATIVE-022 | `files get`：通过，相对路径解析、父节点及字节数与目录树对照；缺失文件拒绝。 |
+| LC-NATIVE-023 | `files read`：通过，非 JSON 标准输出按偏移与合成源字节逐字节对照；缺失文件拒绝。 |
+| LC-NATIVE-024 | `files search`：通过，子树限定、已知字节命中与偏移、空结果、案件持久化；无案件拒绝。 |
+| LC-NATIVE-025 | `files strings list`：通过，ASCII 内容、源字节偏移、范围扫描与截断；缺失文件拒绝。 |
+| LC-NATIVE-026 | `system get`：通过，Linux、目录数量、JSONL 与常驻协议版本；与 JSONL 回包一致。 |
+| LC-NATIVE-027 | `tasks wait`：通过，等待自动索引后核对同检材卷的成功发布；wait 自身不返回任务结果。 |
+
+**验证：** [`pnpm check`](../.work/lc-native-closeout/pnpm-check.log) 通过（605 项通过、19 项跳过，生产构建成功）；固定 Linux CLI 专项与 [`python3 scripts/upstream_patches.py`](../.work/lc-native-closeout/upstream-patches.log) 通过。固定上游提交及前 29 份锁定补丁未改。新实测只用只读合成检材，未扫描宿主磁盘。当前环境无图形会话和 UI 审计器，未重跑 U2 桌面冒烟。
+
 ### 独立现场采集端：Windows 便携引导和桌面证据包导入
 
 **2026-11-30 · 独立引导已交叉构建，合成采集与导入闭环通过。** [离线操作与构建](../apps/collector/README.md) · [打包脚本](../scripts/package-collector.py) · [Electron 回执和截图](../.work/collector-desktop-cm32tu/result.json)
@@ -193,7 +231,7 @@ W4-2A 未整体通过：待实现原生目标签发、防火墙规则库存、15
 
 ### E6-C：Windows 物理磁盘与只读挂载
 
-**2026-11-28 · VM-2：[9／9 项通过](../.work/vm-e6c-mount-disks-20261127/vm-2-acceptance.json)。** VMware Windows 11 企业版 LTSC x64（10.0.26100）；[MSI 安装和驱动回执](../.work/vm-e6c-mount-disks-20261127/elevated-d96287f7/elevated-result.json)记录有效 Authenticode 签名、安装退出码 0 和 `dokan2` 服务运行；系统 DLL／SYS 均为 Dokany 2.0.6.1000。提权复验继续使用相同的 Windows x64 Release CLI，`MAILUO_LC_CLI` 路径和 SHA-256 均与第 3 步基线一致。能力矩阵仅将这九项标为 Windows x64 实测通过。
+**2026-11-28 · VM-2：[9／9 项通过](../.work/vm-e6c-mount-disks-20261127/vm-2-acceptance.json)。** VMware Windows 11 企业版 LTSC x64（10.0.26100）；[MSI 安装和驱动回执](../.work/vm-e6c-mount-disks-20261127/elevated-d96287f7/elevated-result.json)记录有效 Authenticode 签名、安装退出码 0 和 `dokan2` 服务运行；系统 DLL／SYS 均为 Dokany 2.0.6.1000。提权复验继续使用相同的 Windows x64 Release CLI，`MAILUO_LC_CLI` 路径和 SHA-256 均与第 3 步基线一致。能力矩阵将这九项标为 `windows`，与双平台条目分列。
 
 | 编号 | 真机验收证据 |
 | --- | --- |
@@ -446,26 +484,36 @@ Windows x64 共 **33/33 项通过：24 项通过，9 项修复后通过，0 项�
 | both | 038 039 042 044 075 076 | Linux 阶段 1.2 与 [Windows 时间线试用](acceptance/NTFS-TIMELINE-TRIAL-0.10.0.md)；USN 走有界分页替代。 |
 | both | 012 013 014 020 021 022 023 | Linux 阶段 1.2／1.3 与 [Windows 恢复试用](acceptance/FILE-RECOVERY-TRIAL-0.10.0.md)；限定 NTFS 删除文件与签名雕刻合成样本。 |
 | both | 079 080 081 082 083 | Linux 阶段 1.3 与 [Windows 结构化预览](acceptance/STRUCTURED-PREVIEW-GATE-0.10.0.md)；SQLite／Realm 有界结构、行与来源。 |
-| linux | 005 008 015 016 017 018 019 035 036 037 | 阶段 1.8（E1）；扫描最新项由历史列表提供，不另发旧 IPC。 |
-| linux | 026 030 031 032 040 041 043 045 046 058 064 | 阶段 1.9（E2）。 |
-| linux | 063 065 066 067 068 069 070 071 072 073 074 147 148 | 阶段 1.10（E3）。 |
-| linux | 004 029 047 054 055 104 110 131 135 153 | 阶段 1.11（E4）。 |
-| linux | 009 010 101 102 105 106 107 108 109 | 阶段 1.12（E5）。 |
-| linux | 007 142 143 146 149 | E6-A：案件概览 → 原生会话检材与原生案件台账；移除派生数据但保留原始检材及工作区登记。 |
-| linux | 050 051 052 | E6-B：检视器「字节与字符串 → 范围读取」（`files read`）及「预览 → 媒体与识别」原生媒体租约。 |
+| both | 005 008 015 016 017 018 019 035 036 037 | 阶段 1.8（E1）＋第 4A 补验 E1：扫描历史（最新项复用列表）、搜索历史／CSV、RAW 导出；LC-005 为健康镜像的坏区查询（0 处），实坏区未复验。 |
+| both | 026 030 031 032 040 041 043 045 046 058 064 | 阶段 1.9（E2）＋第 4A 补验 E2：ext4 递归浏览／定位与 Magika、NTFS 时间线统计及 mactime 导出。 |
+| both | 063 065 066 067 068 069 070 071 072 073 074 147 148 | 阶段 1.10（E3）＋第 4A 补验 E3：哈希、类型、标签、原生案件选项与回读。 |
+| both | 004 029 047 054 055 104 110 135 153 | 阶段 1.11（E4）＋第 4A 补验 E4：检材信息、卷索引、智能文本／内容探针、iOS 审计、整盘哈希、模块与会话内 Docker；Docker 在已开原生案件时仍受固定 CLI 限制。 |
+| linux | 131 | E4 仅核对合成非 Windows 检材的「未找到映射」回包；Windows x64 未用有效 SYSTEM 数据实测原盘符映射。 |
+| both | 009 010 101 102 105 106 107 108 109 | 阶段 1.12（E5）＋第 4A 初验 E5：合成 RAID、加密容器、VSS、BitLocker VMK 及明文导出。 |
+| both | 007 142 143 146 149 | E6-A ＋第 3 步 E6-A：会话检材、原生登记簿、移除派生案件、原生改名、检材台账。 |
+| both | 050 051 052 | E6-B ＋第 3 步 E6-B：4 GiB 以上范围读取（`files read`）、原生媒体准备与释放。 |
 | limited | 111 112 | E6-B：检视器「预览 → 媒体与识别」显式运行；轻量错误已验，完整构建缺 OpenCV contrib／离线 Cargo 依赖。 |
-| linux | 136 | E6-A：能力矩阵与引擎状态 → 受控工作区路径 → 查询；只读核验存在、缺失与边界。 |
-| limited | 137 | E6-A：受控路径定位仅接受工作区根；固定 Linux CLI 仅确认进程启动，工作台明确拒绝定位。Windows Explorer 待复验。 |
+| both | 136 | E6-A ＋第 3 步 E6-A：受控工作区路径查询，覆盖存在、缺失与边界。 |
+| limited | 137 | E6-A：受控路径定位仅接受工作区根；固定 Linux CLI 仅确认进程启动，工作台明确拒绝定位。第 3 步已核对 Explorer 定位；Linux 桌面仍拒绝。 |
 | limited | 150 | E6-A：原生案件检材台账仅移除已加载的登记；固定 CLI 不支持用离线台账 ID 绕过检材解析。合成镜像 Linux 差分通过。 |
-| linux | 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 133 134 | 阶段 1.7，固定插件宿主与 tasks get/list。 |
-| linux | 059 060 061 062 077 078 | 阶段 1.6。 |
-| linux | 084 085 086 087 089 | 阶段 1.4。 |
+| both | 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 133 134 | 阶段 1.7 ＋第 4A 补验 LC16／LC17：真实插件宿主、系统识别、插件任务与分析结果，以及 `tasks list/get`。 |
+| both | 059 060 061 062 077 078 | 阶段 1.6 ＋第 4A 补验 LC08／LC12：NTFS ADS、目录统计、ext4 jbd2 合成日志与分页。 |
+| both | 084 085 086 087 089 | 阶段 1.4 ＋第 4A 初验 LC10：PE／ELF／Mach-O、GGUF、ZIP 目录／成员、Vim Swap。 |
 | limited | 001 002 088 | BCP／CSV 已接入原生预览；[Windows 结构化预览](acceptance/STRUCTURED-PREVIEW-GATE-0.10.0.md)覆盖所列样本。 |
 | limited | 098 099 100 103 132 138 139 140 141 144 145 152 | BitLocker／iOS 后台解锁、任务取消、逐检材原生案件／索引准备；[逐入口证据](acceptance/LC-ENTRY-EVIDENCE-0.10.0.md)、[核心与自动索引](acceptance/LC-CORE-REVIEW-0.10.0.md)记录各自的验证范围。 |
 | limited | 057 | 递归目录导出走应用任务与原生读端口，不调用 files directories export，见 0.7.1 与阶段 1.3。 |
 | windows | 011 090 091 092 093 094 095 096 097 | E6-C：检材分析 → 添加检材 → 物理磁盘枚举；案件检材 → 只读挂载与共享。Windows x64 VM-2 真机实测通过。 |
 
-台账共接入 153／153 项（31 `both`、93 `linux`、9 `windows`、20 `limited`，含替代流程）；接入不等于完整平台或构建验收。
+台账共接入 153／153 项（含替代流程）。本次只迁移有对应 Windows x64 实测的 Linux 条目，限定于台账所列样本和入口。
+
+| 平台档 | 校准前 | 校准后 | 变化 |
+| --- | ---: | ---: | ---: |
+| `both` | 31 | 123 | +92 |
+| `linux` | 93 | 1 | −92 |
+| `windows` | 9 | 9 | 0 |
+| `limited` | 20 | 20 | 0 |
+
+第 4A 的 U1–U4 核验界面与真实调用链，不按界面可见性另计通过项；LC20 时区另属独立 CLI。第 4B 的搜索、批量文件等回归补强既有链路；BCP／CSV、目录导出、BitLocker／iOS、案件生命周期相关条目保留原有限档及替代入口说明。报告、证据包、交付摘要与缩放检查不新增 LC 编号。VM-2 的九个 Windows 专属条目维持 `windows`。
 
 **2026-11-24 · 阶段 U1：桌面无障碍与组件收口**
 

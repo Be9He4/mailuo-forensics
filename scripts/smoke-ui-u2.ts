@@ -127,15 +127,15 @@ try {
   await expect(page.getByText('基线已锁定')).toHaveClass(/tone-ok/);
   await auditView('about-header');
   const query = page.getByRole('textbox', { name: '搜索能力' });
-  await query.fill('LC-153');
+  await query.fill('LC-131');
   await expect(page.getByText('Linux 差分已验 · Windows 待复验', { exact: true })).toBeVisible();
   await page.getByText('Linux 差分已验 · Windows 待复验', { exact: true }).scrollIntoViewIfNeeded();
   await auditView('about-matrix');
-  await query.fill('LC-082');
+  await query.fill('LC-153');
   await expect(page.getByText('双平台已验', { exact: true })).toBeVisible();
   await query.fill('LC-011');
   await expect(page.getByText('153/153 项已接入', { exact: true })).toBeVisible();
-  await expect(page.getByText(/limited · 已有端到端入口/)).toBeVisible();
+  await expect(page.getByText('Windows x64 · 隔离 VM 实测通过', { exact: true })).toBeVisible();
   await query.clear();
   const modules = page.getByRole('region', { name: '引擎功能模块' });
   await expect(modules.getByText('提供案件列表、创建与删除的 IPC 接口。')).toBeVisible();
