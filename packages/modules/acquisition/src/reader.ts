@@ -381,6 +381,11 @@ export class AcquisitionReader {
       rows: state === 'present' ? (value as unknown[]) : [],
     };
   }
+  /** Read a fixed section and keep original array positions, without changing report state. */
+  snapshotSection(caseId: string, reportId: string, section: ReportSection) {
+    const { info, rows } = this.section(this.load(caseId, reportId), section);
+    return { info, rows: rows as readonly unknown[] };
+  }
   summary(caseId: string, reportId: string): ReportSummary {
     const report = this.load(caseId, reportId),
       sections = reportSections.map((section) => this.section(report, section).info);

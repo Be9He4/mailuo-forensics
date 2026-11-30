@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { reportSections } from './report-sections';
 import { reportExportReceipt } from './reports';
+import { synthesisCitation, synthesisRef } from './synthesis';
 import { strictSourceRefSchema, sourceU64 } from './source-ref';
 
 const id = z.uuid();
@@ -13,7 +14,7 @@ const text = (n: number) => z.string().min(1).max(n);
 const date = z.iso.datetime();
 const evidenceId = id;
 const nodeId = text(4096);
-export const investigationSource = z.discriminatedUnion('kind', [
+const investigationOriginalSources = [
   z.strictObject({ kind: z.literal('file'), evidenceId, nodeId }),
   z.strictObject({ kind: z.literal('search-hit'), evidenceId, searchId: id, hit: text(4096) }),
   z.strictObject({
@@ -30,7 +31,15 @@ export const investigationSource = z.discriminatedUnion('kind', [
     index: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   }),
   z.strictObject({ kind: z.literal('bookmark'), evidenceId, bookmarkId: id }),
+ ] as const;
+const investigationOriginalSource = z.discriminatedUnion('kind', investigationOriginalSources);
+export const investigationSource = z.discriminatedUnion('kind', [
+  ...investigationOriginalSources,
+  z.strictObject({ kind: z.literal('synthesis'), snapshotId: id, entry: text(150) }),
 ]);
+export const investigationSynthesisCitation = synthesisCitation.extend({
+  sources: z.array(synthesisRef.extend({ target: investigationOriginalSource.optional() })).min(1),
+});
 export const sourceTime = z.strictObject({
   role: text(128),
   original: text(8192).nullable(),
@@ -61,10 +70,12 @@ export const investigationItem = z
     times: z.array(sourceTime).max(128),
     addedAt: date,
     tagIds: ids(128),
+    synthesis: investigationSynthesisCitation.optional(),
   })
   .superRefine((item, ctx) => {
     const expected = 'evidenceId' in item.target ? item.target.evidenceId : null;
     if (
+      (item.target.kind === 'synthesis') !== (item.synthesis !== undefined) ||
       expected !== item.evidenceId ||
       item.ref.evidenceId !== (expected ?? undefined) ||
       (item.target.kind === 'wi-record'
@@ -191,6 +202,10 @@ export type InvestigationLanding =
       node: import('./index').FileRecord;
       preview?: import('./index').Preview;
     }
+  | { kind: 'synthesis-native'; evidenceId: string; event: import('./synthesis').SynthesisNativeEvent }
+  | { kind: 'synthesis'; itemId: string; citation: z.infer<typeof investigationSynthesisCitation> }
+  | { kind: 'note'; noteId: string }
+  | { kind: 'wi-derived'; reportId: string; event: { title: string; detail: string; time: string }; sha256: string; index: number }
   | { kind: 'search-hit'; evidenceId: string; hit: import('./index').SearchLocation }
   | { kind: 'timeline-event'; evidenceId: string; event: import('./timeline').TimelineEvent }
   | {

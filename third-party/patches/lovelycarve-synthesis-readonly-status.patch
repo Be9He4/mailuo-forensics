@@ -1,0 +1,118 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -8,6 +8,8 @@
+ ## [Unreleased]
+ 
+ ### Added
++
++- 时间线状态查询支持显式关闭孤儿构建状态修复，供只读汇总客户端读取原生投影。
+ 
+ - 支持 BIN/CUE、ISO/CUE 多文件与混合音频/数据轨，保留轨道、会话、INDEX、间隙及结束标记来源；新增 MODE2/2352 与 CUE MODE2/2336 的 XA Form 1 文件读取，校验子头并拒绝 Form 2 冒充文件系统字节。CUE 源哈希与导出保持原始文件拼接语义，完整 libodraw 对照见光盘格式文档。
+ - 支持直接打开 MODE1/2352 原始光盘 BIN，浏览其中的 ISO 9660 / Joliet 文件并预览、哈希和导出；原始镜像字节保持不变，CDFS 普通文件增加直接范围读取并拒绝截断内容。
+diff --git a/docs/CLI.md b/docs/CLI.md
+--- a/docs/CLI.md
++++ b/docs/CLI.md
+@@ -131,6 +131,9 @@
+ | `timezones` | 文件时间显示时区：检查来源、自动识别 Linux/NAS 配置与保存案件、检材或会话设置 |
+ | `system`、`context`、`cli`、`docs` | 本程序与主机、会话上下文、命令搜索、离线文档 |
+ | `schema`、`complete`、`session`、`shell` | 根命令：请求结构、shell 补全、JSONL 会话、交互 shell |
++
++只读汇总客户端可在 `timeline get` 的 JSONL `args` 中传 `"repairOrphan": false`：
++构建进程已退出而持久状态仍为 `running` 时，返回 `stale`，不写修复记录。省略参数保持原有恢复行为。
+ 
+ 桌面端注册的每个后端命令都恰好对应一个 CLI 命令（或在 `src-tauri/src/cli/commands.toml`
+ 中注明被哪条命令覆盖）。新增后端命令未写入该文件、动词不在动词表里或参数名冲突时构建失败，
+diff --git a/src-tauri/src/cli/commands.toml b/src-tauri/src/cli/commands.toml
+--- a/src-tauri/src/cli/commands.toml
++++ b/src-tauri/src/cli/commands.toml
+@@ -2107,6 +2107,9 @@
+ summary = "查看时间线状态"
+ category = "read"
+ concurrent = true
++[command.params.repairOrphan]
++type = "boolean"
++description = "显式 false 时只报告孤儿构建为过期，不写状态修复；省略保留普通查询行为"
+ 
+ [[command]]
+ path = "timeline build"
+diff --git a/src-tauri/src/commands/timeline/timeline.rs b/src-tauri/src/commands/timeline/timeline.rs
+--- a/src-tauri/src/commands/timeline/timeline.rs
++++ b/src-tauri/src/commands/timeline/timeline.rs
+@@ -30,7 +30,7 @@
+ use crate::app::error::AppError;
+ use crate::commands::quote_csv_field;
+ use crate::core::timeline::timeline_project::{
+-    self, compute_status, TimelineBuildSummary, TimelineStatusInfo,
++    self, compute_status_with_repair, TimelineBuildSummary, TimelineStatusInfo,
+ };
+ use crate::core::timeline::timeline_store::{
+     self, TimelineBucket, TimelineDataPage, TimelineQuery, TimelineRow, TimelineTypeGroup,
+@@ -86,16 +86,19 @@
+ pub async fn timeline_status(
+     state: State<'_, AppState>,
+     image_id: String,
++    repair_orphan: Option<bool>,
+ ) -> Result<TimelineStatusInfo, AppError> {
+     let case_dir = active_case_dir(&state).await?;
+     let running = {
+         let builds = state.timeline_builds.lock().await;
+         builds.contains_key(&image_id)
+     };
+-    tokio::task::spawn_blocking(move || compute_status(&case_dir, &image_id, running))
+-        .await
+-        .map_err(|err| AppError::task_panicked("timeline_status", err))?
+-        .map_err(|err| AppError::from_anyhow(err.context("读取时间线状态失败")))
++    tokio::task::spawn_blocking(move || {
++        compute_status_with_repair(&case_dir, &image_id, running, repair_orphan.unwrap_or(true))
++    })
++    .await
++    .map_err(|err| AppError::task_panicked("timeline_status", err))?
++    .map_err(|err| AppError::from_anyhow(err.context("读取时间线状态失败")))
+ }
+ 
+ /// 创建重建任务并等待完成（长任务，取消走
+diff --git a/src-tauri/src/core/timeline/timeline_project.rs b/src-tauri/src/core/timeline/timeline_project.rs
+--- a/src-tauri/src/core/timeline/timeline_project.rs
++++ b/src-tauri/src/core/timeline/timeline_project.rs
+@@ -461,6 +461,15 @@
+     image_id: &str,
+     running_in_process: bool,
+ ) -> anyhow::Result<TimelineStatusInfo> {
++    compute_status_with_repair(case_dir, image_id, running_in_process, true)
++}
++
++pub fn compute_status_with_repair(
++    case_dir: &Path,
++    image_id: &str,
++    running_in_process: bool,
++    repair_orphan: bool,
++) -> anyhow::Result<TimelineStatusInfo> {
+     let Some(conn) = timeline_store::open_reader(case_dir, image_id)? else {
+         return Ok(TimelineStatusInfo {
+             status: TimelineStatus::BuildRequired,
+@@ -476,6 +485,7 @@
+         Some(meta_row) if meta_row.status == "running" && running_in_process => {
+             TimelineStatus::Running
+         }
++        Some(meta_row) if meta_row.status == "running" && !repair_orphan => TimelineStatus::Stale,
+         Some(meta_row) if meta_row.status == "running" => {
+             // 孤儿 running:应用重启导致构建中断,改判 failed。
+             let repaired = TimelineMetaRow {
+@@ -801,7 +811,15 @@
+         let status = compute_status(dir.path(), EID, true).expect("status");
+         assert_eq!(status.status, TimelineStatus::Running);
+ 
+-        // 元数据 running 但进程内不在跑 = 孤儿 → 改判 failed + stale。
++        // 只读观察把孤儿投影判为 stale，但不修补原生元数据。
++        let before = timeline_store::meta_get(&store).expect("before");
++        let read_only =
++            compute_status_with_repair(dir.path(), EID, false, false).expect("status");
++        assert_eq!(read_only.status, TimelineStatus::Stale);
++        assert_eq!(read_only.meta, before);
++        assert_eq!(timeline_store::meta_get(&store).expect("after"), before);
++
++        // 默认查询仍修复孤儿：改判 failed + stale。
+         let status = compute_status(dir.path(), EID, false).expect("status");
+         assert_eq!(status.status, TimelineStatus::Stale);
+         let meta = timeline_store::meta_get(&store)

@@ -16,7 +16,7 @@ import ReportCaseMarks from './ReportCaseMarks.vue';
 import ReportOfflineActions from './ReportOfflineActions.vue';
 
 const marks = ref<InstanceType<typeof ReportCaseMarks>>();
-const props = defineProps<{ caseId: string; reportId: string; landing?: {section: ReportSection; index: number} }>();
+const props = defineProps<{ caseId: string; reportId: string; landing?: {section: ReportSection; index: number}; derivedLanding?: Extract<import('@contracts').InvestigationLanding, { kind: 'wi-derived' }> }>();
 const summary = ref<ReportSummary | null>(null);
 const section = ref<ReportSection | 'overview'>('overview');
 const listing = ref<ReportPage | null>(null);
@@ -85,6 +85,10 @@ watch(
       });
       if (current === generation) {
         summary.value = value;
+        if (props.derivedLanding) {
+          await nextTick();
+          if (current === generation) document.getElementById('wi-derived-landing')?.focus();
+        }
         if (props.landing) {
           section.value = props.landing.section;
           page.value = Math.floor(props.landing.index / pageSize.value);
@@ -269,6 +273,12 @@ function riskBadgeTone(colKey: string, val: string): string {
     :class="['panel report-browser', { 'has-summary': Boolean(summary) }]"
     aria-label="结构化报告浏览"
   >
+    <section v-if="derivedLanding" id="wi-derived-landing" tabindex="-1" class="report-detail">
+      <h3>W3 派生时间线 · {{ derivedLanding.event.title }}</h3>
+      <p>{{ derivedLanding.event.detail }}</p>
+      <p>源时间：<time>{{ derivedLanding.event.time }}</time> · 行号（从 0 起）：{{ derivedLanding.index }}</p>
+      <p>派生文件 SHA-256：<code style="overflow-wrap: anywhere">{{ derivedLanding.sha256 }}</code></p>
+    </section>
     <div class="section-heading">
       <h2>结构化报告浏览</h2>
       <button class="button small" :disabled="busy || rawBusy" @click="showRaw">

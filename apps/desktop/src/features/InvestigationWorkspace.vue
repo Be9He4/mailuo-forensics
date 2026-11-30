@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import { ArrowUpRight, FileText, FolderOutput, Plus } from '@lucide/vue';
 import {
   caseTagCategories,
@@ -26,8 +26,8 @@ import UiDialog from '../ui/UiDialog.vue';
 import UiTabs from '../ui/UiTabs.vue';
 import { tabPanel } from '../ui/tab-panel';
 
-const props = defineProps<{ caseId: string; readOnly: boolean }>();
-const emit = defineEmits<{ locate: [landing: InvestigationLanding] }>();
+const props = defineProps<{ caseId: string; readOnly: boolean; noteId?: string }>();
+const emit = defineEmits<{ locate: [landing: InvestigationLanding]; noteOpened: [] }>();
 const doc = shallowRef<InvestigationDocument>();
 const loading = ref(true);
 const busy = ref(false);
@@ -40,6 +40,7 @@ const types = {
   'timeline-event': '时间线事件',
   'wi-record': 'WI 报告记录',
   bookmark: '案件书签',
+  synthesis: '综合研判快照',
 };
 const formats = { all: 'HTML + Markdown + JSON', html: 'HTML', markdown: 'Markdown', json: 'JSON' };
 const tabs = computed(() => [
@@ -101,7 +102,15 @@ async function load() {
       operation: 'investigation.get',
       caseId: props.caseId,
     });
-    tab.value = doc.value.view.tab;
+    tab.value = props.noteId ? 'notes' : doc.value.view.tab;
+    if (props.noteId) {
+      const id = props.noteId;
+      await nextTick();
+      const record = document.getElementById('investigation-note-' + id);
+      record?.focus();
+      record?.scrollIntoView({ block: 'nearest' });
+      if (record) emit('noteOpened');
+    }
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason);
   } finally {
@@ -348,7 +357,7 @@ const dialogTitle = computed(() =>
           <p v-if="!doc.notes.length" class="investigation-empty">
             还没有调查笔记。撰写第一篇笔记，并选择调查篮里的原记录作为引用。
           </p>
-          <article v-for="entry in doc.notes" :key="entry.id" class="investigation-record">
+          <article v-for="entry in doc.notes" :key="entry.id" :id="'investigation-note-' + entry.id" tabindex="-1" class="investigation-record">
             <div class="investigation-row">
               <h3>{{ entry.title }}</h3>
               <div class="investigation-actions">

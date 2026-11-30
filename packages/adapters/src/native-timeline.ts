@@ -9,6 +9,7 @@ import { invariant } from '@domain/errors';
 import { checkedNativeReply } from './native-reply';
 import { z } from 'zod';
 import type {
+  SynthesisNativeEvent,
   TimelineEvent,
   TimelineFilter,
   TimelinePage,
@@ -79,30 +80,77 @@ export function timelineQuery(filter: TimelineFilter, volumes: string[]) {
     show_delete: true,
   };
 }
+function fileOrUsn(r: z.infer<typeof row>, evidenceId: string): TimelineEvent {
+  const details = sourceExtra.parse(r.extra ? parseLosslessJson(r.extra) : {});
+  const isFile = r.dataType === 1;
+  return {
+    id: r.id,
+    sourceId: r.oid,
+    evidenceId,
+    kind: isFile ? 'file' : 'usn',
+    epochSeconds: r.tlTime,
+    originalTime: details.timestamp ?? undefined,
+    modifiedAtSource: details.modifiedSource ?? undefined,
+    source: r.fromApp,
+    action: r.tlFlag,
+    content: r.content,
+    deleted: r.deleted,
+    ...(isFile && /^ntfs:part:\d+:\d+$/.test(r.oid) ? { nodeId: r.oid } : {}),
+  };
+}
 export function toTimelinePage(raw: unknown, evidenceId: string): TimelinePage {
   const page = z.object({ items: z.array(row), total: nativeUnsigned }).parse(raw);
+  return { total: page.total, items: page.items.map((r) => fileOrUsn(r, evidenceId)) };
+}
+const synthesisRow = row.extend({
+  dataType: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  tid: z.string().optional(),
+});
+const pluginExtra = z.object({
+  recordId: nativeUnsigned.optional(),
+  recordType: z.string().optional(),
+  field: z.string().optional(),
+});
+export function toSynthesisNativePage(raw: unknown, evidenceId: string) {
+  const { items, total } = z
+    .object({ items: z.array(synthesisRow), total: nativeUnsigned })
+    .parse(raw);
   return {
-    total: page.total,
-    items: page.items.map((r): TimelineEvent => {
-      const details = sourceExtra.parse(r.extra ? parseLosslessJson(r.extra) : {});
-      const isFile = r.dataType === 1;
+    total,
+    items: items.map((event): SynthesisNativeEvent => {
+      if (event.dataType !== 2)
+        return fileOrUsn({ ...event, dataType: event.dataType }, evidenceId);
+      const details = pluginExtra.parse(event.extra ? parseLosslessJson(event.extra) : {});
       return {
-        id: r.id,
-        sourceId: r.oid,
+        ...details,
+        kind: 'plugin',
         evidenceId,
-        kind: isFile ? 'file' : 'usn',
-        epochSeconds: r.tlTime,
-        originalTime: details.timestamp ?? undefined,
-        modifiedAtSource: details.modifiedSource ?? undefined,
-        source: r.fromApp,
-        action: r.tlFlag,
-        content: r.content,
-        deleted: r.deleted,
-        ...(isFile && /^ntfs:part:\d+:\d+$/.test(r.oid) ? { nodeId: r.oid } : {}),
+        id: event.id,
+        sourceId: event.oid,
+        runId: event.tid || undefined,
+        epochSeconds: event.tlTime,
+        source: event.fromApp,
+        action: event.tlFlag,
+        content: event.content,
+        deleted: event.deleted,
       };
     }),
   };
 }
+const snapshotMeta = z.object({
+  startedMs: z.number().int(),
+  finishedMs: z.number().int().nullish(),
+  sourceFileWatermark: z.string(),
+  sourceEventWatermark: z.string(),
+});
+export function synthesisNativeStatus(raw: unknown) {
+  const status = toTimelineStatus(raw, []);
+  const core = z.object({ meta: z.unknown().optional() }).parse(raw);
+  const stamp =
+    status.state === 'ready' ? JSON.stringify(snapshotMeta.parse(core.meta)) : undefined;
+  return { status, stamp };
+}
+
 export function toUsnPage(raw: unknown): UsnPage {
   const result = z
     .object({

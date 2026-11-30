@@ -145,6 +145,53 @@ const reply = (kind: 'analyze' | 'export', artifacts: ReturnType<typeof meta>[],
   }) + '\n';
 
 describe('WI W3 offline adapter', () => {
+  it('binds a verified W3 artifact to its exact case and report registration', async () => {
+    const { offline, peer, workspace } = await adapter();
+    peer.mockImplementation(async (args) => {
+      const text = JSON.stringify(derived);
+      await writeFile(join(args[4], 'derived-analysis.json'), text);
+      return reply('analyze', [meta('derived-analysis.json', text)]);
+    });
+    const { savedWiTimelines } = await import('@adapters/saved-wi-timeline');
+    const first = { caseId: randomUUID(), reportId: randomUUID() };
+    const second = { caseId: randomUUID(), reportId: randomUUID() };
+    const records = [first, second].map(
+      ({ caseId, reportId }): import('@contracts').AcquisitionRecord => ({
+        caseId,
+        id: reportId,
+        hostname: 'synthetic',
+        tool: 'synthetic',
+        importedAt: referenceTime,
+        sourceName: 'fixture.json',
+        sha256: rawHash,
+        started: null,
+        finished: null,
+        processCount: 0,
+        findingCount: 0,
+        errorCount: 0,
+        logGaps: 0,
+      }),
+    );
+    const result = await offline.run(raw, rawHash, { kind: 'analyze' }, first);
+    if (result.kind !== 'analyze') throw new Error('expected analysis');
+    expect((await savedWiTimelines(workspace, first.caseId, records)).runs).toMatchObject([
+      { reportId: first.reportId },
+    ]);
+    expect((await savedWiTimelines(workspace, second.caseId, records)).runs).toEqual([]);
+    await offline.run(raw, rawHash, { kind: 'analyze' }); // Legacy, unbound artifact.
+    expect(await savedWiTimelines(workspace, second.caseId, records)).toMatchObject({
+      runs: [],
+      ambiguous: 1,
+    });
+    // Keep the W3 schema valid while altering bytes; the binding must still reject it.
+    await writeFile(result.artifactPath, JSON.stringify(derived) + '\n');
+    expect(await savedWiTimelines(workspace, first.caseId, records)).toMatchObject({
+      runs: [],
+      ambiguous: 1,
+      unreadable: 1,
+    });
+  });
+
   it('copies the saved bytes into a private run, verifies and retains only derived JSON', async () => {
     const { offline, peer, workspace } = await adapter();
     peer.mockImplementation(async (args) => {
@@ -283,10 +330,15 @@ it('routes case-scoped application requests to the immutable saved snapshot even
     expect(invokePort).not.toHaveBeenCalled();
     const before = await call({ operation: 'acquisition.get', caseId, reportId });
     await call(params);
-    expect(invokePort).toHaveBeenCalledWith(raw, rawHash, {
-      kind: 'analyze',
-      referenceTime: undefined,
-    });
+    expect(invokePort).toHaveBeenCalledWith(
+      raw,
+      rawHash,
+      {
+        kind: 'analyze',
+        referenceTime: undefined,
+      },
+      { caseId, reportId },
+    );
     invokePort.mockRejectedValueOnce(new AppError('EVIDENCE_WRITE', 'protected directory'));
     expect(
       await app.invoke({

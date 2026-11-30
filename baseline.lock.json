@@ -872,6 +872,28 @@
           "sha256Lf": "af3e7e3481f0ffff9dbdfc17121115fb3b70109ad98b55fa4613737b139de51a"
         }
       }
+    },
+    {
+      "source": "LovelyCarve",
+      "path": "third-party/patches/lovelycarve-synthesis-readonly-status.patch",
+      "sha256": "ae5579113ef5177d6349afc8600c71387263deae2fd9a0bde233c5d253f24db6",
+      "files": {
+        "CHANGELOG.md": {
+          "sha256Lf": "9c1e64a5caa7fbbedb398fac8e2b54a6341816fc85f193640121b1dc78b49050"
+        },
+        "docs/CLI.md": {
+          "sha256Lf": "f23968f1a3674dc9ee90b8b46941f4cd0c8f0239a976effb7ae23e4ddb7358b1"
+        },
+        "src-tauri/src/cli/commands.toml": {
+          "sha256Lf": "72fc775361d3ebfbf121e0d6ef6ec794febc4a09e8b0a6db3fe95bc420beddb1"
+        },
+        "src-tauri/src/commands/timeline/timeline.rs": {
+          "sha256Lf": "6a36a67f1cce487645a04d18160b47488f19ebd7a26d57d4915e844cd194249d"
+        },
+        "src-tauri/src/core/timeline/timeline_project.rs": {
+          "sha256Lf": "b99aedb0846498c243b930a003857801ede34c7a8b718b830cec66e8f1068bba"
+        }
+      }
     }
   ],
   "counts": {

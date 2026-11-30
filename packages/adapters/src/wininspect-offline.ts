@@ -6,6 +6,9 @@ import { promisify } from 'node:util';
 import {
   wiDerivedAnalysis,
   wiOfflineAnalysisFile,
+  wiOfflineBindingFile,
+  wiOfflineBinding,
+  type WiOfflineOwner,
   wiOfflineExportDirectory,
   wiOfflineExportNames,
   wiOfflineManifest,
@@ -156,6 +159,7 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
     raw: string,
     expectedSha256: string,
     action: WiOfflineAction,
+    owner?: WiOfflineOwner,
   ): Promise<WiOfflineResult> {
     const bytes = Buffer.from(raw, 'utf8');
     invariant(
@@ -244,6 +248,16 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
         'WI_OFFLINE_PROTOCOL',
         '派生 JSON 字段、汇总计数或源报告 SHA-256 不匹配',
       );
+      if (owner) {
+        const binding = wiOfflineBinding.parse({
+          ...owner,
+          version: 1,
+          sourceReportSha256: expectedSha256,
+          artifactSha256: receipt.artifacts[0].sha256,
+        });
+        await checkedWorkerDirectory(folder, check);
+        await writeFile(join(folder, wiOfflineBindingFile), JSON.stringify(binding) + '\n', { flag: 'wx', mode: 0o600 });
+      }
       retain = true;
       return {
         ...receipt,

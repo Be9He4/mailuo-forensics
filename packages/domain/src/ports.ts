@@ -159,7 +159,7 @@ export interface ReportPort {
   read(path: string): Promise<ReportContent>;
 }
 export interface ReportOfflinePort {
-  run(raw: string, sha256: string, action: WiOfflineAction): Promise<WiOfflineResult>;
+  run(raw: string, sha256: string, action: WiOfflineAction, owner?: import('@contracts').WiOfflineOwner): Promise<WiOfflineResult>;
 }
 export interface NativeSearchPort {
   search(
@@ -259,6 +259,8 @@ export interface NativeEvidencePort
     evidence: EvidenceRecord,
     request: import('@contracts').BrowseToolsRequest,
   ): Promise<unknown>;
+  synthesisTimeline?(evidence: EvidenceRecord, maxRows: number): Promise<import('@contracts').SynthesisNativeTimeline>;
+  locateSynthesisEvent?(evidence: EvidenceRecord, eventId: string, epochSeconds: number, kind: import('@contracts').SynthesisNativeEvent['kind'], expectedStamp: string): Promise<import('@contracts').SynthesisNativeEvent>;
   timeline?(
     evidence: EvidenceRecord,
     request: import('@contracts').TimelineRequest,

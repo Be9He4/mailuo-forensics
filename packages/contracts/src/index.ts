@@ -57,6 +57,8 @@ export * from './plugins-analysis';
 import { reportSections, type ReportSection } from './report-sections';
 export * from './report-sections';
 import { investigationRequests } from './investigation';
+import { synthesisRequests } from './synthesis';
+export * from './synthesis';
 import { reportExportRequest } from './reports';
 export * from './investigation';
 export * from './reports';
@@ -66,6 +68,7 @@ export const idSchema = z.string().uuid();
 export const relativePathSchema = z.string().max(4096).default('');
 export const requestSchema = z.discriminatedUnion('operation', [
   ...investigationRequests,
+  ...synthesisRequests,
   reportExportRequest,
   ...nativeMountDiskRequests,
   ...caseSystemRequests,

@@ -22,7 +22,8 @@ const dialogOpener = shallowRef<HTMLElement>();
 const importOpen = ref(false);
 const sourcePath = ref('');
 const importMode = ref<'report' | 'bundle'>('report');
-const landing = store.investigationLanding?.kind === 'wi-record' ? store.investigationLanding : undefined;
+const pending = store.investigationLanding;
+const landing = pending?.kind === 'wi-record' || pending?.kind === 'wi-derived' ? pending : undefined;
 if (landing) store.investigationLanding = undefined;
 const selected = ref(landing?.reportId ?? '');
 const liveInspect = ref(false);
@@ -218,7 +219,8 @@ async function open(id: string) {
       v-if="selected"
       :case-id="store.activeCaseId"
       :report-id="selected"
-      :landing="landing?.reportId === selected ? landing : undefined"
+      :landing="landing?.kind === 'wi-record' && landing.reportId === selected ? landing : undefined"
+      :derived-landing="landing?.kind === 'wi-derived' && landing.reportId === selected ? landing : undefined"
       :key="store.activeCaseId + selected"
     />
 

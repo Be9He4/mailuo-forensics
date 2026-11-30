@@ -14,7 +14,33 @@ export class ReportOutputAdapter implements ReportOutputPort {
     private readonly protectedPaths: () => string[],
   ) {}
 
-  async write(destination: string, reportId: string, files: readonly ReportArtifact[]) {
+  write(destination: string, reportId: string, files: readonly ReportArtifact[]) {
+    return this.publish(destination, reportId, files, 'report', [
+      'report.html',
+      'report.md',
+      'report.json',
+    ]);
+  }
+
+  writeSynthesis(
+    destination: string,
+    id: string,
+    artifact: { name: 'timeline.csv' | 'timeline.json' | 'correlation.json'; content: string },
+  ) {
+    return this.publish(destination, id, [artifact], 'synthesis', [
+      'timeline.csv',
+      'timeline.json',
+      'correlation.json',
+    ]);
+  }
+
+  private async publish<N extends string>(
+    destination: string,
+    reportId: string,
+    files: readonly { name: N; content: string }[],
+    prefix: 'report' | 'synthesis',
+    allowed: readonly N[],
+  ) {
     invariant(
       isAbsolute(destination) && idSchema.safeParse(reportId).success,
       'REPORT_OUTPUT_PATH',
@@ -36,7 +62,7 @@ export class ReportOutputAdapter implements ReportOutputPort {
     ];
     const parent = await checkedOutputDirectory(destination, protectedSources());
     const parentIdentity = await checkedWorkerDirectory(parent, check);
-    const directory = join(parent, 'mailuo-report-' + reportId);
+    const directory = join(parent, 'mailuo-' + prefix + '-' + reportId);
     await mkdir(directory, { mode: 0o700 }); // Exclusive: never adopt or overwrite an existing destination.
     const identity = await checkedWorkerDirectory(directory, check);
     const created: string[] = [];
@@ -49,13 +75,10 @@ export class ReportOutputAdapter implements ReportOutputPort {
       );
       await checkedOutputDirectory(directory, protectedSources());
     };
-    async function writeFile<N extends ReportArtifact['name'] | 'manifest_sha256.txt'>(
-      name: N,
-      content: string,
-    ) {
+    async function writeFile<F extends N | 'manifest_sha256.txt'>(name: F, content: string) {
       await assertPath();
       invariant(
-        ['report.html', 'report.md', 'report.json', 'manifest_sha256.txt'].includes(name),
+        name === 'manifest_sha256.txt' || allowed.some((value) => value === name),
         'REPORT_OUTPUT_PATH',
         '无效的报告文件名',
       );

@@ -22,6 +22,14 @@ const csvNames = [
 ] as const;
 export const wiOfflineExportDirectory = 'snapshot-export';
 export const wiOfflineAnalysisFile = 'derived-analysis.json';
+export const wiOfflineBindingFile = 'case-binding.json';
+export const wiOfflineOwner = z.strictObject({ caseId: z.uuid(), reportId: z.uuid() });
+export type WiOfflineOwner = z.infer<typeof wiOfflineOwner>;
+export const wiOfflineBinding = wiOfflineOwner.extend({
+  version: z.literal(1),
+  sourceReportSha256: wiWorkerSha256Schema,
+  artifactSha256: wiWorkerSha256Schema,
+});
 export const wiOfflineManifest = 'manifest_sha256.txt';
 
 export function wiOfflineExportNames(format: WiOfflineFormat, marked = false) {

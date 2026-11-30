@@ -32,6 +32,10 @@ export class InvestigationService {
     const doc = await this.get(caseId);
     const item = [...doc.items, ...doc.retiredItems].find((x) => x.id === itemId);
     invariant(item, 'INVESTIGATION_ITEM_NOT_FOUND', '该调查引用不在当前案件，或已移除');
+    if (item.target.kind === 'synthesis') {
+      invariant(item.synthesis, 'INVESTIGATION_CORRUPT', '综合研判引用缺少快照');
+      return { kind: 'synthesis' as const, itemId: item.id, citation: item.synthesis };
+    }
     const { capture, landing } = await this.resolve(caseId, item.target, true);
     invariant(
       capture.sourceDigest === item.sourceDigest,
@@ -53,41 +57,8 @@ export class InvestigationService {
           '所选标签不存在，请刷新后重试',
         );
       switch (change.kind) {
-        case 'add': {
-          const capture = resolved!.capture;
-          const existing = doc.items.find(
-            (x) => JSON.stringify(x.target) === JSON.stringify(change.target),
-          );
-          if (existing) {
-            invariant(
-              existing.sourceDigest === capture.sourceDigest,
-              'INVESTIGATION_SOURCE_CHANGED',
-              '同一引用的来源已变更，原有条目保留',
-            );
-            return doc;
-          }
-          invariant(doc.items.length < 2000, 'INVESTIGATION_LIMIT', '调查篮最多保存 2000 条引用');
-          const retired = doc.retiredItems.find(
-            (x) =>
-              JSON.stringify(x.target) === JSON.stringify(change.target) &&
-              x.sourceDigest === capture.sourceDigest,
-          );
-          return {
-            ...doc,
-            retiredItems: doc.retiredItems.filter((x) => x.id !== retired?.id),
-            items: [
-              ...doc.items,
-              {
-                ...capture,
-                target: change.target,
-                id: retired?.id ?? this.id(),
-                caseId,
-                addedAt: now,
-                tagIds: [],
-              },
-            ],
-          };
-        }
+        case 'add':
+          return this.append(doc, change.target, resolved!.capture, now);
         case 'item-tags':
         case 'remove-item': {
           const item = doc.items.find((x) => x.id === change.id);
@@ -189,6 +160,53 @@ export class InvestigationService {
           return doc.view.tab === change.view.tab ? doc : { ...doc, view: change.view };
       }
     });
+  }
+  /** Only trusted application services may freeze derived observations into the basket. */
+  addSynthesis(
+    caseId: string,
+    target: Extract<InvestigationSource, { kind: 'synthesis' }>,
+    capture: InvestigationCapture,
+  ) {
+    invariant(this.cases.getCase(caseId), 'CASE_NOT_FOUND', '案件不存在');
+    return this.store.update(caseId, (doc) => this.append(doc, target, capture, this.now()));
+  }
+  private append(
+    doc: InvestigationDocument,
+    target: InvestigationSource,
+    capture: InvestigationCapture,
+    now: string,
+  ): InvestigationDocument {
+    const { caseId } = doc;
+    const existing = doc.items.find((x) => JSON.stringify(x.target) === JSON.stringify(target));
+    if (existing) {
+      invariant(
+        existing.sourceDigest === capture.sourceDigest,
+        'INVESTIGATION_SOURCE_CHANGED',
+        '同一引用的来源已变更，原有条目保留',
+      );
+      return doc;
+    }
+    invariant(doc.items.length < 2000, 'INVESTIGATION_LIMIT', '调查篮最多保存 2000 条引用');
+    const retired = doc.retiredItems.find(
+      (x) =>
+        JSON.stringify(x.target) === JSON.stringify(target) &&
+        x.sourceDigest === capture.sourceDigest,
+    );
+    return {
+      ...doc,
+      retiredItems: doc.retiredItems.filter((x) => x.id !== retired?.id),
+      items: [
+        ...doc.items,
+        {
+          ...capture,
+          target: target,
+          id: retired?.id ?? this.id(),
+          caseId,
+          addedAt: now,
+          tagIds: [],
+        },
+      ],
+    };
   }
   recordExport(
     receipt: ReportExportReceipt,

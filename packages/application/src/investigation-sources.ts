@@ -71,6 +71,7 @@ export function investigationSources(
     target: InvestigationSource,
     preview: boolean,
   ): Promise<{ capture: InvestigationCapture; landing: InvestigationLanding }> => {
+    invariant(target.kind !== 'synthesis', 'INVALID_REQUEST', '请从综合研判页加入固定快照');
     if (target.kind === 'wi-record') {
       const { record } = wi.raw(caseId, target.reportId);
       const { row, raw, labels } = wi.row(caseId, target.reportId, target.section, target.index);

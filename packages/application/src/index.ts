@@ -1,3 +1,7 @@
+import { SynthesisService } from '@modules/timeline/src/service';
+import { projectTime } from '@modules/timeline/src/projection';
+import { synthesisInput } from './synthesis-input';
+import { savedWiTimelines } from '@adapters/saved-wi-timeline';
 import { WorkspaceInvestigationStore } from '@adapters/investigation-store';
 import { ReportOutputAdapter } from '@adapters/report-output';
 import { InvestigationService } from '@modules/investigation/src/service';
@@ -43,6 +47,10 @@ import {
   type RecoveryScan,
   type RecoveryExport,
   type Workspace,
+  type InvestigationCapture,
+  type InvestigationLanding,
+  type SynthesisEvent,
+  type SynthesisLink,
 } from '@contracts';
 import { AppError, errorMessage, invariant } from '@domain/errors';
 import { SqliteWorkspaceRepository } from '@adapters/sqlite';
@@ -118,6 +126,7 @@ const savedReads = new Set([
   'acquisition.get',
 ]);
 const exclusiveCaseOperations = new Set([
+  'synthesis.capture',
   'cases.nativeOpen',
   'cases.nativeLock',
   'timezones.set',
@@ -395,7 +404,10 @@ export async function createApplication(options: {
     native,
     tasks,
     (id) => richPreview.closeCase(id),
-    (id) => delivery.invalidateCase(id),
+    (id) => {
+      delivery.invalidateCase(id);
+      synthesis.clear(id);
+    },
   );
   const archiving = new Set<string>();
   function requireActiveCase(id: string) {
@@ -443,26 +455,41 @@ export async function createApplication(options: {
   );
   const bookmarks = new BookmarkService(repository, evidence, searches, native, randomUUID, now);
   let closed = false;
+  const resolveInvestigation = investigationSources(
+    repository, evidence, native, searches, bookmarks, acquisition.reader,
+  );
   const investigation = new InvestigationService(
     repository,
     new WorkspaceInvestigationStore(dataRoot),
-    investigationSources(repository, evidence, native, searches, bookmarks, acquisition.reader),
+    resolveInvestigation,
     randomUUID,
     now,
   );
+  const reportOutput = new ReportOutputAdapter(
+    () => repository.listEvidence(),
+    () => [
+      dataRoot,
+      resolve(options.repoRoot),
+      ...(options.desktopProfileRoot ? [options.desktopProfileRoot] : []),
+      ...(options.desktopProgramRoot ? [options.desktopProgramRoot] : []),
+      ...repository.listAcquisitions().flatMap(({ sourcePath }) =>
+        sourcePath ? [dirname(sourcePath)] : [],
+      ),
+    ],
+  );
+  const synthesis = new SynthesisService({
+    read: async (caseId) =>
+      synthesisInput(
+        await investigation.get(caseId), repository, acquisition.reader, native, searches, dataRoot,
+        (id) => tasks.assertEvidenceIdle(id),
+        (owner, reportId) => marks.run(owner, reportId, { kind: 'list' }),
+      ),
+    write: (destination, id, artifact) => reportOutput.writeSynthesis(destination, id, artifact),
+    id: randomUUID,
+    now,
+  });
   const reports = new InvestigationReportService(
-    new ReportOutputAdapter(
-      () => repository.listEvidence(),
-      () => [
-        dataRoot,
-        resolve(options.repoRoot),
-        ...(options.desktopProfileRoot ? [options.desktopProfileRoot] : []),
-        ...(options.desktopProgramRoot ? [options.desktopProgramRoot] : []),
-        ...repository.listAcquisitions().flatMap(({ sourcePath }) =>
-          sourcePath ? [dirname(sourcePath)] : [],
-        ),
-      ],
-    ),
+    reportOutput,
     async (request) => {
       const { caseId } = request;
       const selected = reportSectionsFor(request);
@@ -559,6 +586,46 @@ export async function createApplication(options: {
       };
     }
     return engines.map((item) => ({ ...item }));
+  }
+  async function locateSynthesisLink(caseId: string, link: SynthesisLink, fixedTime?: SynthesisEvent): Promise<InvestigationLanding> {
+    if (link.nativeLocator && link.evidenceId) {
+      const record = evidence.require(link.evidenceId);
+      invariant(record.caseId === caseId && !record.detachedAt, 'CASE_EVIDENCE', '此检材已移除登记或不在本案');
+      tasks.assertEvidenceIdle(record.id);
+      invariant(native.locateSynthesisEvent, 'TIMELINE_UNSUPPORTED', '此引擎无法回跳统一时间线');
+      const { eventId, epochSeconds, kind, stamp } = link.nativeLocator;
+      const event = await native.locateSynthesisEvent(record, eventId, epochSeconds, kind, stamp);
+      const time = projectTime(event.originalTime, event.epochSeconds);
+      invariant(
+        (event.content || event.action || event.sourceId) === link.original &&
+          event.sourceId === link.ref.link && event.source === link.ref.origin &&
+          (!fixedTime || (time.sortEpochNs === fixedTime.sortEpochNs && time.rawTimestamp === fixedTime.rawTimestamp)),
+        'INVESTIGATION_SOURCE_CHANGED', '原时间线事件与快照不一致',
+      );
+      return { kind: 'synthesis-native', evidenceId: record.id, event };
+    }
+    if (link.target) {
+      if ('evidenceId' in link.target) tasks.assertEvidenceIdle(link.target.evidenceId);
+      if (link.reportId)
+        invariant(repository.getAcquisitionRecord(caseId, link.reportId)?.sha256 === link.reportSha256,
+          'INVESTIGATION_SOURCE_CHANGED', '原报告与快照不一致');
+      return (await resolveInvestigation(caseId, link.target, true)).landing;
+    }
+    if (link.noteId) {
+      invariant((await investigation.get(caseId)).notes.some((n) => n.id === link.noteId),
+        'INVESTIGATION_NOTE_NOT_FOUND', '人工记录已移除');
+      return { kind: 'note', noteId: link.noteId };
+    }
+    if (link.reportId && link.reportSha256 && link.artifactSha256) {
+      invariant(repository.getAcquisitionRecord(caseId, link.reportId)?.sha256 === link.reportSha256,
+        'INVESTIGATION_SOURCE_CHANGED', '原报告与快照不一致');
+      const { runs } = await savedWiTimelines(dataRoot, caseId, repository.listAcquisitions(), link.ref.link);
+      const index = Number(link.ref.rowIndex);
+      const row = runs.find((r) => r.reportId === link.reportId && r.sha256 === link.artifactSha256)?.analysis.timeline[index];
+      invariant(row, 'INVESTIGATION_SOURCE_CHANGED', '找不到快照所引用的 W3 派生事件');
+      return { kind: 'wi-derived', reportId: link.reportId, event: row, sha256: link.artifactSha256, index };
+    }
+    throw new AppError('SYNTHESIS_LOCATION', '原记录结构异常；请使用来源行号查看原始报告');
   }
   async function invoke(raw: unknown): Promise<AppResponse> {
     let leave: (() => void) | undefined;
@@ -752,6 +819,89 @@ export async function createApplication(options: {
             cursor: request.cursor,
           });
           break;
+        case 'synthesis.capture':
+          invariant(response.mode === 'read-only-case', 'SYNTHESIS_MODE', '请在只读案件模式使用综合研判');
+          data = await synthesis.capture(request.caseId);
+          break;
+        case 'synthesis.timeline':
+          data = synthesis.timeline(request);
+          break;
+        case 'synthesis.export':
+          data = await synthesis.export(request);
+          break;
+        case 'synthesis.correlate':
+          data = synthesis.correlate(request);
+          break;
+        case 'synthesis.results':
+          data = synthesis.results(request);
+          break;
+        case 'synthesis.save':
+          data = await synthesis.save(request);
+          break;
+        case 'synthesis.add': {
+          const item = synthesis.item(request);
+          const { event } = item;
+          // Persistent derived citation; never substitute a live analysis for a fixed result.
+          const citation = {
+            title: item.title,
+            basis: item.basis,
+            flags: item.flags,
+            sources: item.sources.map((source) => {
+              const { ref, label, original, evidenceId, reportId, reportSha256, artifactSha256,
+                noteId, human, observations, nativeLocator, target } = source;
+              return { ref, label, original, evidenceId, reportId, reportSha256, artifactSha256,
+                noteId, human, observations, nativeLocator, target };
+            }),
+          };
+          const raw = event?.rawTimestamp;
+          const original = raw == null ? null
+            : (typeof raw === 'object' ? JSON.stringify(raw) : String(raw)).slice(0, 8192);
+          const capture: InvestigationCapture = {
+            evidenceId: null,
+            evidenceLabel: '综合研判 · ' + (event ? '统一时间线' : '跨检材关联'),
+            volumeId: null,
+            volumeLabel: null,
+            size: null,
+            ref: {
+              basis: 'logical-only',
+              origin: request.snapshotId,
+              link: item.entry,
+              limitation: '综合研判快照；各原始来源见快照引用',
+            },
+            sourceDigest: createHash('sha256').update(JSON.stringify([citation, event])).digest('hex'),
+            title: item.title.slice(0, 4096),
+            summary: [item.basis, ...item.flags, `${item.sources.length} 条来源`].join(' · '),
+            synthesis: citation,
+            times: event ? [{
+              role: event.timeRole,
+              original,
+              display: event.sortEpochNs !== null ? event.sortEpochNs + ' ns (Unix UTC)' : null,
+              basis: event.timezoneBasis + ' · ' + event.precision,
+              unit: event.timezoneBasis === 'native-unix' ? 'unix-seconds' : 'source-text',
+            }] : [],
+          };
+          await investigation.addSynthesis(
+            request.caseId, { kind: 'synthesis', snapshotId: request.snapshotId, entry: item.entry },
+            capture,
+          );
+          data = { added: true };
+          break;
+        }
+        case 'synthesis.locate': {
+          const item = synthesis.item(request);
+          const link = item.sources[request.refIndex];
+          invariant(link, 'SYNTHESIS_ITEM', '快照中没有该来源');
+          data = await locateSynthesisLink(request.caseId, link, item.event);
+          break;
+        }
+        case 'synthesis.locateCitation': {
+          const saved = await investigation.locate(request.caseId, request.itemId);
+          invariant(saved.kind === 'synthesis', 'SYNTHESIS_ITEM', '该条目不是综合研判快照');
+          const link = saved.citation.sources[request.refIndex];
+          invariant(link, 'SYNTHESIS_ITEM', '快照中没有该来源');
+          data = await locateSynthesisLink(request.caseId, link);
+          break;
+        }
         case 'investigation.get':
           data = await investigation.get(request.caseId);
           break;

@@ -10,6 +10,7 @@ import {
   Folder,
   FolderPlus,
   Info,
+  GitFork,
   NotebookPen,
   MonitorDown,
   Moon,
@@ -39,6 +40,7 @@ import { useMediaQuery } from './lib/useMediaQuery';
 import { compactSearchQuery } from './lib/split-pane';
 import { formatExactBytes } from './lib/format';
 import InvestigationWorkspace from './features/InvestigationWorkspace.vue';
+import SynthesisWorkspace from './features/SynthesisWorkspace.vue';
 import InvestigatorHelp from './features/InvestigatorHelp.vue';
 
 const store = useWorkspace();
@@ -199,6 +201,7 @@ function dismissOutside(event: MouseEvent) {
 const navigation = [
   { id: 'overview', label: '案件概览', short: '概览', icon: Boxes },
   { id: 'evidence', label: '检材分析', short: '检材', icon: FileSearch },
+  { id: 'synthesis', label: '综合研判', short: '研判', icon: GitFork },
   { id: 'investigation', label: '调查与报告', short: '调查', icon: NotebookPen },
   { id: 'acquisition', label: '现场采集', short: '采集', icon: MonitorDown },
   { id: 'response', label: '现场处置', short: '处置', icon: ShieldCheck },
@@ -229,9 +232,13 @@ async function goTo(page: string, offlineReport = false) {
 async function openInvestigationSource(landing: InvestigationLanding) {
   const caseId = store.activeCaseId;
   store.investigationLanding = landing;
-  if (landing.kind === 'wi-record') {
+  if (landing.kind === 'wi-record' || landing.kind === 'wi-derived') {
     if (!(await goTo('acquisition', true)) || caseId !== store.activeCaseId)
       store.investigationLanding = undefined;
+  } else if (landing.kind === 'note') {
+    await goTo('investigation');
+  } else if (landing.kind === 'synthesis') {
+    await goTo('synthesis');
   } else {
     store.openEvidence(landing.evidenceId);
   }
@@ -352,6 +359,7 @@ function editCase(event: MouseEvent, record?: CaseRecord) {
 }
 async function selectCase(id: string, archived = false) {
   if ((archived || store.page === 'response') && !(await goTo('overview'))) return;
+  if (store.activeCaseId !== id) store.investigationLanding = undefined;
   store.activeCaseId = id;
   caseMenu.value = false;
 }
@@ -589,6 +597,15 @@ function toggleTheme() {
           </div>
           <!-- Native case opening refreshes the active tools without replacing the browser. -->
           <EvidenceBrowser v-else-if="store.page === 'evidence'" :key="store.activeCaseId" />
+          <SynthesisWorkspace
+            v-else-if="store.page === 'synthesis'"
+            :key="caseViewKey"
+            :case-id="store.activeCaseId"
+            :blocked="Boolean(store.activeCase?.archivedAt || (caseRuntime && caseRuntime.state !== 'open'))"
+            :citation="store.investigationLanding?.kind === 'synthesis' ? store.investigationLanding : undefined"
+            @close-citation="store.investigationLanding = undefined"
+            @locate="openInvestigationSource"
+          />
           <InvestigationWorkspace
             v-else-if="store.page === 'investigation'"
             :key="caseViewKey"
@@ -596,6 +613,8 @@ function toggleTheme() {
             :read-only="
               Boolean(store.activeCase?.archivedAt || (caseRuntime && caseRuntime.state !== 'open'))
             "
+            :note-id="store.investigationLanding?.kind === 'note' ? store.investigationLanding.noteId : undefined"
+            @note-opened="store.investigationLanding = undefined"
             @locate="openInvestigationSource"
           />
           <Acquisition v-else-if="store.page === 'acquisition'" :key="caseViewKey" />

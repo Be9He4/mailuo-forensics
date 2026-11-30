@@ -102,6 +102,8 @@ import {
   realmRowSource,
 } from './database-source-ref';
 import {
+  synthesisNativeStatus,
+  toSynthesisNativePage,
   nativeTimelineBuild,
   nativeTimelineExport,
   timelineQuery,
@@ -1737,6 +1739,92 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     assertCurrent();
     return result;
   }
+  private async synthesisStatus(evidence: EvidenceRecord, view: Awaited<ReturnType<NativeEvidenceAdapter['currentView']>>) {
+    try {
+      const result = synthesisNativeStatus(await this.request(
+        evidence, view.state, 'timeline get', { repairOrphan: false }, undefined, true, view,
+      ));
+      view.assertCurrent();
+      return result;
+    } catch (error) {
+      // Older catalogues reject unknown args before invoking the command; never retry with default repair.
+      if (error instanceof AppError && error.code === 'invalidInput' && error.message.includes('未知参数：repairOrphan'))
+        throw new AppError('SYNTHESIS_NATIVE_VERSION', '原生 CLI 不支持只读时间线状态；请使用匹配补丁的 CLI');
+      throw error;
+    }
+  }
+
+  async synthesisTimeline(evidence: EvidenceRecord, maxRows: number) {
+    const state = await this.state(evidence);
+    if (!state.caseReady) {
+      return { status: { state: 'buildRequired' as const, count: '0', volumes: [] }, events: [] };
+    }
+    const view = await this.currentView(evidence);
+    const { status, stamp } = await this.synthesisStatus(evidence, view);
+    if (status.state !== 'ready') return { status, events: [] };
+    const count = BigInt(status.count);
+    invariant(
+      count <= BigInt(maxRows), 'SYNTHESIS_LIMIT', '原生时间线超过快照行数上限；未读取截断结果',
+    );
+    const events = [];
+    for (let skip = 0; skip < Number(count); skip += 500) {
+      const page = toSynthesisNativePage(
+        await this.request(evidence, state, 'timeline events list', {
+          query: { ...timelineQuery({}, []), data_types: [1, 2, 3] },
+          skip, limit: 500, order: 'asc',
+        }, undefined, true, view),
+        evidence.id,
+      );
+      invariant(
+        BigInt(page.total) === count && page.items.length === Math.min(500, Number(count) - skip),
+        'SYNTHESIS_SOURCE_CHANGED', '原生时间线分页时发生变化或含不受支持的类型',
+      );
+      events.push(...page.items);
+    }
+    const after = await this.synthesisStatus(evidence, view);
+    invariant(
+      after.status.state === 'ready' && after.status.count === status.count && after.stamp === stamp,
+      'SYNTHESIS_SOURCE_CHANGED', '原生时间线读取期间发生变化，请重新读取',
+    );
+    return { status, events, stamp: JSON.stringify([state.imageId, stamp]) };
+  }
+
+  async locateSynthesisEvent(
+    evidence: EvidenceRecord, eventId: string, epochSeconds: number,
+    kind: import('@contracts').SynthesisNativeEvent['kind'], expectedStamp: string,
+  ) {
+    await this.state(evidence);
+    const view = await this.currentView(evidence);
+    invariant(view.state.caseReady, 'CASE_NOT_OPEN', '请先打开此检材的原生案件');
+    const verify = async () => {
+      const { status, stamp } = await this.synthesisStatus(evidence, view);
+      invariant(
+        status.state === 'ready' && JSON.stringify([view.state.imageId, stamp]) === expectedStamp,
+        'INVESTIGATION_SOURCE_CHANGED', '原生时间线已重建或视图已改变，请从当前来源重新读取',
+      );
+    };
+    await verify();
+    const query = {
+      ...timelineQuery({ start: epochSeconds, end: epochSeconds }, []),
+      data_types: [{ file: 1, plugin: 2, usn: 3 }[kind]],
+    };
+    for (let skip = 0;; skip += 500) {
+      const page = toSynthesisNativePage(
+        await this.request(evidence, view.state, 'timeline events list',
+          { query, skip, limit: 500, order: 'asc' }, undefined, true, view),
+        evidence.id,
+      );
+      view.assertCurrent();
+      const event = page.items.find((row) => row.id === eventId && row.kind === kind);
+      if (event) {
+        await verify();
+        return event;
+      }
+      if (!page.items.length || BigInt(skip + page.items.length) >= BigInt(page.total)) break;
+    }
+    throw new AppError('TIMELINE_REFERENCE_MISSING', '未找到快照引用的原生时间线事件');
+  }
+
   async timeline(evidence: EvidenceRecord, req: TimelineRequest, signal?: AbortSignal) {
     const statistics =
       req.operation === 'timeline.types' ||

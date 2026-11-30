@@ -14,7 +14,7 @@ import type {
   FileRecord,
   Preview,
   SearchLocation,
-  TimelineEvent,
+  SynthesisNativeEvent,
 } from '@contracts';
 import type { QuickSearch } from '../../lib/search-state';
 import SearchPanel from '../SearchPanel.vue';
@@ -29,7 +29,7 @@ import { dockViews, dockViewFor, dockTabs, type DockTab, type DockView } from '.
 
 const props = defineProps<{
   dockTab: DockTab;
-  timelineLanding?: TimelineEvent;
+  timelineLanding?: SynthesisNativeEvent;
   caseFactsRevision: number;
   directoryPath: string;
   directoryLabel: string;

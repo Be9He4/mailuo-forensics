@@ -869,7 +869,7 @@ export function useEvidenceWorkspace() {
       }
     },
   );
-  const timelineLanding = ref<import('@contracts').TimelineEvent>();
+  const timelineLanding = ref<import('@contracts').SynthesisNativeEvent>();
   watch(selectedEvidence, () => {
     store.selectedEvidenceId = selectedEvidence.value;
     selectedVolume.value = undefined;
@@ -893,7 +893,7 @@ export function useEvidenceWorkspace() {
     void request.then(async () => {
       if (investigation && 'evidenceId' in investigation && investigation.evidenceId === selectedEvidence.value && current === generation) {
         if (investigation.kind === 'search-hit') viewSearchHit(investigation.hit);
-        else if (investigation.kind === 'timeline-event') {
+        else if (investigation.kind === 'timeline-event' || investigation.kind === 'synthesis-native') {
           timelineLanding.value = investigation.event;
           dockTab.value = 'timeline';
           dockOpen.value = true;

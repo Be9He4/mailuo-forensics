@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import InvestigationAdd from './InvestigationAdd.vue';
-import type { TimelineEvent } from '@contracts';
+import type { SynthesisNativeEvent } from '@contracts';
 import { utcDateFilter } from './timeline-date';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import type {
@@ -34,7 +34,7 @@ const usnColumns: DataTableColumn[] = [
   { key: 'ref', label: '历史引用' },
 ];
 
-const props = defineProps<{ evidenceId: string; active: boolean; landing?: TimelineEvent }>();
+const props = defineProps<{ evidenceId: string; active: boolean; landing?: SynthesisNativeEvent }>();
 const emit = defineEmits<{ locate: [node: FileRecord, preview?: Preview] }>();
 const store = useWorkspace();
 const tab = ref('events');
@@ -323,6 +323,7 @@ watch(
 
       <section v-if="landing" class="notice" aria-label="已定位时间线事件">
         <strong>已定位时间线事件</strong>
+        <p v-if="landing.kind === 'plugin'">插件投影{{ landing.runId ? ' · 运行 ' + landing.runId : '' }}</p>
         <p>{{ landing.action }} · {{ landing.content }}</p>
         <p class="mono">{{ landing.source }} · {{ landing.sourceId }} · {{ landing.originalTime ?? landing.epochSeconds }}</p>
         <button v-if="landing.nodeId && !landing.deleted" class="button small" :disabled="busy" @click="goToSource(landing.nodeId)">定位来源文件</button>
