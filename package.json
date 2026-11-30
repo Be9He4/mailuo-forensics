@@ -104,7 +104,9 @@
     "acceptance:check": "python scripts/acceptance.py",
     "acceptance:report": "python scripts/acceptance.py --report",
     "acceptance:release": "python scripts/acceptance.py --release",
-    "test:acceptance": "python tests/acceptance_registry_test.py"
+    "test:acceptance": "python tests/acceptance_registry_test.py",
+    "test:investigation:native": "node --import tsx scripts/verify-investigation-native.ts",
+    "test:investigation:desktop": "node --import tsx scripts/smoke-investigation-reports-desktop.ts"
   },
   "dependencies": {
     "@file-viewer/vue3": "3.1.2",

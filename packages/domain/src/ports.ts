@@ -144,6 +144,7 @@ export interface DirectoryPort {
   register(
     path: string,
   ): Promise<{ root: string; name: string; sourceFingerprint?: SourceFingerprint }>;
+  reference?(root: string, path: string): Promise<{ node: import('@contracts').FileRecord; identity: string }>;
   list(root: string, path: string, page: number, pageSize: number): Promise<FilePage>;
   preview(root: string, path: string, offset: string, length: number): Promise<Preview>;
   hash(
@@ -174,6 +175,7 @@ export interface NativeSearchPort {
     cursor: string | null,
     pageSize: number,
   ): Promise<SearchPage>;
+  locateInvestigationSearch?(evidence: EvidenceRecord, run: SearchRun, hit: string): Promise<SearchLocation>;
   locateSearch(evidence: EvidenceRecord, run: SearchRun, hit: string): Promise<SearchLocation>;
 }
 export interface NativeUnlockPort {
@@ -217,6 +219,7 @@ export interface NativeEvidencePort
     zone: string,
     scope?: import('@contracts').TimezoneScope,
   ): Promise<import('@contracts').TimezoneSaved>;
+  investigationFile?(evidence: EvidenceRecord, nodeId: string): Promise<{ node: import('@contracts').FileRecord; identity: string; displayPath: string; volumeLabel?: string }>;
   fileMetadata?(evidence: EvidenceRecord, nodeId: string): Promise<import('@contracts').FileRecord>;
   bookmarkFile?(
     evidence: EvidenceRecord,
@@ -421,4 +424,22 @@ export interface MountPathPolicy {
   reserveRoot(root: string, name: string): Promise<string>;
   acceptFolder(root: string, folder: string): Promise<void>;
   checkFolder(folder: string): Promise<void>;
+}
+
+export interface InvestigationStorePort {
+  read(caseId: string): Promise<import('@contracts').InvestigationDocument>;
+  update(
+    caseId: string,
+    transform: (doc: import('@contracts').InvestigationDocument) => import('@contracts').InvestigationDocument,
+  ): Promise<import('@contracts').InvestigationDocument>;
+}
+
+export type ReportArtifact = { name: import('@contracts').ReportExportReceipt['files'][number]['name']; content: string };
+
+export interface ReportOutputPort {
+  write(
+    destination: string,
+    reportId: string,
+    files: readonly ReportArtifact[],
+  ): Promise<Pick<import('@contracts').ReportExportReceipt, 'directory' | 'files' | 'manifest'>>;
 }

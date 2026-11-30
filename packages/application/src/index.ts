@@ -1,3 +1,8 @@
+import { WorkspaceInvestigationStore } from '@adapters/investigation-store';
+import { ReportOutputAdapter } from '@adapters/report-output';
+import { InvestigationService } from '@modules/investigation/src/service';
+import { InvestigationReportService, reportSectionsFor } from '@modules/reports/src/service';
+import { investigationSources } from './investigation-sources';
 import { WinInspectLiveAdapter } from '@adapters/wininspect-live-inspect';
 import { WorkspaceCaseMarks } from '@adapters/wininspect-marks-file';
 import {
@@ -13,7 +18,7 @@ import { pluginSessionEnv } from '@adapters/native-plugins-analysis';
 import { csvOutputCheck } from '@adapters/csv-output-check';
 import { checkedStreamTarget, verifiedStreamOutput } from '@adapters/stream-output';
 import { mkdir, readFile, access, lstat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { DeliveryService } from '@modules/delivery/src/service';
@@ -39,7 +44,7 @@ import {
   type RecoveryExport,
   type Workspace,
 } from '@contracts';
-import { AppError, errorMessage } from '@domain/errors';
+import { AppError, errorMessage, invariant } from '@domain/errors';
 import { SqliteWorkspaceRepository } from '@adapters/sqlite';
 import { LocalDirectoryAdapter } from '@adapters/local-directory';
 import { ReportFileAdapter } from '@adapters/report-file';
@@ -81,6 +86,7 @@ import { SearchService } from '@modules/search/src/service';
 
 const savedReads = new Set([
   'bookmarks.list',
+  'investigation.get',
   'workspace.get',
   'cases.create',
   'cases.runtime',
@@ -437,6 +443,52 @@ export async function createApplication(options: {
   );
   const bookmarks = new BookmarkService(repository, evidence, searches, native, randomUUID, now);
   let closed = false;
+  const investigation = new InvestigationService(
+    repository,
+    new WorkspaceInvestigationStore(dataRoot),
+    investigationSources(repository, evidence, native, searches, bookmarks, acquisition.reader),
+    randomUUID,
+    now,
+  );
+  const reports = new InvestigationReportService(
+    new ReportOutputAdapter(
+      () => repository.listEvidence(),
+      () => [
+        dataRoot,
+        resolve(options.repoRoot),
+        ...(options.desktopProfileRoot ? [options.desktopProfileRoot] : []),
+        ...(options.desktopProgramRoot ? [options.desktopProgramRoot] : []),
+        ...repository.listAcquisitions().flatMap(({ sourcePath }) =>
+          sourcePath ? [dirname(sourcePath)] : [],
+        ),
+      ],
+    ),
+    async (request) => {
+      const { caseId } = request;
+      const selected = reportSectionsFor(request);
+      const workspace = await investigation.get(caseId);
+      const record = cases.require(caseId);
+      const evidence = repository.listEvidence().filter((e) => e.caseId === caseId);
+      const savedReports = repository.listAcquisitions().filter((e) => e.caseId === caseId);
+      return {
+        record,
+        evidence,
+        workspace,
+        wi: selected.includes('wi')
+          ? await Promise.all(
+              savedReports.map(async (record) => ({
+                record,
+                marks: (await marks.run(caseId, record.id, { kind: 'list' })).marks,
+              })),
+            )
+          : undefined,
+        delivery: selected.includes('delivery') ? delivery.reportSummary(caseId) : undefined,
+      };
+    },
+    (receipt, items) => investigation.recordExport(receipt, items),
+    randomUUID,
+    now,
+  );
   const disk = new SourceDiskAdapter();
   const sequentialReads = new SequentialReads((path) => disk.identify(path), readLimit);
   async function lockSource(evidenceId: string) {
@@ -699,6 +751,21 @@ export async function createApplication(options: {
             code: request.code,
             cursor: request.cursor,
           });
+          break;
+        case 'investigation.get':
+          data = await investigation.get(request.caseId);
+          break;
+        case 'investigation.change':
+          if (request.change.kind === 'add' && 'evidenceId' in request.change.target)
+            tasks.assertNoBatch(request.change.target.evidenceId);
+          data = await investigation.change(request.caseId, request.change);
+          break;
+        case 'investigation.locate':
+          data = await investigation.locate(request.caseId, request.itemId);
+          break;
+        case 'reports.export':
+          invariant(response.mode === 'read-only-case', 'REPORT_MODE_FORBIDDEN', '请在只读案件模式下生成报告');
+          data = await reports.export(request);
           break;
         case 'bookmarks.list':
           data = bookmarks.list(request.caseId);

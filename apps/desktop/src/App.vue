@@ -10,6 +10,7 @@ import {
   Folder,
   FolderPlus,
   Info,
+  NotebookPen,
   MonitorDown,
   Moon,
   PanelBottom,
@@ -22,7 +23,7 @@ import {
   X,
   XCircle,
 } from '@lucide/vue';
-import type { CaseRecord, TaskRecord } from '../../../packages/contracts/src/index';
+import type { CaseRecord, InvestigationLanding, TaskRecord } from '../../../packages/contracts/src/index';
 import { useWorkspace } from './stores/workspace';
 import Overview from './features/Overview.vue';
 import EvidenceBrowser from './features/EvidenceBrowser.vue';
@@ -37,6 +38,7 @@ import { describeTaskOutcome, taskStateText } from './lib/task-state';
 import { useMediaQuery } from './lib/useMediaQuery';
 import { compactSearchQuery } from './lib/split-pane';
 import { formatExactBytes } from './lib/format';
+import InvestigationWorkspace from './features/InvestigationWorkspace.vue';
 import InvestigatorHelp from './features/InvestigatorHelp.vue';
 
 const store = useWorkspace();
@@ -197,12 +199,13 @@ function dismissOutside(event: MouseEvent) {
 const navigation = [
   { id: 'overview', label: '案件概览', short: '概览', icon: Boxes },
   { id: 'evidence', label: '检材分析', short: '检材', icon: FileSearch },
+  { id: 'investigation', label: '调查与报告', short: '调查', icon: NotebookPen },
   { id: 'acquisition', label: '现场采集', short: '采集', icon: MonitorDown },
   { id: 'response', label: '现场处置', short: '处置', icon: ShieldCheck },
 ];
 
 const switchingMode = ref(false);
-async function goTo(page: string) {
+async function goTo(page: string, offlineReport = false) {
   if (store.page === page) return true;
   if (switchingMode.value) return false;
   if (['response', 'acquisition'].some((special) => [store.page, page].includes(special))) {
@@ -210,7 +213,7 @@ async function goTo(page: string) {
     try {
       await invoke({
         operation: 'wiMode.select',
-        mode: page === 'acquisition' ? 'live-collection' : 'read-only-case',
+        mode: page === 'acquisition' && !offlineReport ? 'live-collection' : 'read-only-case',
       });
     } catch (error) {
       store.error = error instanceof Error ? error.message : String(error);
@@ -221,6 +224,17 @@ async function goTo(page: string) {
   }
   store.page = page;
   return true;
+}
+
+async function openInvestigationSource(landing: InvestigationLanding) {
+  const caseId = store.activeCaseId;
+  store.investigationLanding = landing;
+  if (landing.kind === 'wi-record') {
+    if (!(await goTo('acquisition', true)) || caseId !== store.activeCaseId)
+      store.investigationLanding = undefined;
+  } else {
+    store.openEvidence(landing.evidenceId);
+  }
 }
 
 const taskActivity = computed(() => {
@@ -575,6 +589,15 @@ function toggleTheme() {
           </div>
           <!-- Native case opening refreshes the active tools without replacing the browser. -->
           <EvidenceBrowser v-else-if="store.page === 'evidence'" :key="store.activeCaseId" />
+          <InvestigationWorkspace
+            v-else-if="store.page === 'investigation'"
+            :key="caseViewKey"
+            :case-id="store.activeCaseId"
+            :read-only="
+              Boolean(store.activeCase?.archivedAt || (caseRuntime && caseRuntime.state !== 'open'))
+            "
+            @locate="openInvestigationSource"
+          />
           <Acquisition v-else-if="store.page === 'acquisition'" :key="caseViewKey" />
           <ResponsePanel v-else-if="store.page === 'response'" />
           <CapabilityMatrix v-else />

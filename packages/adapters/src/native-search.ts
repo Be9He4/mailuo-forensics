@@ -303,6 +303,7 @@ export class NativeSearchAdapter {
     size: number,
     live?: SearchSession,
     sequence?: string,
+    retainedReference = false,
   ): Promise<SearchPage> {
     if (!run.imageId)
       return { items: [], nextCursor: null, total: null, partial: run.state !== 'succeeded' };
@@ -360,7 +361,7 @@ export class NativeSearchAdapter {
       return live?.caseReady ? action(live.session) : this.history(e, action);
     }
     invariant(
-      live && this.nameRuns.get(e.id)?.has(run.id),
+      live && (retainedReference || this.nameRuns.get(e.id)?.has(run.id)),
       'SEARCH_REEXECUTE',
       '文件名历史保存查询条件，请再次搜索以查询当前索引',
     );
@@ -428,6 +429,7 @@ export class NativeSearchAdapter {
     run: SearchRun,
     id: string,
     live: SearchSession,
+    retainedReference = false,
   ): Promise<SearchHit> {
     const page = await this.page(
       e,
@@ -436,6 +438,7 @@ export class NativeSearchAdapter {
       1,
       live,
       run.mode === 'content' ? id : undefined,
+      retainedReference,
     );
     const found = page.items[0];
     invariant(found && found.id === id, 'HIT_UNAVAILABLE', '命中已过期或不再存在');

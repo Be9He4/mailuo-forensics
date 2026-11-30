@@ -2483,6 +2483,30 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     );
     return receipt;
   }
+  async investigationFile(evidence: EvidenceRecord, nodeId: string) {
+    const view = await this.currentView(evidence);
+    const { state, assertCurrent } = view;
+    this.assertNodeInView(state, nodeId);
+    const raw = await this.request(evidence, state, 'files get', { nodeId }, undefined, true, view);
+    assertCurrent();
+    const entry = checked(nodeSchema, raw);
+    const location = checked(z.object({ path: z.string(), indexOnly: z.boolean() }), raw);
+    invariant(entry.id === nodeId && entry.kind === 'file' && !location.indexOnly,
+      'FILE_REFERENCE_UNAVAILABLE', '不是可确认的普通文件');
+    const host = sourceView(state).kind === 'original' ? await this.bookmarkHostFile(evidence, nodeId) : undefined;
+    assertCurrent();
+    invariant(state.nodes.has(nodeId) || state.nodes.size < 100000,
+      'NODE_LIMIT', '会话缓存已满，请重新打开检材');
+    state.nodes.set(nodeId, entry);
+    state.nodePaths.set(nodeId, location.path);
+    const { node } = await this.context(evidence, nodeId, view);
+    const part = /(?:^|:)part:(\d+)(?::|$)/.exec(nodeId)?.[1];
+    return {
+      node, displayPath: location.path,
+      volumeLabel: partitions(state).find(({ id }) => String(id) === part)?.label ?? undefined,
+      identity: JSON.stringify([entry.inode, host]),
+    };
+  }
   async fileMetadata(evidence: EvidenceRecord, nodeId: string) {
     const view = await this.currentView(evidence);
     const result = await this.context(evidence, nodeId, view);
@@ -3095,10 +3119,20 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     assertCurrent();
     return page;
   }
-  async locateSearch(
+  locateSearch(evidence: EvidenceRecord, run: SearchRun, id: string) {
+    return this.locateSearchRecord(evidence, run, id, false);
+  }
+  async locateInvestigationSearch(evidence: EvidenceRecord, run: SearchRun, id: string) {
+    // EX03 has an independently saved source digest. Reuse only the same index,
+    // not a newly built index or an unrestricted rerun of the old query.
+    if (run.mode === 'name' && !(await this.state(evidence)).caseReady) await this.openCase(evidence);
+    return this.locateSearchRecord(evidence, run, id, true);
+  }
+  private async locateSearchRecord(
     evidence: EvidenceRecord,
     run: SearchRun,
     id: string,
+    retainedReference: boolean,
   ): Promise<SearchLocation> {
     await this.state(evidence);
     const view = await this.currentView(evidence);
@@ -3109,7 +3143,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       'ENGINE_SESSION_CLOSED',
       '旧搜索正在收束，请稍后定位',
     );
-    const hit = await this.searchAdapter.find(evidence, run, id, state);
+    const hit = await this.searchAdapter.find(evidence, run, id, state, retainedReference);
     assertCurrent();
     this.assertNodeInView(state, hit.nodeId);
     const info = await this.request(

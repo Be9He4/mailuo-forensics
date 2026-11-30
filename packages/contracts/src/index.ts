@@ -54,33 +54,19 @@ import {
 } from './plugins-analysis';
 export * from './plugins-analysis';
 
-export const reportSections = [
-  'adapters',
-  'processes',
-  'connections',
-  'dns_cache',
-  'neighbors',
-  'persistence',
-  'accounts',
-  'group_members',
-  'sessions',
-  'events',
-  'files',
-  'registry',
-  'shadow_copies',
-  'baseline',
-  'findings',
-  'timeline',
-  'stages',
-  'marks',
-  'errors',
-  'log_gaps',
-] as const;
-export type ReportSection = (typeof reportSections)[number];
+import { reportSections, type ReportSection } from './report-sections';
+export * from './report-sections';
+import { investigationRequests } from './investigation';
+import { reportExportRequest } from './reports';
+export * from './investigation';
+export * from './reports';
+
 export const protocolVersion = '1.0.0';
 export const idSchema = z.string().uuid();
 export const relativePathSchema = z.string().max(4096).default('');
 export const requestSchema = z.discriminatedUnion('operation', [
+  ...investigationRequests,
+  reportExportRequest,
   ...nativeMountDiskRequests,
   ...caseSystemRequests,
   z.object({ operation: z.literal('bookmarks.list'), caseId: idSchema }),

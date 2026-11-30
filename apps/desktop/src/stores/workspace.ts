@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import type {
   AppRequest,
   BookmarkLocation,
+  InvestigationLanding,
   CaseRecord,
   TaskRecord,
   Workspace,
@@ -18,6 +19,7 @@ export const useWorkspace = defineStore('workspace', () => {
   const showTasks = ref(false);
   const error = ref('');
   const loading = ref(false);
+  const investigationLanding = ref<InvestigationLanding>();
   const bookmarkLocation = ref<BookmarkLocation>();
   const quickSearch = ref<QuickSearch>();
   const browserSearchView = ref<SearchView>();
@@ -109,6 +111,7 @@ export const useWorkspace = defineStore('workspace', () => {
     error,
     loading,
     bookmarkLocation,
+    investigationLanding,
     quickSearch,
     browserSearchView,
     refresh,

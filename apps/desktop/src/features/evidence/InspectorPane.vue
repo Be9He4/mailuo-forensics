@@ -9,6 +9,7 @@ import { computed, ref, watch } from 'vue';
 import { ChevronRight, FileSearch, Hash } from '@lucide/vue';
 import type { EvidenceRecord, FileRecord, Preview, SearchLocation } from '@contracts';
 import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
+import InvestigationAdd from '../InvestigationAdd.vue';
 import BookmarkButton from '../BookmarkButton.vue';
 import FileModifiedTime from '../FileModifiedTime.vue';
 import { modifiedSourceLabel, nativeFileTime } from '../file-time';
@@ -197,6 +198,11 @@ const propertyRows = computed(() => {
         <div class="preview-title-row">
           <strong :title="selected.name">{{ selected.name }}</strong>
           <span v-if="selected.deleted" class="badge error">已删除</span>
+          <InvestigationAdd
+            v-if="selected.kind === 'file' && selected.readable && !released"
+            :target="{ kind: 'file', evidenceId: selectedEvidence, nodeId: selected.path }"
+            :disabled="nativeFileBusy || browseBusy"
+          />
           <BookmarkButton
             v-if="
               selected.kind === 'file' &&

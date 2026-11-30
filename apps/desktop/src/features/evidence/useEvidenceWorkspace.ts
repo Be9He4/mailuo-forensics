@@ -869,6 +869,7 @@ export function useEvidenceWorkspace() {
       }
     },
   );
+  const timelineLanding = ref<import('@contracts').TimelineEvent>();
   watch(selectedEvidence, () => {
     store.selectedEvidenceId = selectedEvidence.value;
     selectedVolume.value = undefined;
@@ -881,11 +882,28 @@ export function useEvidenceWorkspace() {
     page.value = 0;
     ancestors.value = [];
     cursors.value = [null];
+    const investigation = store.investigationLanding;
+    timelineLanding.value = undefined;
+    if (investigation && 'evidenceId' in investigation && investigation.evidenceId === selectedEvidence.value)
+      store.investigationLanding = undefined;
     const landing = store.bookmarkLocation;
     store.bookmarkLocation = undefined;
     const request = load();
     const current = generation;
     void request.then(async () => {
+      if (investigation && 'evidenceId' in investigation && investigation.evidenceId === selectedEvidence.value && current === generation) {
+        if (investigation.kind === 'search-hit') viewSearchHit(investigation.hit);
+        else if (investigation.kind === 'timeline-event') {
+          timelineLanding.value = investigation.event;
+          dockTab.value = 'timeline';
+          dockOpen.value = true;
+        } else {
+          selected.value = investigation.node;
+          preview.value = investigation.preview ?? null;
+          mode.value = investigation.preview?.binary ? 'hex' : 'text';
+        }
+        return;
+      }
       if (
         !landing ||
         current !== generation ||
@@ -983,6 +1001,7 @@ export function useEvidenceWorkspace() {
     viewSearchHit,
     locateSearchHit,
     timelineLocated,
+    timelineLanding,
     flatLocated,
     hashEvidence,
     exportDirectory,

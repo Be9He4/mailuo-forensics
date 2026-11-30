@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InvestigationAdd from './InvestigationAdd.vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { AppRequest, BookmarkExportResult, BookmarkLocation, CaseBookmark } from '@contracts';
 import { bridge, invoke } from '../lib/bridge';
@@ -169,6 +170,10 @@ onMounted(() => action(load));
           <button class="button small" @click="removing = ''">取消</button>
         </div>
         <div v-else class="bookmark-actions">
+          <InvestigationAdd
+            :target="{ kind: 'bookmark', evidenceId: item.evidenceId, bookmarkId: item.id }"
+            :disabled="pending || readOnly || item.detached"
+          />
           <button
             class="button small"
             :disabled="pending || readOnly || item.detached"

@@ -21,6 +21,7 @@ import NativeExportResult from './evidence/NativeExportResult.vue';
 import { bridge, invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import { formatDisplayTime } from '../lib/format';
+import InvestigationAdd from './InvestigationAdd.vue';
 import BookmarkButton from './BookmarkButton.vue';
 import UiCallout from '../ui/UiCallout.vue';
 import UiDialog from '../ui/UiDialog.vue';
@@ -562,6 +563,11 @@ watch(
               >
                 {{ props.selectedNodeIds.has(hit.nodeId) ? '已加入' : '加批量' }}
               </button>
+              <InvestigationAdd
+                :target="{ kind: 'search-hit', evidenceId: props.evidenceId, searchId: active, hit: hit.id }"
+                compact
+                :disabled="running || loading || props.busy"
+              />
               <BookmarkButton
                 :key="active + ':' + hit.id"
                 :evidence-id="props.evidenceId"

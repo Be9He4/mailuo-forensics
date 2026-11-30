@@ -1,0 +1,23 @@
+export const reportSections = [
+  'adapters',
+  'processes',
+  'connections',
+  'dns_cache',
+  'neighbors',
+  'persistence',
+  'accounts',
+  'group_members',
+  'sessions',
+  'events',
+  'files',
+  'registry',
+  'shadow_copies',
+  'baseline',
+  'findings',
+  'timeline',
+  'stages',
+  'marks',
+  'errors',
+  'log_gaps',
+] as const;
+export type ReportSection = (typeof reportSections)[number];

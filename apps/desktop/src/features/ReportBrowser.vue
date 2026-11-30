@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type {
   ReportSummary,
   ReportSection,
@@ -11,11 +11,12 @@ import { invoke } from '../lib/bridge';
 import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import UiDisclosure from '../ui/UiDisclosure.vue';
+import InvestigationAdd from './InvestigationAdd.vue';
 import ReportCaseMarks from './ReportCaseMarks.vue';
 import ReportOfflineActions from './ReportOfflineActions.vue';
 
 const marks = ref<InstanceType<typeof ReportCaseMarks>>();
-const props = defineProps<{ caseId: string; reportId: string }>();
+const props = defineProps<{ caseId: string; reportId: string; landing?: {section: ReportSection; index: number} }>();
 const summary = ref<ReportSummary | null>(null);
 const section = ref<ReportSection | 'overview'>('overview');
 const listing = ref<ReportPage | null>(null);
@@ -82,7 +83,19 @@ watch(
         caseId: props.caseId,
         reportId: props.reportId,
       });
-      if (current === generation) summary.value = value;
+      if (current === generation) {
+        summary.value = value;
+        if (props.landing) {
+          section.value = props.landing.section;
+          page.value = Math.floor(props.landing.index / pageSize.value);
+          await loadPage();
+          if (current === generation && section.value === props.landing.section) {
+            await openRow(props.landing.index);
+            await nextTick();
+            if (current === generation) document.querySelector('.report-detail')?.scrollIntoView({ block: 'nearest' });
+          }
+        }
+      }
     } catch (reason) {
       if (current === generation) error.value = String(reason);
     } finally {
@@ -513,6 +526,10 @@ function riskBadgeTone(colKey: string, val: string): string {
               <div class="section-heading">
                 <h3>条目详情 · 原始行号 {{ detail.row.index + 1 }}</h3>
                 <div class="report-tools">
+                  <InvestigationAdd
+                    v-if="!detail.row.issues.some((row) => row.field === '$row')"
+                    :target="{ kind: 'wi-record', reportId, section: detail.section, index: detail.row.index }"
+                  />
                   <button
                     v-if="!detail.row.issues.some((row) => row.field === '$row')"
                     class="button small"

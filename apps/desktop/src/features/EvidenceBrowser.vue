@@ -125,6 +125,7 @@ const {
   viewSearchHit,
   locateSearchHit,
   timelineLocated,
+  timelineLanding,
   flatLocated,
   hashEvidence,
   exportDirectory,
@@ -152,6 +153,13 @@ const drawerActive = computed(() => narrow.value && !!drawer.value);
 async function openDockFromSidebar(openTool: (id: string) => Promise<void>, id: string) {
   await openTool(id);
   if (drawer.value === 'sidebar') await closePane();
+}
+
+const openInvestigationInspector = ['file', 'search-hit'].includes(store.investigationLanding?.kind ?? '');
+if (openInvestigationInspector) {
+  watch(inspected, (item) => {
+    if (item && narrow.value) void openPane('inspector');
+  }, { once: true });
 }
 
 watch(
@@ -475,6 +483,7 @@ async function activateRow(item: FileRecord) {
           <EvidenceDock
             v-if="source?.kind === 'native'"
             :dock-tab="dockTab"
+            :timeline-landing="timelineLanding"
             :case-facts-revision="caseFactsRevision"
             :directory-path="path"
             :directory-label="displayDirectory"

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import InvestigationAdd from './InvestigationAdd.vue';
+import type { TimelineEvent } from '@contracts';
 import { utcDateFilter } from './timeline-date';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import type {
@@ -32,7 +34,7 @@ const usnColumns: DataTableColumn[] = [
   { key: 'ref', label: '历史引用' },
 ];
 
-const props = defineProps<{ evidenceId: string; active: boolean }>();
+const props = defineProps<{ evidenceId: string; active: boolean; landing?: TimelineEvent }>();
 const emit = defineEmits<{ locate: [node: FileRecord, preview?: Preview] }>();
 const store = useWorkspace();
 const tab = ref('events');
@@ -319,6 +321,12 @@ watch(
         </template>
       </form>
 
+      <section v-if="landing" class="notice" aria-label="已定位时间线事件">
+        <strong>已定位时间线事件</strong>
+        <p>{{ landing.action }} · {{ landing.content }}</p>
+        <p class="mono">{{ landing.source }} · {{ landing.sourceId }} · {{ landing.originalTime ?? landing.epochSeconds }}</p>
+        <button v-if="landing.nodeId && !landing.deleted" class="button small" :disabled="busy" @click="goToSource(landing.nodeId)">定位来源文件</button>
+      </section>
       <template v-if="events && !running">
         <UiDataTable :columns="timelineColumns" wrap-class="timeline-scroll">
           <template #body>
@@ -344,6 +352,10 @@ watch(
                 <small class="muted mono">{{ event.source }} · {{ event.sourceId }}</small>
               </td>
               <td>
+                <InvestigationAdd
+                  :target="{ kind: 'timeline-event', evidenceId, eventId: event.id, epochSeconds: event.epochSeconds, eventKind: event.kind }"
+                  :disabled="busy" compact
+                />
                 <button
                   v-if="event.nodeId && !event.deleted"
                   class="button small"

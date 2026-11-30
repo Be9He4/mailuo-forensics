@@ -285,7 +285,7 @@ export class DeliveryService {
     private readonly sha: (text: string) => string,
     private readonly tool: Record<string, unknown>,
   ) {}
-  prepare(caseId: string): DeliveryInfo {
+  private snapshot(caseId: string): DeliverySnapshot {
     const snapshot: DeliverySnapshot = {
       formatVersion: '1.0.0',
       snapshotId: this.id(),
@@ -482,8 +482,18 @@ export class DeliveryService {
     }
     for (const section of deliverySections)
       snapshot.counts[section] = snapshot.sections[section].length;
+    return snapshot;
+  }
+  prepare(caseId: string): DeliveryInfo {
+    const snapshot = this.snapshot(caseId);
     this.current = snapshot;
     return this.info(snapshot);
+  }
+  reportSummary(caseId: string) {
+    const snapshot = this.snapshot(caseId);
+    return { summary: this.info(snapshot), gaps: snapshot.sections.gaps.map((entry) =>
+      `${entry.reference.table}/${entry.reference.id}：${String(entry.data.message)}`,
+    ) };
   }
   private info(s: DeliverySnapshot): DeliveryInfo {
     return {

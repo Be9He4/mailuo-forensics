@@ -115,6 +115,39 @@ export class LocalDirectoryAdapter implements DirectoryPort {
     );
     return { items, total: entries.length, page, pageSize, path: components(path).join('/') };
   }
+  async reference(root: string, path: string) {
+    const target = await this.locate(root, path);
+    invariant((await lstat(target)).isFile(), 'NOT_FILE', '只能引用普通文件');
+    const handle = await open(
+      target,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+    );
+    try {
+      const stat = await handle.stat({ bigint: true });
+      const current = await lstat(await this.locate(root, path), { bigint: true });
+      invariant(
+        stat.isFile() && current.isFile() && current.ino === stat.ino && current.dev === stat.dev &&
+          current.size === stat.size && current.mtimeNs === stat.mtimeNs,
+        'SOURCE_CHANGED',
+        '引用目标不是可确认的普通文件',
+      );
+      const node: FileRecord = {
+        path,
+        name: basename(target),
+        kind: 'file',
+        size: stat.size.toString(),
+        modifiedAt: new Date(Number(stat.mtimeMs)).toISOString(),
+        readable: true,
+        deleted: false,
+      };
+      return {
+        node,
+        identity: JSON.stringify([stat.dev, stat.ino, stat.size, stat.mtimeNs].map(String)),
+      };
+    } finally {
+      await handle.close();
+    }
+  }
   async preview(root: string, path: string, offset: string, length: number): Promise<Preview> {
     const position = BigInt(offset);
     invariant(

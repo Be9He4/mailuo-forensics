@@ -94,4 +94,9 @@ export const sourceRefSchema = z
       issue('ranges', '区间不能为空或超出 u64 地址范围');
   });
 
+// Independent EX03 storage rejects extra keys without changing existing projections.
+export const strictSourceRefSchema = sourceRefSchema.strict().safeExtend({
+  ranges: z.array(range.strict()).optional(),
+});
+
 export type SourceRef = z.infer<typeof sourceRefSchema>;

@@ -4,7 +4,7 @@ import type {
   CaseLookup,
   NativeEvidencePort,
 } from '@domain/ports';
-import { AppError } from '@domain/errors';
+import { AppError, invariant } from '@domain/errors';
 import type { EvidenceRecord, SourceFingerprint, TimezoneScope } from '@contracts';
 import { fingerprintKey } from '@domain/source-fingerprint';
 
@@ -209,6 +209,15 @@ export class EvidenceService {
     if (record.kind !== 'native' || !this.native.timezonesSet)
       throw new AppError('NOT_NATIVE', '显示时区设置需要原生检材');
     return this.native.timezonesSet(record, zone, scope);
+  }
+  async investigationFile(id: string, path: string): Promise<{ node: import('@contracts').FileRecord; identity?: string; displayPath?: string; volumeLabel?: string }> {
+    const record = await this.prepared(id);
+    if (record.kind === 'native') {
+      invariant(this.native.investigationFile, 'FILE_REFERENCE_UNAVAILABLE', '此引擎不支持文件引用');
+      return this.native.investigationFile(record, path);
+    }
+    invariant(this.directories.reference, 'FILE_REFERENCE_UNAVAILABLE', '此目录读取器不支持文件引用');
+    return this.directories.reference(record.sourcePath, path);
   }
   async fileMetadata(id: string, path: string) {
     const record = this.require(id);
