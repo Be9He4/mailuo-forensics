@@ -1,3 +1,8 @@
+import { WechatCopyAdapter } from '@adapters/wechat-copy';
+import { WorkflowStore } from '@adapters/workflow-store';
+import { executeWorkflow, interruptWorkflow } from '@modules/workflows/src/engine';
+import { wechatUseCases } from './wechat-use-cases';
+import { workflowSteps } from './workflow-templates';
 import { SynthesisService } from '@modules/timeline/src/service';
 import { projectTime } from '@modules/timeline/src/projection';
 import { synthesisInput } from './synthesis-input';
@@ -31,6 +36,8 @@ import { RichPreviewAdapter } from '@adapters/rich-preview';
 import { RichPreviewService } from '@modules/rich-preview/src/service';
 import { constants } from 'node:fs';
 import {
+  workflowLabels,
+  type WorkflowRun,
   caseFactsWrites,
   nativeCaseSystemWrites,
   mactimeSummary,
@@ -95,6 +102,8 @@ import { SearchService } from '@modules/search/src/service';
 const savedReads = new Set([
   'bookmarks.list',
   'investigation.get',
+  'workflow.list',
+  'workflow.start',
   'workspace.get',
   'cases.create',
   'cases.runtime',
@@ -127,6 +136,9 @@ const savedReads = new Set([
 ]);
 const exclusiveCaseOperations = new Set([
   'synthesis.capture',
+  'wechat.scan',
+  'wechat.prepare',
+  'wechat.attachment',
   'cases.nativeOpen',
   'cases.nativeLock',
   'timezones.set',
@@ -247,6 +259,14 @@ export async function createApplication(options: {
     now,
     native,
   );
+  const wechatCopies = new WechatCopyAdapter(
+    dataRoot,
+    process.env.MAILUO_WECHAT_COPY ?? join(options.repoRoot, 'dist/native',
+      process.platform === 'win32' ? 'mailuo-wechat-copy.exe' : 'mailuo-wechat-copy'),
+    () => repository.listEvidence(), randomUUID, now,
+  );
+  const wechat = wechatUseCases(evidence, native, wechatCopies, randomUUID);
+  const workflowStore = new WorkflowStore(dataRoot, now, () => repository.listEvidence(), interruptWorkflow);
   const windowsMounts = new WindowsMountService(
     native,
     [
@@ -407,6 +427,7 @@ export async function createApplication(options: {
     (id) => {
       delivery.invalidateCase(id);
       synthesis.clear(id);
+      wechat.clear(repository.listEvidence().filter((e) => e.caseId === id).map((e) => e.id));
     },
   );
   const archiving = new Set<string>();
@@ -455,9 +476,11 @@ export async function createApplication(options: {
   );
   const bookmarks = new BookmarkService(repository, evidence, searches, native, randomUUID, now);
   let closed = false;
-  const resolveInvestigation = investigationSources(
+  const resolveOriginalInvestigation = investigationSources(
     repository, evidence, native, searches, bookmarks, acquisition.reader,
   );
+  const resolveInvestigation: typeof resolveOriginalInvestigation = (caseId, target, preview) =>
+    target.kind === 'wechat-record' ? wechat.resolve(caseId, target) : resolveOriginalInvestigation(caseId, target, preview);
   const investigation = new InvestigationService(
     repository,
     new WorkspaceInvestigationStore(dataRoot),
@@ -477,17 +500,22 @@ export async function createApplication(options: {
       ),
     ],
   );
+  const readSynthesis = async (caseId: string, signal?: AbortSignal) =>
+    synthesisInput(
+      await investigation.get(caseId), repository, acquisition.reader, native, searches, dataRoot,
+      (id) => tasks.assertEvidenceIdle(id),
+      (owner, reportId) => marks.run(owner, reportId, { kind: 'list' }),
+      signal,
+    );
   const synthesis = new SynthesisService({
-    read: async (caseId) =>
-      synthesisInput(
-        await investigation.get(caseId), repository, acquisition.reader, native, searches, dataRoot,
-        (id) => tasks.assertEvidenceIdle(id),
-        (owner, reportId) => marks.run(owner, reportId, { kind: 'list' }),
-      ),
+    read: readSynthesis,
     write: (destination, id, artifact) => reportOutput.writeSynthesis(destination, id, artifact),
     id: randomUUID,
     now,
   });
+  const workflowOutput = new ReportOutputAdapter(
+    () => repository.listEvidence(), () => [],
+  );
   const reports = new InvestigationReportService(
     reportOutput,
     async (request) => {
@@ -900,6 +928,81 @@ export async function createApplication(options: {
           const link = saved.citation.sources[request.refIndex];
           invariant(link, 'SYNTHESIS_ITEM', '快照中没有该来源');
           data = await locateSynthesisLink(request.caseId, link);
+          break;
+        }
+        case 'wechat.scan':
+          tasks.assertEvidenceIdle(request.evidenceId);
+          data = await wechat.scan(request.evidenceId, new AbortController().signal);
+          break;
+        case 'wechat.prepare':
+          tasks.assertEvidenceIdle(request.evidenceId);
+          data = await wechat.prepare(request.evidenceId, request.scanId, request.nodeId, request.key, new AbortController().signal);
+          break;
+        case 'wechat.runs':
+          data = await wechatCopies.runs(wechat.owns(request.evidenceId).id);
+          break;
+        case 'wechat.page':
+          data = await wechatCopies.page(wechat.owns(request.evidenceId).id, request.runId, request.table, request.filter, request.page);
+          break;
+        case 'wechat.attachment':
+          tasks.assertEvidenceIdle(request.evidenceId);
+          data = await wechat.attachment(request.evidenceId, request.runId, request.sourceTable, request.rowId);
+          break;
+        case 'wechat.export':
+          data = await wechatCopies.export(wechat.owns(request.evidenceId).id, request.runId, request.table, request.filter, request.format);
+          break;
+        case 'wechat.add':
+          data = await investigation.addRecords(request.caseId, request.targets);
+          break;
+        case 'workflow.list':
+          cases.require(request.caseId);
+          data = await workflowStore.list(request.caseId);
+          break;
+        case 'workflow.start': {
+          const { input, caseId } = request;
+          invariant(response.mode === 'read-only-case', 'WORKFLOW_MODE', '请在只读案件模式启动工作流');
+          requireActiveCase(caseId);
+          const evidenceId = 'evidenceId' in input ? wechat.owns(input.evidenceId, caseId).id : undefined;
+          if (evidenceId) tasks.assertEvidenceIdle(evidenceId);
+          const release = lifecycle.enter(caseId, evidenceId, true);
+          let task: TaskRecord;
+          let state: TaskRecord['state'] = 'failed';
+          const id = randomUUID();
+          workflowStore.mark(id, true);
+          try {
+            task = tasks.start('工作流 · ' + workflowLabels[input.template], async (signal, progress) => {
+              await Promise.resolve();
+              const run: WorkflowRun = {
+                id, taskId: task.id, caseId, template: input.template,
+                target: 'reportId' in input ? { reportId: input.reportId } : { evidenceId: input.evidenceId },
+                state: 'running', createdAt: task.startedAt, steps: [],
+              };
+              const directory = await workflowStore.artifacts(caseId, id);
+              const steps = workflowSteps(caseId, input, {
+                evidence, native, wechat, copies: wechatCopies, investigation, reader: acquisition.reader, offlineReports,
+                synthesis: (signal) => new SynthesisService({
+                  read: (id) => readSynthesis(id, signal),
+                  write: (destination, artifactId, artifact) => workflowOutput.writeSynthesis(destination, artifactId, artifact),
+                  id: randomUUID, now,
+                }),
+              });
+              const result = await executeWorkflow(run, steps, { directory }, signal, async (snapshot) => {
+                await workflowStore.save(snapshot);
+                progress(String(snapshot.steps.filter((step) => step.finishedAt).length), String(snapshot.steps.length));
+              }, now);
+              state = result.state;
+              return result.id;
+            }, caseId, true, evidenceId, { outcome: () => state });
+          } catch (error) {
+            workflowStore.mark(id, false);
+            release();
+            throw error;
+          }
+          void tasks.completion(task.id).finally(() => {
+            workflowStore.mark(id, false);
+            release();
+          });
+          data = { runId: id, task };
           break;
         }
         case 'investigation.get':

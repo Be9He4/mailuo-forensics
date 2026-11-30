@@ -72,6 +72,7 @@ export function investigationSources(
     preview: boolean,
   ): Promise<{ capture: InvestigationCapture; landing: InvestigationLanding }> => {
     invariant(target.kind !== 'synthesis', 'INVALID_REQUEST', '请从综合研判页加入固定快照');
+    invariant(target.kind !== 'wechat-record', 'INVALID_REQUEST', '微信记录需从微信副本定位');
     if (target.kind === 'wi-record') {
       const { record } = wi.raw(caseId, target.reportId);
       const { row, raw, labels } = wi.row(caseId, target.reportId, target.section, target.index);

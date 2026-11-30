@@ -8,11 +8,13 @@ export class OfflineReportService {
     private readonly offline: ReportOfflinePort,
   ) {}
 
-  run(caseId: string, reportId: string, action: WiOfflineAction) {
+  run(caseId: string, reportId: string, action: WiOfflineAction, signal?: AbortSignal) {
     const saved = this.repository.getAcquisition(caseId, reportId);
     invariant(saved, 'REPORT_NOT_FOUND', '该案件下没有这份报告');
-    return action.kind === 'analyze'
-      ? this.offline.run(saved.raw, saved.record.sha256, action, { caseId, reportId })
-      : this.offline.run(saved.raw, saved.record.sha256, action);
+    if (action.kind !== 'analyze') return this.offline.run(saved.raw, saved.record.sha256, action);
+    const owner = { caseId, reportId };
+    return signal
+      ? this.offline.run(saved.raw, saved.record.sha256, action, owner, signal)
+      : this.offline.run(saved.raw, saved.record.sha256, action, owner);
   }
 }

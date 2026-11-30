@@ -882,7 +882,8 @@ export function useEvidenceWorkspace() {
     page.value = 0;
     ancestors.value = [];
     cursors.value = [null];
-    const investigation = store.investigationLanding;
+    const currentLanding = store.investigationLanding;
+    const investigation = currentLanding?.kind === 'wechat-record' ? undefined : currentLanding;
     timelineLanding.value = undefined;
     if (investigation && 'evidenceId' in investigation && investigation.evidenceId === selectedEvidence.value)
       store.investigationLanding = undefined;

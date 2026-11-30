@@ -39,6 +39,7 @@ const types = {
   'search-hit': '搜索命中',
   'timeline-event': '时间线事件',
   'wi-record': 'WI 报告记录',
+  'wechat-record': '微信数据库记录',
   bookmark: '案件书签',
   synthesis: '综合研判快照',
 };

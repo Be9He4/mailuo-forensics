@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { wechatRowTarget, type WechatRowTarget, type WechatRow, type WechatRun } from './wechat-workflow';
 import { reportSections } from './report-sections';
 import { reportExportReceipt } from './reports';
 import { synthesisCitation, synthesisRef } from './synthesis';
@@ -15,6 +16,7 @@ const date = z.iso.datetime();
 const evidenceId = id;
 const nodeId = text(4096);
 const investigationOriginalSources = [
+  wechatRowTarget,
   z.strictObject({ kind: z.literal('file'), evidenceId, nodeId }),
   z.strictObject({ kind: z.literal('search-hit'), evidenceId, searchId: id, hit: text(4096) }),
   z.strictObject({
@@ -45,7 +47,7 @@ export const sourceTime = z.strictObject({
   original: text(8192).nullable(),
   display: text(8192).nullable(),
   basis: text(512),
-  unit: z.enum(['source-text', 'unix-seconds']).optional(),
+  unit: z.enum(['source-text', 'unix-seconds', 'unix-milliseconds']).optional(),
 });
 export const investigationItem = z
   .strictObject({
@@ -196,6 +198,7 @@ export type InvestigationCapture = Omit<
   'id' | 'caseId' | 'addedAt' | 'tagIds' | 'target'
 >;
 export type InvestigationLanding =
+  | { kind: 'wechat-record'; evidenceId: string; target: WechatRowTarget; row: WechatRow; run: WechatRun }
   | {
       kind: 'file';
       evidenceId: string;

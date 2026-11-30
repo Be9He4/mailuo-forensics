@@ -66,7 +66,10 @@ export * from './reports';
 export const protocolVersion = '1.0.0';
 export const idSchema = z.string().uuid();
 export const relativePathSchema = z.string().max(4096).default('');
+import { wechatWorkflowRequests } from './wechat-workflow';
+export * from './wechat-workflow';
 export const requestSchema = z.discriminatedUnion('operation', [
+  ...wechatWorkflowRequests,
   ...investigationRequests,
   ...synthesisRequests,
   reportExportRequest,

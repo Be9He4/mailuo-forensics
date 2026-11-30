@@ -249,6 +249,10 @@ export class LovelyCarveSession {
       );
     }
   }
+  async stopRequest(): Promise<void> {
+    this.invalidate('ENGINE_SESSION_CLOSED', '工作流已取消，关闭在途请求');
+    await this.close();
+  }
   async close(): Promise<void> {
     this.fail(new AppError('ENGINE_SESSION_CLOSED', '会话已关闭'));
     const child = this.process;

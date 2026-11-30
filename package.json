@@ -26,6 +26,8 @@
     "test:realm:prepare": "python scripts/prepare-realm-fixtures.py",
     "test:realm:native": "node --import tsx scripts/verify-realm-native.ts",
     "test:realm:desktop": "node --import tsx scripts/smoke-realm-desktop.ts",
+    "build:wechat-copy": "cargo build --locked --release --manifest-path packages/adapters/native/wechat-copy/Cargo.toml --target-dir .work/wechat-copy",
+    "test:wechat:desktop": "node --import tsx scripts/smoke-wechat-workflow-desktop.ts",
     "test:sqlite:native": "node --import tsx scripts/verify-sqlite-native.ts",
     "test:sqlite:desktop": "node --import tsx scripts/smoke-sqlite-desktop.ts",
     "test:sqlite:recovery": "node --import tsx scripts/verify-sqlite-recovery.ts",

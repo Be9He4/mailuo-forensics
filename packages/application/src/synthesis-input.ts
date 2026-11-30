@@ -116,6 +116,7 @@ export async function synthesisInput(
   dataRoot: string,
   assertIdle: (id: string) => void,
   reportMarks: (caseId: string, reportId: string) => Promise<WiMarksDocument>,
+  signal?: AbortSignal,
 ) {
   const { caseId } = doc;
   const events: SynthesisEvent[] = [],
@@ -160,6 +161,7 @@ export async function synthesisInput(
     objects.push(row);
   };
   for (const record of records) {
+    signal?.throwIfAborted();
     assertIdle(record.id);
     const source: SynthesisSource = {
       key: 'native:' + record.id,
@@ -175,6 +177,7 @@ export async function synthesisInput(
         snapshot = await native.synthesisTimeline?.(
           record,
           MAX_ROWS - events.length - objects.length,
+          signal,
         );
       } catch (error) {
         if (!(error instanceof AppError && error.code === 'SYNTHESIS_NATIVE_VERSION')) throw error;
@@ -355,6 +358,7 @@ export async function synthesisInput(
     }
   }
 
+  signal?.throwIfAborted();
   const saved = await savedWiTimelines(dataRoot, caseId, allReports);
   const notes: SynthesisSource = {
     key: 'note:' + caseId,
@@ -364,6 +368,7 @@ export async function synthesisInput(
   };
   sources.push(notes);
   for (const report of reports) {
+    signal?.throwIfAborted();
     const label = report.sourceName || report.hostname || report.id;
     const source: SynthesisSource = {
       key: 'wi-original:' + report.id,

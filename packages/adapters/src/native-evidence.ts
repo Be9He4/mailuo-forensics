@@ -701,7 +701,8 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       );
     return key;
   }
-  private state(evidence: EvidenceRecord): Promise<SessionState> {
+  private state(evidence: EvidenceRecord, signal?: AbortSignal): Promise<SessionState> {
+    signal?.throwIfAborted();
     invariant(!this.closed, 'ENGINE_SESSION_CLOSED', '原生适配器已关闭');
     let entry = this.sessions.get(evidence.id);
     if (!entry) {
@@ -711,7 +712,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         '最多同时打开四份原生检材，请先释放其他会话',
       );
       const generation = ++this.generation;
-      entry = { generation, ready: this.create(evidence, generation) };
+      entry = { generation, ready: this.create(evidence, generation, signal) };
       this.sessions.set(evidence.id, entry);
       const current = entry;
       void entry.ready.catch(() => {
@@ -723,14 +724,18 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     }
     return entry.ready;
   }
-  private async create(evidence: EvidenceRecord, generation: number): Promise<SessionState> {
+  private async create(evidence: EvidenceRecord, generation: number, signal?: AbortSignal): Promise<SessionState> {
     await this.retiring.get(evidence.id);
     const identity = await this.identity(evidence);
     const expected =
       evidence.sourceFingerprint ?? (await this.register(evidence.sourcePath)).sourceFingerprint;
     const cwd = join(this.dataRoot, 'engines', 'lovelycarve', evidence.id);
     await mkdir(cwd, { recursive: true });
+    signal?.throwIfAborted();
     const session = this.sessionFactory(this.executable, cwd);
+    let stopping: Promise<void> | undefined;
+    const abort = () => { stopping = session.stopRequest(); void stopping.catch(() => {}); };
+    signal?.addEventListener('abort', abort, { once: true });
     try {
       const descriptor = await session.request('system get');
       const caseReady = await this.searchAdapter.ready(evidence);
@@ -773,6 +778,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         'SOURCE_CHANGED',
         '打开期间检材发生变化',
       );
+      signal?.throwIfAborted();
       return {
         generation,
         session,
@@ -790,8 +796,10 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         refreshing: false,
       };
     } catch (error) {
-      await session.close();
+      await (stopping ?? session.close());
       throw error;
+    } finally {
+      signal?.removeEventListener('abort', abort);
     }
   }
   async open(evidence: EvidenceRecord): Promise<void> {
@@ -1754,7 +1762,8 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     }
   }
 
-  async synthesisTimeline(evidence: EvidenceRecord, maxRows: number) {
+  async synthesisTimeline(evidence: EvidenceRecord, maxRows: number, signal?: AbortSignal): Promise<import('@contracts').SynthesisNativeTimeline> {
+    if (signal) return this.workflowRead(evidence, signal, () => this.synthesisTimeline(evidence, maxRows));
     const state = await this.state(evidence);
     if (!state.caseReady) {
       return { status: { state: 'buildRequired' as const, count: '0', volumes: [] }, events: [] };
@@ -1825,7 +1834,41 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     throw new AppError('TIMELINE_REFERENCE_MISSING', '未找到快照引用的原生时间线事件');
   }
 
-  async timeline(evidence: EvidenceRecord, req: TimelineRequest, signal?: AbortSignal) {
+  private async cancellableRequest<T>(evidenceId: string, state: SessionState, signal: AbortSignal, start: () => Promise<T>) {
+    signal.throwIfAborted();
+    let stopping: Promise<void> | undefined;
+    const cancel = () => {
+      stopping = state.session.stopRequest();
+      void stopping.catch(() => {});
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      return await start();
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      if (stopping) {
+        await this.releaseGeneration(evidenceId, state.generation);
+        await stopping;
+      }
+    }
+  }
+  async workflowRead<T>(evidence: EvidenceRecord, signal: AbortSignal, run: () => Promise<T>) {
+    return this.cancellableRequest(evidence.id, await this.state(evidence, signal), signal, run);
+  }
+  async workflowIndex(evidence: EvidenceRecord, signal: AbortSignal) {
+    const state = await this.state(evidence, signal);
+    if (!state.caseReady)
+      await this.cancellableRequest(evidence.id, state, signal, () => this.openCase(evidence));
+    return this.searchAdapter.ensureIndexes(evidence, state, signal, () => {});
+  }
+  async workflowIdentify(evidence: EvidenceRecord, signal: AbortSignal) {
+    const state = await this.state(evidence, signal);
+    return this.cancellableRequest(evidence.id, state, signal, async () => ({
+      os: await this.pluginAnalysis(evidence, { operation: 'evidence.detectOs', evidenceId: evidence.id }),
+      platform: await this.pluginAnalysis(evidence, { operation: 'evidence.detectPlatform', evidenceId: evidence.id }),
+    }));
+  }
+  async timeline(evidence: EvidenceRecord, req: TimelineRequest, signal?: AbortSignal, workflow = false) {
     const statistics =
       req.operation === 'timeline.types' ||
       req.operation === 'timeline.range' ||
@@ -1863,7 +1906,8 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
             () => {},
             volume,
           );
-        const built = nativeTimelineBuild.parse(await query('timeline build', {}, 30 * 60_000));
+        const build = () => query('timeline build', {}, 30 * 60_000);
+        const built = nativeTimelineBuild.parse(await (workflow && signal ? this.cancellableRequest(evidence.id, state, signal, build) : build()));
         invariant(built.status === 'success', 'TASK_CANCELLED', '构建已取消，时间线可能不完整');
         return built;
       }

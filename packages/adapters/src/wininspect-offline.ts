@@ -1,8 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdtemp, readFile, realpath, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
-import { promisify } from 'node:util';
 import {
   wiDerivedAnalysis,
   wiOfflineAnalysisFile,
@@ -28,7 +27,6 @@ import { readWinInspectArtifact } from './wininspect-installation';
 import { checkWin32ReparsePoints } from './wininspect-worker-reparse';
 import { parseLosslessJson } from '@domain/json';
 
-const execute = promisify(execFile);
 const maxInput = 32 * 1024 * 1024;
 
 function contains(root: string, target: string) {
@@ -96,9 +94,10 @@ export async function checkedSnapshotDestination(path: string, protectedRoots: r
   return directory;
 }
 
-type Peer = (args: string[]) => Promise<string>;
+type Peer = (args: string[], signal?: AbortSignal) => Promise<string>;
 
-async function launch(repoRoot: string, args: string[]) {
+async function launch(repoRoot: string, args: string[], signal?: AbortSignal) {
+  signal?.throwIfAborted();
   invariant(
     process.platform === 'win32' && process.arch === 'x64',
     'WI_OFFLINE_UNAVAILABLE',
@@ -124,12 +123,18 @@ async function launch(repoRoot: string, args: string[]) {
     '当前锁定的 Worker 只支持纯原始快照导出。',
   );
   try {
-    const { stdout } = await execute(artifact.path, args, {
-      shell: false,
-      windowsHide: true,
-      timeout: 120_000,
-      maxBuffer: 65_536,
-      encoding: 'buffer',
+    signal?.throwIfAborted();
+    const stdout = await new Promise<Buffer>((resolve, reject) => {
+      let result: Buffer | undefined;
+      let failure: Error | null = null;
+      const child = execFile(artifact.path, args, {
+        shell: false, windowsHide: true, timeout: 120_000, maxBuffer: 65_536, encoding: 'buffer',
+        signal,
+      }, (error, stdout, stderr) => {
+        result = stdout;
+        failure = error ? Object.assign(error, { stderr }) : null;
+      });
+      child.once('close', () => failure ? reject(failure) : resolve(result!));
     });
     return new TextDecoder('utf-8', { fatal: true }).decode(stdout);
   } catch (error) {
@@ -152,7 +157,7 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
     private readonly desktopProfileRoot?: string,
     peer?: Peer,
   ) {
-    this.peer = peer ?? ((args) => launch(repoRoot, args));
+    this.peer = peer ?? ((args, signal) => launch(repoRoot, args, signal));
   }
 
   async run(
@@ -160,6 +165,7 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
     expectedSha256: string,
     action: WiOfflineAction,
     owner?: WiOfflineOwner,
+    signal?: AbortSignal,
   ): Promise<WiOfflineResult> {
     const bytes = Buffer.from(raw, 'utf8');
     invariant(
@@ -221,7 +227,8 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
           args.push('--marks-file', marksPath);
         }
       }
-      const receipt = this.receipt(await this.peer(args), expectedSha256, action, marksSha256);
+      const receipt = this.receipt(await this.peer(args, signal), expectedSha256, action, marksSha256);
+      signal?.throwIfAborted();
       const folder = external ? join(external, wiOfflineExportDirectory) : run;
       const check =
         process.platform === 'win32'
@@ -272,7 +279,8 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
       await unlink(input).catch(() => {});
       if (marksSha256) await unlink(marksPath).catch(() => {});
       // Never recursively clean a user-selected location or a file we did not create.
-      if (!retain) await rmdir(run).catch(() => {});
+      if (!retain && !external && signal?.aborted) await rm(run, { recursive: true, force: true });
+      else if (!retain) await rmdir(run).catch(() => {});
     }
   }
 

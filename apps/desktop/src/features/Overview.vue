@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { Activity, Database, FileSearch, Folder, FolderPlus, Plus } from '@lucide/vue';
+import WorkflowPanel from './WorkflowPanel.vue';
 import DeliveryPanel from './DeliveryPanel.vue';
 import BookmarkPanel from './BookmarkPanel.vue';
 import CaseRuntimePanel from './CaseRuntimePanel.vue';
@@ -146,6 +147,13 @@ async function archive() {
         </UiDisclosure>
       </UiCallout>
 
+      <WorkflowPanel
+        :key="store.activeCaseId"
+        :case-id="store.activeCaseId"
+        :evidence="store.evidence"
+        :reports="store.acquisitions"
+        :disabled="Boolean(store.activeCase.archivedAt || (caseRuntime && caseRuntime.state !== 'open'))"
+      />
       <CaseRuntimePanel
         v-if="!store.activeCase.archivedAt && caseRuntime && caseRuntime.state !== 'open'"
         :case-id="store.activeCaseId"

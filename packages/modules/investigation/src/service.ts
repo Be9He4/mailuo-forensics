@@ -162,6 +162,19 @@ export class InvestigationService {
     });
   }
   /** Only trusted application services may freeze derived observations into the basket. */
+  async addRecords(caseId: string, targets: InvestigationSource[], signal?: AbortSignal) {
+    invariant(this.cases.getCase(caseId), 'CASE_NOT_FOUND', '案件不存在');
+    const captures: InvestigationCapture[] = [];
+    for (const target of targets) {
+      signal?.throwIfAborted();
+      captures.push((await this.resolve(caseId, target, false)).capture);
+    }
+    return this.store.update(caseId, (doc) => {
+      signal?.throwIfAborted();
+      const now = this.now();
+      return targets.reduce((current, target, i) => this.append(current, target, captures[i]!, now), doc);
+    });
+  }
   addSynthesis(
     caseId: string,
     target: Extract<InvestigationSource, { kind: 'synthesis' }>,

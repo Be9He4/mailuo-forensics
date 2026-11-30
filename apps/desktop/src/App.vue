@@ -27,6 +27,7 @@ import {
 import type { CaseRecord, InvestigationLanding, TaskRecord } from '../../../packages/contracts/src/index';
 import { useWorkspace } from './stores/workspace';
 import Overview from './features/Overview.vue';
+import WorkflowPanel from './features/WorkflowPanel.vue';
 import EvidenceBrowser from './features/EvidenceBrowser.vue';
 import CapabilityMatrix from './features/CapabilityMatrix.vue';
 import Acquisition from './features/Acquisition.vue';
@@ -687,6 +688,7 @@ function toggleTheme() {
             </button>
           </div>
           <div class="task-drawer-body">
+            <WorkflowPanel v-if="store.activeCaseId" :key="store.activeCaseId" :case-id="store.activeCaseId" compact />
             <div v-if="!store.workspace?.tasks.length" class="muted">
               当前没有任务。文件校验、搜索、导出和解锁会在这里显示真实进度与结果。
             </div>

@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue';
 import { ChevronUp, FolderOpen, PanelLeft, PanelRight, X } from '@lucide/vue';
 import { localTimeZoneLabel } from '../lib/format';
 import AddEvidenceModal from './evidence/AddEvidenceModal.vue';
+import WechatWorkspace from './WechatWorkspace.vue';
 import EvidenceDock from './evidence/EvidenceDock.vue';
 import EvidenceSidebar from './evidence/EvidenceSidebar.vue';
 import PhysicalDisksDialog from './evidence/PhysicalDisksDialog.vue';
@@ -59,6 +60,7 @@ async function returnFromInspector() {
   target?.focus({ preventScroll: true });
 }
 
+const wechatOpen = ref(false);
 const addModal = ref<InstanceType<typeof AddEvidenceModal> | null>(null);
 const diskOpener = ref<HTMLElement>();
 const mountOpener = ref<HTMLElement>();
@@ -150,6 +152,16 @@ const {
 } = useEvidenceWorkspace();
 const drawerActive = computed(() => narrow.value && !!drawer.value);
 // Explicit navigation to a Dock tool leaves the drawer; ordinary closure keeps the last tool.
+const wechatLanding = computed(() => store.investigationLanding?.kind === 'wechat-record' ? store.investigationLanding : undefined);
+watch(wechatLanding, (landing) => {
+  if (landing) wechatOpen.value = true;
+}, { immediate: true });
+const wechatSource = computed(() => wechatLanding.value
+  ? store.evidence.find((item) => item.id === wechatLanding.value?.evidenceId) : source.value);
+function closeWechat() {
+  wechatOpen.value = false;
+  if (wechatLanding.value) store.investigationLanding = undefined;
+}
 async function openDockFromSidebar(openTool: (id: string) => Promise<void>, id: string) {
   await openTool(id);
   if (drawer.value === 'sidebar') await closePane();
@@ -273,7 +285,19 @@ async function activateRow(item: FileRecord) {
       <p>每份检材都归入明确的案件上下文。</p>
     </div>
 
+    <WechatWorkspace
+      v-else-if="wechatOpen && wechatSource"
+      :key="wechatSource.id"
+      :case-id="store.activeCaseId"
+      :evidence-id="wechatSource.id"
+      :evidence-name="wechatSource.name"
+      :landing="wechatLanding"
+      @back="closeWechat"
+    />
     <div v-else class="evidence-workbench" @keydown="closePane">
+      <div v-if="source" class="wechat-entry">
+        <button class="button small" @click="wechatOpen = true">微信专项分析</button>
+      </div>
       <UiSplitPane
         direction="vertical"
         :second-side="true"
@@ -550,3 +574,7 @@ async function activateRow(item: FileRecord) {
     />
   </div>
 </template>
+
+<style scoped>
+.wechat-entry { padding: 5px 12px; display: flex; justify-content: end; }
+</style>
