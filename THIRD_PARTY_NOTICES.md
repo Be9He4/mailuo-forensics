@@ -22,6 +22,11 @@
 - 原作者及贡献者署名保留于原仓库。
 - 应用通过固定采集器进行 Windows 采集和报告导入。独立事件诊断与离线 EVTX 候选沿用原提交及许可，补丁按应用顺序保留在 `third-party/candidate-patches/`。
 
+## 独立现场采集端
+
+- 保留 LovelyWinInspect 原作者及贡献者署名和许可证（随包 `LICENSE.LovelyWinInspect`）；Worker 二进制遵循基线的固定提交和产物锁。
+- 独立引导程序使用 Go 标准库和运行时，不引入 Go 第三方模块。Go Authors 的许可见随包 `LICENSE.Go`，专利条款见 `PATENTS.Go`（工具链含此文件时）。
+
 ## 应用依赖
 
 应用内附 Noto Sans CJK SC 字体，由 Noto 项目提供，采用 SIL Open Font License 1.1。来源 https://github.com/notofonts/noto-cjk ，完整许可证位于 `apps/desktop/src/assets/fonts/OFL.txt`。字体用于离线中文界面显示，不依赖远程字体服务。

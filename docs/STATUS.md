@@ -1,5 +1,14 @@
 # 开发状态
 
+### 独立现场采集端：Windows 便携引导和桌面证据包导入
+
+**2026-11-30 · 独立引导已交叉构建，合成采集与导入闭环通过。** [离线操作与构建](../apps/collector/README.md) · [打包脚本](../scripts/package-collector.py) · [Electron 回执和截图](../.work/collector-desktop-cm32tu/result.json)
+
+- `apps/collector/` 生成 Windows x64 Console `MailuoCollector.exe`。无需 Electron、Node 或 PowerShell 扩展；只启动同目录 SHA-256 匹配的 Console Worker，不打包 WI14。支持 `collect --out-dir`、`--describe`、`--verify-bundle`；保留两条原始标准流、报告、诊断旁车、原生附件和清单。回执记录实际退出码与采集终态，失败或取消只发布可复核的日志，不授权导入报告。
+- 「现场采集 → 导入附件包」校验目录、根清单、回执、Worker 终态及报告／旁车摘要。通过核验才写入报告和独立采集来源；详情保留原时区与时间精度、提供逐源诊断。采集部分成功与包核验通过分别显示。旧格式仍走原有导入规则；SQLite schema v10 不变。
+- `pnpm check` 604 通过、19 跳过；`python3 scripts/upstream_patches.py` 通过。合成覆盖锁失配、参数／路径冲突、四种终态、报告与诊断无损回读、SQLite 重开、缺件及篡改拒绝。Electron 45.0.0 通过真实桌面桥及原生附件导入链路导入合成包，逐源诊断可展开、0 页面异常。
+- **未生成完整发布目录／ZIP。** 本机缺少 `offlineWorkerArtifact` 锁定的 Windows Worker，`python3 scripts/package-collector.py --manifest-only` 通过，正式打包按预期拒绝且未留下发布产物。引导 EXE 已交叉构建为 Windows x64 Console PE，未在 Windows 执行；本轮没有真实现场采集或处置。发布端有匹配 Worker 后可用 `--worker <路径>` 组包。
+
 ### WI02／WI11／WI12：本机按需检视与本案研判标注
 
 **2026-11-30 · 源码接入，第 29 份锁定补丁。** [Worker 协议与操作入口](acceptance/WI-W1-WORKER-PROTOCOL.md#按需检视wi02-进程模块wi11-本机文件) · [锁定补丁](../third-party/patches/wininspect-on-demand-inspect-and-marks.patch)

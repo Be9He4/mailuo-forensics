@@ -8,6 +8,7 @@ import type {
 import { invoke } from '../lib/bridge';
 import { formatDisplayTime } from '../lib/format';
 import { useWorkspace } from '../stores/workspace';
+import CollectionDiagnostics from './CollectionDiagnostics.vue';
 import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
 import UiStatus from '../ui/UiStatus.vue';
@@ -51,6 +52,7 @@ const labels: Record<string, string> = {
   control: '原始清单',
   external: '外来包，运行信息未知',
   local: '本机已记录运行',
+  standalone: '独立采集端导入',
 };
 const options = ['verified', 'mismatch', 'missing', 'unlisted', 'failed', 'unsafe', 'control'];
 
@@ -200,7 +202,10 @@ const warningsLabel = computed(() =>
       >
         <div class="bundle-card-head">
           <strong>{{ labels[item.state] }}</strong>
-          <small class="mono">{{ formatDisplayTime(item.startedAt) }} · {{ item.completed }} / {{ item.total }} 项</small>
+          <small class="mono"
+            >{{ formatDisplayTime(item.startedAt) }} · {{ item.completed }} /
+            {{ item.total }} 项</small
+          >
         </div>
         <small class="mono muted">{{ item.sourcePath }}</small>
       </button>
@@ -237,6 +242,24 @@ const warningsLabel = computed(() =>
       <p v-if="run?.executableSha256" class="muted mono" style="margin-top: 4px">
         采集程序 SHA-256：{{ run.executableSha256 }} · 退出码 {{ run.exitCode ?? '未知' }}
       </p>
+
+      <div v-if="run?.collectorReceipt" class="collector-origin">
+        <p>
+          采集主机：<strong>{{ run.collectorReceipt.host.hostname }}</strong> · 独立端
+          {{ run.collectorReceipt.collectorVersion }} ·
+          {{ run.collectorReceipt.outcome === 'partial' ? '采集部分成功' : '采集成功' }}
+        </p>
+        <p class="muted mono">
+          原采集时间：{{ run.collectorReceipt.startedAt }} → {{ run.collectorReceipt.finishedAt }}
+        </p>
+        <details v-if="run.collectorReceipt.issues.length" class="collector-issues">
+          <summary>采集提示（{{ run.collectorReceipt.issues.length }}）</summary>
+          <ul class="muted">
+            <li v-for="(issue, index) in run.collectorReceipt.issues" :key="index">{{ issue }}</li>
+          </ul>
+        </details>
+      </div>
+      <CollectionDiagnostics v-if="run?.diagnostics" :key="run.id" :diagnostics="run.diagnostics" />
 
       <UiCallout
         v-for="(warning, i) in record.exportWarnings ?? []"
@@ -275,22 +298,30 @@ const warningsLabel = computed(() =>
           <template #body>
             <tr v-for="item in listing.items" :key="item.index">
               <td class="mono">{{ item.relativePath }}</td>
-              <td>{{ labels[item.status] }}</td>
+              <td>
+                {{
+                  item.status === 'control' && item.relativePath === 'collector-receipt.json'
+                    ? '独立采集回执'
+                    : labels[item.status]
+                }}
+              </td>
               <td class="num">
                 {{ item.expectedSize ?? '未知' }}<br />{{ item.actualSize ?? '未取得' }}
               </td>
               <td class="mono">
                 {{ item.expectedSha256 ?? '未知' }}<br />{{ item.actualSha256 ?? '未取得' }}
               </td>
-              <td class="mono">
-                {{ item.destination ?? '未保存' }}<br />{{ item.error }}
-              </td>
+              <td class="mono">{{ item.destination ?? '未保存' }}<br />{{ item.error }}</td>
             </tr>
           </template>
         </UiDataTable>
         <div class="bundle-pagination">
           <button class="button small" :disabled="!page" @click="turn(-1)">上一页附件</button>
-          <button class="button small" :disabled="(page + 1) * 50 >= listing.total" @click="turn(1)">
+          <button
+            class="button small"
+            :disabled="(page + 1) * 50 >= listing.total"
+            @click="turn(1)"
+          >
             下一页附件
           </button>
         </div>
@@ -300,6 +331,17 @@ const warningsLabel = computed(() =>
 </template>
 
 <style scoped>
+.collector-origin {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.collector-origin p {
+  margin: 4px 0;
+}
+.collector-issues summary {
+  cursor: pointer;
+}
+
 .bundle-browser {
   margin-top: 16px;
   min-width: 0;

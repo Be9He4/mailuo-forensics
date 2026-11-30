@@ -1,4 +1,12 @@
-import type { BundleRecord, AttachmentRecord, FileProgress, AcquisitionRecord } from '@contracts';
+import {
+  standaloneCollectorManifestTitle,
+  standaloneCollectorReceiptName,
+  type BundleRecord,
+  type AttachmentRecord,
+  type FileProgress,
+  type AcquisitionRecord,
+  type StandaloneCollectorReceipt,
+} from '@contracts';
 import type {
   AcquisitionRepository,
   CaseLookup,
@@ -9,6 +17,7 @@ import type {
 import { AppError, errorMessage, invariant } from '@domain/errors';
 import { AcquisitionService } from './service';
 import { bundlePath, parseBundleManifest, type ManifestEntry } from './manifest';
+import { parseStandaloneReceipt, verifyStandaloneBundle } from './standalone-bundle';
 export class BundleImportService {
   constructor(
     private repository: AcquisitionRepository & CaseLookup,
@@ -48,6 +57,7 @@ export class BundleImportService {
   ): Promise<BundleRecord> {
     let session: BundleSession | undefined,
       index = 0;
+    let standalone = false;
     const failedCopies = new Map<string, unknown>();
     const saved = new Map<string, { destination: string; sha256: string; bytes: string }>();
     const save = (item: AttachmentRecord) => {
@@ -96,6 +106,44 @@ export class BundleImportService {
         saved.set(key, result);
         return result;
       };
+      let entries: ManifestEntry[] = [];
+      const receiptFiles = groups.get(standaloneCollectorReceiptName);
+      standalone = receiptFiles !== undefined;
+      const manifestFiles = groups.get('manifest_sha256.txt');
+      if (manifestFiles?.length === 1) {
+        try {
+          const m = await copy(manifestFiles[0]);
+          const raw = await session.text(m.destination);
+          standalone ||=
+            raw.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] === standaloneCollectorManifestTitle;
+          const parsed = parseBundleManifest(raw);
+          entries = parsed.entries;
+          record.issues.push(...parsed.issues);
+          record.manifestState = parsed.issues.length ? 'failed' : 'verified';
+        } catch (e) {
+          if (signal.aborted) throw e;
+          record.manifestState = 'failed';
+          record.issues.push('清单读取失败：' + errorMessage(e));
+        }
+      } else record.issues.push('缺少唯一清单；附件无法核对预期值');
+      let receipt: StandaloneCollectorReceipt | undefined;
+      if (standalone) {
+        invariant(!authoritativeReport, 'COLLECTOR_RECEIPT', '本机采集不能附带独立采集回执');
+        invariant(
+          record.manifestState === 'verified' &&
+            receiptFiles?.length === 1 &&
+            BigInt(receiptFiles[0].size) <= 2n * 1024n * 1024n,
+          'COLLECTOR_RECEIPT',
+          '独立采集包缺少唯一有效的清单或回执',
+        );
+        const file = await copy(receiptFiles[0]);
+        receipt = parseStandaloneReceipt(await session.text(file.destination));
+        invariant(
+          receipt.outcome !== 'failed' && receipt.outcome !== 'cancelled',
+          'COLLECTOR_OUTCOME',
+          '独立采集未发布可导入报告：' + receipt.outcome,
+        );
+      }
       const reportFiles = groups.get('report.json');
       invariant(reportFiles?.length === 1, 'BUNDLE_REPORT', '包根目录缺少唯一的 report.json');
       const reportCopy = await copy(reportFiles[0]);
@@ -107,25 +155,10 @@ export class BundleImportService {
           '包内报告与 Worker 权威报告不一致',
         );
         record.reportId = authoritativeReport.id;
-      } else {
+      } else if (!standalone) {
         record.reportId = (await this.reports.import(record.caseId, reportCopy.destination)).id;
       }
       this.repository.saveBundle(record);
-      let entries: ManifestEntry[] = [];
-      const manifestFiles = groups.get('manifest_sha256.txt');
-      if (manifestFiles?.length === 1) {
-        try {
-          const m = await copy(manifestFiles[0]);
-          const parsed = parseBundleManifest(await session.text(m.destination));
-          entries = parsed.entries;
-          record.issues.push(...parsed.issues);
-          record.manifestState = parsed.issues.length ? 'failed' : 'verified';
-        } catch (e) {
-          if (signal.aborted) throw e;
-          record.manifestState = 'failed';
-          record.issues.push('清单读取失败：' + errorMessage(e));
-        }
-      } else record.issues.push('缺少唯一清单；附件无法核对预期值');
       const warningsFiles = groups.get('export_warnings.json');
       if (warningsFiles?.length === 1) {
         try {
@@ -180,8 +213,17 @@ export class BundleImportService {
           item.destination = copied.destination;
           item.actualSha256 = copied.sha256;
           item.actualSize = copied.bytes;
-          if (key === 'manifest_sha256.txt' && !entry) item.status = 'control';
-          else if (!entry) {
+          if (!entry && key === 'manifest_sha256.txt') {
+            const ref = receipt?.artifacts.find((artifact) => artifact.relativePath === key);
+            item.expectedSize = ref?.sizeBytes ?? null;
+            item.expectedSha256 = ref?.sha256 ?? null;
+            if (ref && (ref.sizeBytes !== copied.bytes || ref.sha256 !== copied.sha256)) {
+              item.status = 'mismatch';
+              item.error = '根清单大小或 SHA-256 与独立采集回执不匹配';
+            } else item.status = 'control';
+          } else if (!entry && standalone && key === standaloneCollectorReceiptName) {
+            item.status = 'control';
+          } else if (!entry) {
             item.status = 'unlisted';
             item.error = '文件未列入清单';
           } else if (entry.error) {
@@ -216,6 +258,41 @@ export class BundleImportService {
           });
         }
       if (!allVerified && record.manifestState !== 'missing') record.manifestState = 'failed';
+      if (receipt) {
+        invariant(
+          allVerified && record.manifestState === 'verified' && record.issues.length === 0,
+          'COLLECTOR_DIGEST',
+          '独立采集包有未核验或不一致的文件；未导入报告',
+        );
+        const result = await verifyStandaloneBundle(
+          receipt,
+          expected,
+          saved,
+          (destination) => session!.text(destination),
+          record.exportWarnings,
+        );
+        invariant(!signal.aborted, 'TASK_CANCELLED', '导入已取消');
+        const imported = this.reports.importVerified(record.caseId, {
+          raw: result.raw,
+          name: 'report.json',
+          sha256: reportCopy.sha256,
+          sourcePath: reportCopy.destination,
+        });
+        record.reportId = imported.id;
+        this.repository.saveCollectionRun({
+          id: record.id,
+          caseId: record.caseId,
+          origin: 'standalone',
+          collectorReceipt: receipt,
+          diagnostics: result.diagnostics,
+          executableSha256: receipt.worker.sha256,
+          startedAt: receipt.startedAt,
+          finishedAt: receipt.finishedAt,
+          exitCode: receipt.exitCode,
+          stdoutPath: saved.get('stdout.log')!.destination,
+          stderrPath: saved.get('stderr.log')!.destination,
+        });
+      }
       record.state =
         allVerified &&
         record.manifestState === 'verified' &&
@@ -226,6 +303,7 @@ export class BundleImportService {
           : 'partial';
     } catch (e) {
       record.state = signal.aborted ? 'cancelled' : 'failed';
+      if (standalone && !signal.aborted) record.manifestState = 'failed';
       record.issues.push(errorMessage(e));
     } finally {
       try {

@@ -1,3 +1,4 @@
+export * from './collector-bundle';
 import { caseSystemRequests } from './native-case-system';
 import { nativeMountDiskRequests } from './native-mount-disks';
 export * from './native-mount-disks';
@@ -1005,7 +1006,9 @@ export type AttachmentRecord = {
 export type CollectionRunRecord = {
   id: string;
   caseId: string;
-  origin: 'external' | 'local';
+  origin: 'external' | 'local' | 'standalone';
+  collectorReceipt?: import('./collector-bundle').StandaloneCollectorReceipt;
+  diagnostics?: import('./wininspect-worker').WiWorkerDiagnostics;
   executableSha256?: string;
   args?: string[];
   startedAt?: string;
