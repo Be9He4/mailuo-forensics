@@ -127,7 +127,7 @@ export class SynthesisService {
     const detail: CorrelationRun = {
       runId: this.ports.id(),
       windowSeconds,
-      counts: { hash: 0, path: 0, account: 0, network: 0, time: 0 },
+      counts: { hash: 0, path: 0, account: 0, network: 0, process: 0, time: 0 },
     };
     for (const result of results) detail.counts[result.dimension]++;
     state.run = { detail, results, includeNotes, index: new Map(results.map((e) => [e.id, e])) };

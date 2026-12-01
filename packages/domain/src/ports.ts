@@ -445,3 +445,34 @@ export interface ReportOutputPort {
     files: readonly ReportArtifact[],
   ): Promise<Pick<import('@contracts').ReportExportReceipt, 'directory' | 'files' | 'manifest'>>;
 }
+
+export type MemoryRowInput = Omit<import('@contracts').MemoryArtifact, 'target' | 'ref'> & {
+  limitation?: string;
+};
+export interface MemoryAnalysisPort {
+  inspect(path: string, raw: boolean, signal: AbortSignal): Promise<
+    Omit<import('@contracts').MemoryImageSummary, 'id' | 'caseId' | 'registeredAt'>
+  >;
+  engines(): Promise<import('@contracts').MemoryEngineDescriptor[]>;
+  run(
+    image: import('@contracts').MemoryImageSummary,
+    input: import('@contracts').MemoryRunInput,
+    signal: AbortSignal,
+  ): Promise<{
+    engineVersion: string;
+    pluginName: string;
+    pluginVersion: string | null;
+    rows: MemoryRowInput[];
+    warnings: string[];
+    partial: boolean;
+  }>;
+}
+export interface MemoryStorePort {
+  read(caseId: string): Promise<import('@contracts').MemoryIndex>;
+  update(
+    caseId: string,
+    change: (doc: import('@contracts').MemoryIndex) => import('@contracts').MemoryIndex,
+  ): Promise<import('@contracts').MemoryIndex>;
+  writeResult(result: import('@contracts').MemoryResult): Promise<void>;
+  readResult(run: import('@contracts').MemoryRunRecord): Promise<import('@contracts').MemoryResult>;
+}

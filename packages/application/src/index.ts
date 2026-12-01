@@ -1,3 +1,8 @@
+import { MemoryService } from '@modules/memory/src/service';
+import { OfflineMemoryAdapter } from '@adapters/memory-analysis';
+import { memoryVmkAdapter } from '@adapters/memory-vmk';
+import { WorkspaceMemoryStore } from '@adapters/memory-store';
+import { memoryPathOverlap } from '@adapters/memory-probe';
 import { WechatCopyAdapter } from '@adapters/wechat-copy';
 import { WorkflowStore } from '@adapters/workflow-store';
 import { executeWorkflow, interruptWorkflow } from '@modules/workflows/src/engine';
@@ -26,7 +31,7 @@ import { queryEngineModules } from '@adapters/native-inspect-tools';
 import { pluginSessionEnv } from '@adapters/native-plugins-analysis';
 import { csvOutputCheck } from '@adapters/csv-output-check';
 import { checkedStreamTarget, verifiedStreamOutput } from '@adapters/stream-output';
-import { mkdir, readFile, access, lstat } from 'node:fs/promises';
+import { mkdir, readFile, access, lstat, realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
@@ -102,6 +107,10 @@ import { SearchService } from '@modules/search/src/service';
 const savedReads = new Set([
   'bookmarks.list',
   'investigation.get',
+  'memory.engines',
+  'memory.list',
+  'memory.page',
+  'memory.cancel',
   'workflow.list',
   'workflow.start',
   'workspace.get',
@@ -181,6 +190,7 @@ export async function createApplication(options: {
   dataRoot: string;
   repoRoot: string;
   cliPath?: string;
+  volatilityCommand?: string;
   nativePort?: NativeEvidencePort;
   batchOutputPort?: BatchOutputPort;
   sequentialReadLimit?: number;
@@ -476,11 +486,60 @@ export async function createApplication(options: {
   );
   const bookmarks = new BookmarkService(repository, evidence, searches, native, randomUUID, now);
   let closed = false;
+  const disk = new SourceDiskAdapter();
+  const sequentialReads = new SequentialReads((path) => disk.identify(path), readLimit);
+  const memoryRoots = () => [
+    dataRoot,
+    ...(options.desktopProfileRoot ? [options.desktopProfileRoot] : []),
+    ...(options.desktopProgramRoot ? [options.desktopProgramRoot] : []),
+  ];
+  const acquireMemory = async (paths: string[], signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const release = await sequentialReads.acquireSources(paths);
+    if (signal.aborted || closed) {
+      release();
+      signal.throwIfAborted();
+      throw new AppError('WORKSPACE_CLOSED', '工作区已关闭');
+    }
+    return release;
+  };
+  const vmk = memoryVmkAdapter(
+    () => new LovelyCarveSession(cliPath, {
+      requireV3: true, timeoutMs: 20_000, repoRoot: options.repoRoot, cwd: dataRoot,
+      env: pluginSessionEnv(dataRoot), privateTempRoot: dataRoot,
+    }),
+    (caseId, id) => {
+      const disk = evidence.requireRaidCryptoSource(caseId, id);
+      tasks.assertEvidenceIdle(id);
+      return disk;
+    },
+    memoryRoots,
+    acquireMemory,
+  );
+  const memoryStore = new WorkspaceMemoryStore(dataRoot);
+  const memory = new MemoryService(
+    repository, new OfflineMemoryAdapter(dataRoot, memoryRoots, options.volatilityCommand, vmk, acquireMemory),
+    memoryStore, tasks,
+    async (_caseId, destination, id, artifact) => {
+      const parent = await checkedOutputDirectory(destination, repository.listEvidence());
+      const images = (await Promise.all(repository.listCases().map(({ id }) => memoryStore.read(id))))
+        .flatMap(({ images }) => images);
+      const paths = images.map(({ path }) => path);
+      const current = await Promise.all(paths.map(async (path) => await realpath(path).catch(() => path)));
+      invariant(![...paths, ...current].some((path) => memoryPathOverlap(path, parent)),
+        'EVIDENCE_WRITE', '请选择不包含已登记内存镜像的独立目录');
+      return new ReportOutputAdapter(() => repository.listEvidence(),
+        () => [...memoryRoots(), ...paths]).writeMemory(parent, id, artifact);
+    },
+    randomUUID, now, (value) => createHash('sha256').update(value).digest('hex'),
+  );
   const resolveOriginalInvestigation = investigationSources(
     repository, evidence, native, searches, bookmarks, acquisition.reader,
   );
   const resolveInvestigation: typeof resolveOriginalInvestigation = (caseId, target, preview) =>
-    target.kind === 'wechat-record' ? wechat.resolve(caseId, target) : resolveOriginalInvestigation(caseId, target, preview);
+    target.kind === 'wechat-record' ? wechat.resolve(caseId, target)
+      : target.kind === 'memory-artifact' ? memory.resolve(caseId, target)
+      : resolveOriginalInvestigation(caseId, target, preview);
   const investigation = new InvestigationService(
     repository,
     new WorkspaceInvestigationStore(dataRoot),
@@ -506,6 +565,7 @@ export async function createApplication(options: {
       (id) => tasks.assertEvidenceIdle(id),
       (owner, reportId) => marks.run(owner, reportId, { kind: 'list' }),
       signal,
+      memory.savedVolatility(caseId, signal),
     );
   const synthesis = new SynthesisService({
     read: readSynthesis,
@@ -544,8 +604,6 @@ export async function createApplication(options: {
     randomUUID,
     now,
   );
-  const disk = new SourceDiskAdapter();
-  const sequentialReads = new SequentialReads((path) => disk.identify(path), readLimit);
   async function lockSource(evidenceId: string) {
     const record = evidence.require(evidenceId);
     if (record.kind !== 'native') return () => {};
@@ -637,7 +695,11 @@ export async function createApplication(options: {
       if (link.reportId)
         invariant(repository.getAcquisitionRecord(caseId, link.reportId)?.sha256 === link.reportSha256,
           'INVESTIGATION_SOURCE_CHANGED', '原报告与快照不一致');
-      return (await resolveInvestigation(caseId, link.target, true)).landing;
+      const resolved = await resolveInvestigation(caseId, link.target, true);
+      if (link.target.kind === 'memory-artifact')
+        invariant(resolved.capture.sourceDigest === link.artifactSha256,
+          'INVESTIGATION_SOURCE_CHANGED', '离线内存分析记录与快照不一致');
+      return resolved.landing;
     }
     if (link.noteId) {
       invariant((await investigation.get(caseId)).notes.some((n) => n.id === link.noteId),
@@ -1005,6 +1067,28 @@ export async function createApplication(options: {
           data = { runId: id, task };
           break;
         }
+        case 'memory.engines':
+          data = await memory.engines();
+          break;
+        case 'memory.list':
+          data = await memory.list(request.caseId);
+          break;
+        case 'memory.register':
+        case 'memory.start':
+        case 'memory.export':
+          invariant(response.mode === 'read-only-case', 'MEMORY_MODE_FORBIDDEN', '请在只读案件模式下使用离线内存分析');
+          data = request.operation === 'memory.register'
+            ? await memory.register(request.caseId, request.path, request.raw)
+            : request.operation === 'memory.start'
+              ? await memory.start(request.caseId, request.imageId, request.input)
+              : await memory.export(request.caseId, request.runId, request.destination, request.format);
+          break;
+        case 'memory.cancel':
+          data = await memory.cancel(request.caseId, request.runId);
+          break;
+        case 'memory.page':
+          data = await memory.page(request.caseId, request.runId, request.page, request.pageSize);
+          break;
         case 'investigation.get':
           data = await investigation.get(request.caseId);
           break;
@@ -2017,6 +2101,7 @@ export async function createApplication(options: {
       closed = true;
       try {
         await response.close();
+        await memory.close();
         await tasks.close();
         await richPreview.close();
       } finally {

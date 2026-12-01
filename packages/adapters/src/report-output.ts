@@ -34,11 +34,19 @@ export class ReportOutputAdapter implements ReportOutputPort {
     ]);
   }
 
+  writeMemory(
+    destination: string,
+    id: string,
+    artifact: { name: 'memory.csv' | 'memory.json'; content: string },
+  ) {
+    return this.publish(destination, id, [artifact], 'memory', ['memory.csv', 'memory.json']);
+  }
+
   private async publish<N extends string>(
     destination: string,
     reportId: string,
     files: readonly { name: N; content: string }[],
-    prefix: 'report' | 'synthesis',
+    prefix: 'report' | 'synthesis' | 'memory',
     allowed: readonly N[],
   ) {
     invariant(

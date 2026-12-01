@@ -108,7 +108,8 @@
     "acceptance:release": "node scripts/acceptance-python.mjs scripts/acceptance.py --release",
     "test:acceptance": "node scripts/acceptance-python.mjs tests/acceptance_registry_test.py",
     "test:investigation:native": "node --import tsx scripts/verify-investigation-native.ts",
-    "test:investigation:desktop": "node --import tsx scripts/smoke-investigation-reports-desktop.ts"
+    "test:investigation:desktop": "node --import tsx scripts/smoke-investigation-reports-desktop.ts",
+    "test:memory:desktop": "node --import tsx scripts/smoke-memory-desktop.ts"
   },
   "dependencies": {
     "@file-viewer/vue3": "3.1.2",

@@ -9,8 +9,10 @@ export type CorrelationObject = SynthesisLink & {
   accounts?: string[];
   sids?: string[];
   network?: string[];
+  pid?: string;
+  commandLine?: string;
 };
-const owner = (s: SynthesisLink) => s.evidenceId ?? s.reportId ?? 'human';
+const owner = (s: SynthesisLink) => s.evidenceId ?? s.reportId ?? s.memoryImageId ?? 'human';
 const cross = (sources: readonly SynthesisLink[]) => new Set(sources.map(owner)).size >= 2;
 const normalize = (v: string) => v.trim().toLowerCase();
 const pathKey = (v: string) =>
@@ -82,6 +84,7 @@ function link(row: SynthesisLink): SynthesisLink {
     reportId,
     reportSha256,
     artifactSha256,
+    memoryImageId,
     noteId,
     human,
     target,
@@ -99,6 +102,8 @@ function link(row: SynthesisLink): SynthesisLink {
     MD5: candidate.hashes?.md5,
     账户: candidate.accounts?.join('、'),
     SID: candidate.sids?.join('、'),
+    PID: candidate.pid,
+    命令行: candidate.commandLine,
     归一化网络指标: candidate.network?.join('、'),
   };
   const fields = Object.entries(observed).filter((x): x is [string, string] => Boolean(x[1]));
@@ -110,6 +115,7 @@ function link(row: SynthesisLink): SynthesisLink {
     reportId,
     reportSha256,
     artifactSha256,
+    memoryImageId,
     noteId,
     human,
     target,
@@ -173,6 +179,8 @@ export function correlate(
       if (normalized) add('account', 'sid:' + normalized, row);
     }
     for (const indicator of row.network ?? []) add('network', indicator, row);
+    if (row.pid && /^[0-9]{1,20}$/.test(row.pid)) add('process', 'pid:' + BigInt(row.pid), row);
+    if (row.commandLine?.trim()) add('process', 'cmdline:' + row.commandLine.trim(), row);
   }
   const results: CorrelationResult[] = [];
   let references = 0;
@@ -191,7 +199,7 @@ export function correlate(
   for (const { dimension, key, rows } of [...buckets.values()].sort(
     (a, b) => compareText(a.dimension, b.dimension) || compareText(a.key, b.key),
   )) {
-    if (!cross(rows)) continue;
+    if (!cross(rows) || (dimension === 'process' && !rows.some((r) => r.memoryImageId))) continue;
     const hashes = dimension === 'path' ? conflicts(rows) : [];
     const sids = new Set(rows.flatMap((r) => (r.sids ?? []).map(sidKey).filter(Boolean)));
     const byName = key.startsWith('account-name:');
@@ -217,6 +225,9 @@ export function correlate(
     if (byName) flags.push('只匹配未限定的账户名；没有用它来合并账户或域');
     const localSid = key.startsWith('sid:') && !key.startsWith('sid:S-1-5-21-');
     if (localSid) flags.push('内建或非账户域 SID 可能跨主机重复');
+    if (dimension === 'process')
+      flags.push(key.startsWith('pid:') ? 'PID 可复用或跨主机重复；需核对镜像名、时间与主机。'
+        : '相同命令行是候选线索；不证明同一进程。');
     if (dimension === 'network') flags.push('共享指标仅是线索；不证明同一主机或通信行为');
     const conflict = hashes.length > 0 || sidConflict || shaConflict;
     const ambiguous = flags.length > 0;
@@ -234,6 +245,7 @@ export function correlate(
         path: '匹配归一化完整路径或文件名',
         account: '匹配完整 SID 或归一化账户名称（保留域限定）',
         network: '匹配 IP、域名或端口指标',
+        process: key.startsWith('pid:') ? '匹配离线镜像与其他来源中的 PID' : '匹配保留大小写的命令行',
       } as const
     )[dimension as Exclude<typeof dimension, 'time'>];
     publish(

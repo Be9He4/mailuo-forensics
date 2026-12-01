@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue';
 import { ChevronUp, FolderOpen, PanelLeft, PanelRight, X } from '@lucide/vue';
 import { localTimeZoneLabel } from '../lib/format';
 import AddEvidenceModal from './evidence/AddEvidenceModal.vue';
+import MemoryWorkspace from './MemoryWorkspace.vue';
 import WechatWorkspace from './WechatWorkspace.vue';
 import EvidenceDock from './evidence/EvidenceDock.vue';
 import EvidenceSidebar from './evidence/EvidenceSidebar.vue';
@@ -61,6 +62,7 @@ async function returnFromInspector() {
 }
 
 const wechatOpen = ref(false);
+const memoryOpen = ref(false);
 const addModal = ref<InstanceType<typeof AddEvidenceModal> | null>(null);
 const diskOpener = ref<HTMLElement>();
 const mountOpener = ref<HTMLElement>();
@@ -152,6 +154,17 @@ const {
 } = useEvidenceWorkspace();
 const drawerActive = computed(() => narrow.value && !!drawer.value);
 // Explicit navigation to a Dock tool leaves the drawer; ordinary closure keeps the last tool.
+const memoryLanding = computed(() =>
+  store.investigationLanding?.kind === 'memory-artifact' ? store.investigationLanding : undefined,
+);
+watch(memoryLanding, (landing) => {
+  if (landing) memoryOpen.value = true;
+}, { immediate: true });
+function closeMemory() {
+  memoryOpen.value = false;
+  if (memoryLanding.value) store.investigationLanding = undefined;
+  void nextTick(() => document.getElementById('open-memory-workspace')?.focus());
+}
 const wechatLanding = computed(() => store.investigationLanding?.kind === 'wechat-record' ? store.investigationLanding : undefined);
 watch(wechatLanding, (landing) => {
   if (landing) wechatOpen.value = true;
@@ -285,6 +298,14 @@ async function activateRow(item: FileRecord) {
       <p>每份检材都归入明确的案件上下文。</p>
     </div>
 
+    <MemoryWorkspace
+      v-else-if="memoryOpen"
+      :key="store.activeCaseId"
+      :case-id="store.activeCaseId"
+      :landing="memoryLanding"
+      :disks="store.evidence.filter((item) => item.sourceFingerprint?.kind === 'file')"
+      @back="closeMemory"
+    />
     <WechatWorkspace
       v-else-if="wechatOpen && wechatSource"
       :key="wechatSource.id"
@@ -295,8 +316,9 @@ async function activateRow(item: FileRecord) {
       @back="closeWechat"
     />
     <div v-else class="evidence-workbench" @keydown="closePane">
-      <div v-if="source" class="wechat-entry">
-        <button class="button small" @click="wechatOpen = true">微信专项分析</button>
+      <div class="wechat-entry">
+        <button id="open-memory-workspace" class="button small" @click="memoryOpen = true">内存分析</button>
+        <button v-if="source" class="button small" @click="wechatOpen = true">微信专项分析</button>
       </div>
       <UiSplitPane
         direction="vertical"
@@ -576,5 +598,5 @@ async function activateRow(item: FileRecord) {
 </template>
 
 <style scoped>
-.wechat-entry { padding: 5px 12px; display: flex; justify-content: end; }
+.wechat-entry { padding: 5px 12px; display: flex; justify-content: end; gap: 8px; flex-wrap: wrap; }
 </style>

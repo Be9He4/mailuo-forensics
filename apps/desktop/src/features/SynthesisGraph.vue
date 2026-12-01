@@ -27,6 +27,8 @@ const kinds = {
   ip: { title: 'IP', icon: Network },
   domain: { title: '域名', icon: Globe },
   port: { title: '端口', icon: Radio },
+  process: { title: '进程线索', icon: Activity },
+  memory: { title: '离线内存镜像', icon: HardDrive },
   event: { title: '时间簇', icon: Activity },
 };
 type Kind = keyof typeof kinds;
@@ -61,7 +63,7 @@ const graph = computed(() => {
       indices: [index],
     };
     sources.push(node);
-    const id = source.evidenceId ?? source.reportId ?? 'note';
+    const id = source.evidenceId ?? source.reportId ?? source.memoryImageId ?? 'note';
     let owner = owners.get(id);
     if (!owner) {
       owner = {
@@ -69,7 +71,7 @@ const graph = computed(() => {
         x: 624,
         y,
         title: source.noteId ? '调查工作区' : source.label,
-        kind: source.evidenceId ? 'evidence' : source.reportId ? 'report' : 'note',
+        kind: source.evidenceId ? 'evidence' : source.reportId ? 'report' : source.memoryImageId ? 'memory' : 'note',
         indices: [],
       };
       owners.set(id, owner);

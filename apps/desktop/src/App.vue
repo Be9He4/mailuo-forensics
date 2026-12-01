@@ -236,6 +236,9 @@ async function openInvestigationSource(landing: InvestigationLanding) {
   if (landing.kind === 'wi-record' || landing.kind === 'wi-derived') {
     if (!(await goTo('acquisition', true)) || caseId !== store.activeCaseId)
       store.investigationLanding = undefined;
+  } else if (landing.kind === 'memory-artifact') {
+    if (!(await goTo('evidence')) || caseId !== store.activeCaseId)
+      store.investigationLanding = undefined;
   } else if (landing.kind === 'note') {
     await goTo('investigation');
   } else if (landing.kind === 'synthesis') {

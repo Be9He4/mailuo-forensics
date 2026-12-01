@@ -1,3 +1,4 @@
+import { memoryRequests } from './memory';
 export * from './collector-bundle';
 import { caseSystemRequests } from './native-case-system';
 import { nativeMountDiskRequests } from './native-mount-disks';
@@ -114,6 +115,7 @@ export const requestSchema = z.discriminatedUnion('operation', [
   ...caseFactsRequests,
   ...evidenceInspectRequests,
   ...raidCryptoRequests,
+  ...memoryRequests,
   ...recoveryRequests,
   ...nativeExportRequests,
   ...structuredPreviewRequests,
@@ -1061,3 +1063,5 @@ export * from './source-ref';
 export * from './wininspect-worker';
 export * from './wininspect-offline';
 export * from './wininspect-response';
+
+export * from './memory';

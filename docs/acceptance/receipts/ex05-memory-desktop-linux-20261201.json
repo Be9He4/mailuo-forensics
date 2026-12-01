@@ -1,0 +1,30 @@
+{
+  "desktopVersion": "45.0.0",
+  "pageErrors": [],
+  "widths": [
+    {
+      "label": "dark-wide",
+      "overflow": 0,
+      "viewportPx": 1360
+    },
+    {
+      "label": "dark-narrow",
+      "overflow": 0,
+      "viewportPx": 680
+    },
+    {
+      "label": "light-narrow",
+      "overflow": 0,
+      "viewportPx": 680
+    }
+  ],
+  "evidenceUnchanged": true,
+  "builtinAndSyntheticVolatility": true,
+  "cancellation": true,
+  "jsonManifest": true,
+  "basketAndSynthesis": true,
+  "persistedRunCount": 3,
+  "date": "2026-12-01",
+  "environment": "Linux / WSLg",
+  "command": "DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 pnpm test:memory:desktop"
+}

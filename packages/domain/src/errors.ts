@@ -25,3 +25,18 @@ export class EvidenceHashError extends AppError {
     super(code, message);
   }
 }
+
+/** A failed plugin can still have known engine and plugin provenance. */
+export class MemoryEngineError extends AppError {
+  constructor(
+    code: string,
+    message: string,
+    public readonly provenance: {
+      engineVersion: string;
+      pluginName: string;
+      pluginVersion: string | null;
+    },
+  ) {
+    super(code, message);
+  }
+}

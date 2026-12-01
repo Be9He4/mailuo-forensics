@@ -33,6 +33,7 @@
 | EX02 [综合研判](acceptance/EX02-SYNTHESIS.md) | Linux／WSLg 两个合成 NTFS 与 WI 报告，验证精确时间归并、未知时区、关联冲突、引用、导出和迟到响应丢弃。Windows 需配对支持只读 `timeline get` 参数的 CLI。 |
 | EX03 [调查工作区与报告](acceptance/EX03-INVESTIGATION-REPORTS.md) | Linux／WSLg 通过调查篮、跨来源回跳、笔记、三种导出及清单、重启，原件不变。离线报告需在原案件用定位码回跳；Windows 待桌面闭环。 |
 | EX04 [自动工作流](acceptance/EX01-EX04-WECHAT-WORKFLOWS.md) | Linux／WSLg 验证微信流程、取消、重开及 NTFS 初筛；已导入 WI 报告后，Linux 的 W3 步骤因平台受限失败，依赖步骤跳过。Windows x64 须用锁定 W3 Worker 验证研判、关联与草稿。 |
+| EX05 [离线内存分析](USER-GUIDE.md#检查离线内存镜像) | Linux 合成验证 RAW／LiME／ELF64 Core／PAGEDU64／PAGEDUMP、ASCII／UTF-16LE、IOC、Volatility 协议与取消、精确地址、持久化、EX02／EX03 和带清单导出。真实 Volatility 3 2.28.2 验证探针及缺符号拒绝；真实 LovelyCarve 1.2.0 对合成磁盘和镜像验证 LC-107。[WSLg Electron 45.0.0 回执](acceptance/receipts/ex05-memory-desktop-linux-20261201.json)覆盖双引擎、取消、入篮回跳、研判、重启与 680 px 深浅主题。休眠格式仅识别签名；带匹配符号的真实镜像、大镜像负载和 Windows x64 未验。 |
 
 ## 正式 Windows 发布前的外部清零清单
 

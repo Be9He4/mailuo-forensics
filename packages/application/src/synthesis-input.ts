@@ -1,7 +1,11 @@
+import { createHash } from 'node:crypto';
+import { memoryDigestInput, memoryTimes } from '@modules/memory/src/service';
 import { storedDigests } from '@contracts';
 import type {
   EvidenceRecord,
   InvestigationDocument,
+  MemoryImageSummary,
+  MemoryResult,
   ReportSection,
   SynthesisEvent,
   SynthesisLink,
@@ -104,8 +108,16 @@ function wiObject(
   const hashes = ['processes', 'files'].includes(section)
     ? { sha256: field(r, 'sha256'), md5: field(r, 'md5') }
     : undefined;
-  return { ...link, path, name, accounts, sids, hashes, network };
+  return { ...link, path, name, accounts, sids, hashes, network,
+    pid: ['processes', 'connections'].includes(section) ? pid(r.pid ?? r.process_id) : undefined,
+    commandLine: section === 'processes' ? field(r, 'command_line', 'cmdline', 'commandLine') : undefined,
+  };
 }
+
+const pid = (value: unknown) => {
+  const text = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : string(value);
+  return text && /^[0-9]{1,20}$/.test(text) && BigInt(text) > 0n ? text : undefined;
+};
 
 export async function synthesisInput(
   doc: InvestigationDocument,
@@ -117,6 +129,7 @@ export async function synthesisInput(
   assertIdle: (id: string) => void,
   reportMarks: (caseId: string, reportId: string) => Promise<WiMarksDocument>,
   signal?: AbortSignal,
+  memory?: AsyncIterable<{ image: MemoryImageSummary; result: MemoryResult }>,
 ) {
   const { caseId } = doc;
   const events: SynthesisEvent[] = [],
@@ -509,6 +522,47 @@ export async function synthesisInput(
           row.time,
         ),
       );
+    }
+  }
+  for await (const { image, result } of memory ?? []) {
+    signal?.throwIfAborted();
+    const { run, rows } = result;
+    const source: SynthesisSource = {
+      key: 'memory-artifact:' + run.id,
+      kind: 'memory-artifact',
+      label: '离线内存镜像 · ' + image.name,
+      count: rows.length,
+      detail: [run.input.plugin + ' · Volatility ' + (run.engineVersion ?? '版本未知'),
+        ...(run.state === 'partial' ? ['部分完成'] : []), ...run.warnings].join('；'),
+    };
+    sources.push(source);
+    for (const artifact of rows) {
+      const r = artifact.fields;
+      const path = field(r, 'FileFullPath', 'FullPath', 'Path');
+      const name = field(r, 'ImageFileName', 'Process', 'Owner', 'Name', 'BaseDllName');
+      const commandLine = field(r, 'Args', 'CommandLine', 'Command line');
+      const processId = pid(r.PID ?? r.Pid);
+      const network = ['LocalAddr', 'ForeignAddr', 'RemoteAddr'].flatMap((k) => {
+        const key = networkKey('ip', String(r[k] ?? ''));
+        return key ? [key] : [];
+      });
+      const hashes = { sha256: field(r, 'SHA256', 'SHA-256', 'sha256'), md5: field(r, 'MD5', 'md5') };
+      const times = memoryTimes(artifact);
+      if (!path && !name && !commandLine && !processId && !network.length &&
+          !hashes.sha256 && !hashes.md5 && !times.length) continue;
+      const link: SynthesisLink = {
+        label: source.label,
+        original: bounded(list(name ?? artifact.title, commandLine, ...network).join(' · ')),
+        memoryImageId: image.id,
+        artifactSha256: createHash('sha256').update(memoryDigestInput(image, run, artifact)).digest('hex'),
+        target: artifact.target,
+        ref: artifact.ref,
+        observations: { 来源: '离线内存镜像', '镜像 SHA-256': image.sha256, 插件: run.input.plugin },
+      };
+      if (path || name || commandLine || processId || network.length || hashes.sha256 || hashes.md5)
+        addObject({ ...link, path, name, commandLine, pid: processId, network, hashes });
+      for (const [role, time] of times)
+        addEvent(source, { ...link, ref: { ...link.ref, column: role } }, '离线内存 · ' + run.input.plugin, role, time);
     }
   }
   for (const note of [...doc.notes].sort((a, b) => compareText(a.id, b.id))) {

@@ -4,8 +4,8 @@ import type { TimelineEvent, TimelineStatus } from './timeline';
 import { nativeUnsigned } from './native-unsigned';
 import { strictSourceRefSchema } from './source-ref';
 
-export const synthesisKinds = ['native', 'wi-original', 'wi-derived', 'note'] as const;
-export const correlationDimensions = ['hash', 'path', 'account', 'network', 'time'] as const;
+export const synthesisKinds = ['native', 'wi-original', 'wi-derived', 'memory-artifact', 'note'] as const;
+export const correlationDimensions = ['hash', 'path', 'account', 'network', 'process', 'time'] as const;
 export const synthesisKind = z.enum(synthesisKinds);
 export const correlationDimension = z.enum(correlationDimensions);
 export const synthesisRef = z.strictObject({
@@ -14,6 +14,7 @@ export const synthesisRef = z.strictObject({
   original: z.string(),
   evidenceId: z.uuid().optional(),
   reportId: z.uuid().optional(),
+  memoryImageId: z.uuid().optional(),
   reportSha256: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
@@ -85,7 +86,7 @@ export type CorrelationResult = {
   ambiguous: boolean;
   conflict: boolean;
   flags: string[];
-  nodeKind: 'file' | 'hash' | 'account' | 'ip' | 'domain' | 'port' | 'event';
+  nodeKind: 'file' | 'hash' | 'account' | 'ip' | 'domain' | 'port' | 'process' | 'event';
   sources: SynthesisLink[];
 };
 export type SynthesisSource = {

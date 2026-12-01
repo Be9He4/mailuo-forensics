@@ -39,6 +39,7 @@ const kinds: Record<SynthesisKind, string> = {
   native: '原生检材',
   'wi-original': 'WI 原报告',
   'wi-derived': 'WI W3 派生',
+  'memory-artifact': '离线内存镜像',
   note: '人工记录',
 };
 const dimensions: Record<CorrelationDimension, string> = {
@@ -46,6 +47,7 @@ const dimensions: Record<CorrelationDimension, string> = {
   path: '路径与文件名',
   account: '账户与 SID',
   network: '网络指标',
+  process: '进程 PID 与命令行',
   time: '时间邻近',
 };
 const confidence = { strong: '强', moderate: '中', weak: '弱' };
@@ -601,7 +603,7 @@ function utc(row: SynthesisEvent) {
           <button class="button primary" :disabled="busy" type="submit">计算关联</button>
         </form>
         <p v-if="!run" class="synth-empty">
-          使用已保存的文件摘要、索引记录、WI 报告与可换算事件。不会启动扫描。
+          使用已保存的文件摘要、索引记录、WI 报告、离线内存分析与可换算事件。不会启动扫描。
         </p>
         <template v-else>
           <div class="synth-row">

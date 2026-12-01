@@ -40,6 +40,7 @@ const types = {
   'timeline-event': '时间线事件',
   'wi-record': 'WI 报告记录',
   'wechat-record': '微信数据库记录',
+  'memory-artifact': '离线内存分析记录',
   bookmark: '案件书签',
   synthesis: '综合研判快照',
 };
@@ -294,7 +295,7 @@ const dialogTitle = computed(() =>
         <template v-if="tab === 'basket'">
           <h2>调查篮</h2>
           <p v-if="!doc.items.length" class="investigation-empty">
-            在文件检视器、搜索命中、时间线、WI 报告详情或案件书签中选择「加入调查篮」。
+            在文件检视器、时间线、内存分析、WI 报告等记录详情中选择「加入调查篮」。
           </p>
           <UiDataTable
             v-else

@@ -123,6 +123,17 @@ function withOptions<T>(
     : use(args);
 }
 
+/** Shared LC-107 wire validation; the EX05 caller uses an isolated read-only session. */
+export async function scanNativeVmks(
+  call: (args: { partitionId: number; memoryPath: string }) => Promise<unknown>,
+  partitionId: number,
+  memoryPath: string,
+) {
+  const found = checked(vmkScan, await call({ partitionId, memoryPath }));
+  invariant(found.partitionId === partitionId, 'ENGINE_SCHEMA', 'VMK 扫描回执的分区不匹配');
+  return found;
+}
+
 export async function runRaidCrypto(
   action: Run,
   context: {
@@ -160,18 +171,11 @@ export async function runRaidCrypto(
         ),
       );
     case 'bitlocker.scanVmks': {
-      const found = checked(
-        vmkScan,
-        await withFileSource(sources.get(action.memoryEvidenceId)!, (memoryPath) =>
-          rootCall('bitlocker vmks scan', { ...part(action), memoryPath }),
+      return withFileSource(sources.get(action.memoryEvidenceId)!, (memoryPath) =>
+        scanNativeVmks(
+          (args) => rootCall('bitlocker vmks scan', args), action.partitionId, memoryPath,
         ),
       );
-      invariant(
-        found.partitionId === action.partitionId,
-        'ENGINE_SCHEMA',
-        'VMK 扫描回执的分区不匹配',
-      );
-      return found;
     }
     case 'encryptedVolumes.unlock': {
       const kind = 'encrypted-unlocked';

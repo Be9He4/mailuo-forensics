@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { wechatRowTarget, type WechatRowTarget, type WechatRow, type WechatRun } from './wechat-workflow';
+import { memoryTarget, type MemoryArtifact, type MemoryTarget } from './memory';
 import { reportSections } from './report-sections';
 import { reportExportReceipt } from './reports';
 import { synthesisCitation, synthesisRef } from './synthesis';
@@ -17,6 +18,7 @@ const evidenceId = id;
 const nodeId = text(4096);
 const investigationOriginalSources = [
   wechatRowTarget,
+  memoryTarget,
   z.strictObject({ kind: z.literal('file'), evidenceId, nodeId }),
   z.strictObject({ kind: z.literal('search-hit'), evidenceId, searchId: id, hit: text(4096) }),
   z.strictObject({
@@ -86,6 +88,9 @@ export const investigationItem = z
           item.ref.table !== item.target.section ||
           item.ref.rowIndex !== String(item.target.index)
         : item.reportSha256 !== undefined) ||
+      (item.target.kind === 'memory-artifact' &&
+        (item.ref.nodeId !== item.target.imageId || item.ref.origin !== item.target.runId ||
+          item.ref.rowIndex !== item.target.rowIndex)) ||
       (item.target.kind === 'search-hit'
         ? item.matchOffset === undefined || item.matchLength === undefined
         : item.matchOffset !== undefined || item.matchLength !== undefined)
@@ -198,6 +203,7 @@ export type InvestigationCapture = Omit<
   'id' | 'caseId' | 'addedAt' | 'tagIds' | 'target'
 >;
 export type InvestigationLanding =
+  | { kind: 'memory-artifact'; target: MemoryTarget; artifact: MemoryArtifact }
   | { kind: 'wechat-record'; evidenceId: string; target: WechatRowTarget; row: WechatRow; run: WechatRun }
   | {
       kind: 'file';
