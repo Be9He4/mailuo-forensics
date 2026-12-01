@@ -3,12 +3,50 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('acceptance',root/'scripts/acceptance.py');mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
 class AcceptanceTests(unittest.TestCase):
- def setUp(self):self.data=json.loads((root/'docs/acceptance/register.json').read_text(encoding='utf-8'))
+ def setUp(self):
+  self.data=mod.load_json(root/'docs/acceptance/register.json')
+  (root/'.work').mkdir(exist_ok=True)
  def test_current(self):self.assertEqual(mod.validate(self.data),[])
+ def test_valid_registration_can_still_block_release(self):
+  policy,_,_=self.fixture()
+  self.data['gates'][0]['status']='blocked'
+  errors=mod.validate(self.data,policy=policy)
+  self.assertEqual(errors,[])
+  self.assertFalse(mod.release_ready(self.data,errors))
+ def test_archive_cannot_prove_accepted_scenario(self):
+  policy,_,evidence=self.fixture()
+  evidence['archivedReason']='stale-inputs'
+  errors=mod.validate(self.data,policy=policy)
+  self.assertIn('missing matching scenario '+self.data['gates'][0]['id'],errors)
+  self.assertFalse(mod.release_ready(self.data,errors))
+ def test_active_missing_receipt_fails_instead_of_implicitly_archiving(self):
+  policy,receipt,evidence=self.fixture()
+  receipt.unlink()
+  self.assertIn('missing or outside-workspace evidence '+evidence['id'],mod.validate(self.data,policy=policy))
+ def test_archived_candidate_cannot_prove_a_scenario(self):
+  policy,receiver,_=self.fixture()
+  patch=receiver.parent/'archived.patch'
+  patch.write_text('test patch')
+  row=dict(id='archived-candidate',patch=patch.relative_to(root).as_posix(),patchSha256=mod.digest(patch),
+           buildReceipt='artifacts/nonexistent-candidate-test-only.json',buildReceiptSha256='3'*64,
+           binarySha256='4'*64,archivedReason='missing-file')
+  self.data['candidates'].append(row)
+  body=json.loads(receiver.read_text())
+  target=dict(kind='candidate',id=row['id'],sha256=row['binarySha256'])
+  result=body['scenarios'][0]
+  result['target']=target
+  path=receiver.parent/'archived-candidate.json'
+  path.write_text(json.dumps(dict(format='scenario-receipt-v1',passed=True,scenarios=[result])))
+  self.data['evidence'].append(dict(id='archived-candidate-test',artifact='candidate',passed=True,
+                                    path=path.relative_to(root).as_posix(),sha256=mod.digest(path)))
+  self.assertIn('scenario candidate identity mismatch '+result['id'],mod.validate(self.data,policy=policy))
  def test_missing_gate(self):self.data['gates'].pop();self.assertTrue(mod.validate(self.data))
  def test_duplicate(self):self.data['items'].append(copy.deepcopy(self.data['items'][0]));self.assertTrue(mod.validate(self.data))
  def test_missing_item(self):self.data['items'].pop();self.assertTrue(mod.validate(self.data))
- def test_hash(self):self.data['evidence'][0]['sha256']='0'*64;self.assertTrue(mod.validate(self.data))
+ def test_hash(self):
+  row=next(row for row in self.data['evidence'] if 'archivedReason' not in row)
+  row['sha256']='0'*64
+  self.assertIn('evidence hash changed '+row['id'],mod.validate(self.data))
  def test_missing_evidence(self):self.data['items'][0]['evidence']=['missing'];self.assertTrue(mod.validate(self.data))
  def test_parent(self):
   next(gate for gate in self.data['gates'] if gate['id']=='P0-02')['status']='accepted'
@@ -25,7 +63,11 @@ class AcceptanceTests(unittest.TestCase):
  def test_wrong_owner(self):self.data['items'][0]['gateIds']=['P1-12'];self.assertTrue(mod.validate(self.data))
  def test_bad_status(self):self.data['gates'][0]['status']='green';self.assertTrue(mod.validate(self.data))
  def fixture(self):
+  # Share only checked-in inventory topology with the production registry.
+  self.data['candidates']=[]
+  self.data['evidence']=[]
   work=(root/'.work').resolve()
+  work.mkdir(exist_ok=True)
   directory=Path(tempfile.mkdtemp(prefix='acceptance-test-',dir=work)).resolve()
   assert directory.parent==work
   self.addCleanup(lambda: __import__('shutil').rmtree(directory))

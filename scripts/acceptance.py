@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE_IDS = {f'P0-{i:02}' for i in range(1, 11)} | {f'P1-{i:02}' for i in range(1, 13)}
+ARCHIVE_REASONS = {'missing-file', 'replaced-file', 'stale-inputs'}
 SCENARIO_FIELDS = ('id', 'sampleSha256', 'environment', 'target')
 INVENTORIES = (
     ('capabilities.json', None, ''),
@@ -54,21 +55,39 @@ def inventory(root):
     return result
 
 
+def is_archived(row, require):
+    if 'archivedReason' not in row:
+        return False
+    require(row['archivedReason'] in ARCHIVE_REASONS, 'invalid archive reason ' + row['id'])
+    return True
+
+
+def check_record_path(root, value):
+    path = Path(value)
+    return (bool(path.parts) and not path.anchor and '..' not in path.parts
+            and (root / path).resolve().is_relative_to(root.resolve()))
+
+
 def candidate_target(root, candidate, require):
     """Validate modern build receipts. Historical build entries cannot prove scenarios."""
     patch = workspace_file(root, candidate['patch'])
     require(patch is not None, 'missing candidate patch')
     if patch is not None:
-        require(digest(patch) == candidate['patchSha256'].lower(), 'candidate patch hash changed')
+        require(digest(patch) == candidate['patchSha256'].lower(), 'candidate patch hash changed ' + candidate['id'])
+    archived = is_archived(candidate, require)
     if 'buildReceipt' not in candidate:
+        require(not archived, 'archived candidate has no build receipt ' + candidate['id'])
+        return None
+    require(check_record_path(root, candidate['buildReceipt']), 'invalid candidate receipt path ' + candidate['id'])
+    if archived:
         return None
     receipt = workspace_file(root, candidate['buildReceipt'])
-    require(receipt is not None, 'missing candidate build receipt')
+    require(receipt is not None, 'missing candidate build receipt ' + candidate['id'])
     if receipt is None:
         return None
     build = verified_json(receipt, candidate['buildReceiptSha256'], require, 'candidate build receipt hash changed')
     binary = workspace_file(root, build['binaryPath'])
-    require(binary is not None, 'missing candidate binary')
+    require(binary is not None, 'missing candidate binary ' + candidate['id'])
     expected = candidate['binarySha256'].lower()
     if binary is not None:
         require(digest(binary) == expected, 'candidate binary changed')
@@ -190,22 +209,27 @@ def evaluate(data, root=ROOT, policy=None):
     proofs = {}
     for evidence_id, evidence_row in evidence.items():
         proofs[evidence_id] = set()
+        require(check_record_path(root, evidence_row['path']), 'invalid receipt path ' + evidence_id)
+        require(evidence_row.get('artifact') in ('baseline', 'candidate'), 'invalid artifact identity ' + evidence_id)
+        require(evidence_row.get('passed') is True, 'receipt does not report success ' + evidence_id)
+        require(isinstance(evidence_row.get('sha256'), str) and len(evidence_row['sha256']) == 64
+                and all(c in '0123456789abcdefABCDEF' for c in evidence_row['sha256']), 'invalid evidence hash ' + evidence_id)
+        if is_archived(evidence_row, require):
+            continue  # Historical reference only. Never load it into the proof set.
         path = workspace_file(root, evidence_row['path'])
         require(path is not None, 'missing or outside-workspace evidence ' + evidence_id)
         if path is None:
             continue
         body = verified_json(path, evidence_row['sha256'], require, 'evidence hash changed ' + evidence_id)
-        require(body.get('passed') is True and evidence_row.get('passed') is True,
-                'receipt does not report success ' + evidence_id)
+        require(body.get('passed') is True, 'receipt does not report success ' + evidence_id)
         artifact = evidence_row['artifact']
-        require(artifact in ('baseline', 'candidate'), 'invalid artifact identity ' + evidence_id)
-        if body.get('format') != 'scenario-receipt-v1':
-            # Legacy receipts remain limited evidence regardless of their registered level.
-            continue
         for item in body.get('inputs', []):
             source = workspace_file(root, item['path'])
             require(source is not None and digest(source) == item['sha256'],
                     'scenario input hash changed ' + item['path'])
+        if body.get('format') != 'scenario-receipt-v1':
+            # Supplemental and legacy receipts cannot prove formal scenarios.
+            continue
         for result in indexed(body['scenarios'], 'scenario receipt').values():
             target = result['target']
             require(target['kind'] == artifact, 'scenario artifact mismatch ' + result['id'])
@@ -285,7 +309,10 @@ def main():
                  f'已登记的父项场景覆盖为 {scenario_passes}／{scenario_total}，按父项分别计数。'
                  f'22 项父项中有 {pending} 项的完整定义待完成，分母仅覆盖已登记场景。',
                  f'登记条目中 {implemented} 项有已接入记录，{separate_cli} 项单列独立CLI或传输证据，'
-                 f'{residual} 项已登记补充盘点或限定证据，{unreviewed} 项尚无以上登记。', '']
+                 f'{residual} 项已登记补充盘点或限定证据，{unreviewed} 项尚无以上登记。',
+                 f"历史保留：{sum('archivedReason' in row for row in data['evidence'])} 份回执、"
+                 f"{sum('archivedReason' in row for row in data.get('candidates', []))} 份候选构建记录；不计当前覆盖。"
+                 ' [口径与恢复条件](README.md) · [复现与外部阻断](../PARITY-REPORT.md)', '']
         plan = load_json(ROOT / 'docs/acceptance/requirements.json').get('scenarioPlan')
         if plan:
             details = load_json(ROOT / plan['path'])
@@ -293,14 +320,22 @@ def main():
                       f"{len(details['uiReferences'])}处UI引用，形成{len(details['recipes'])}个可执行子场景。"
                       '通过覆盖仅依据下表实际回执。[执行计划](SCENARIO-PLAN.md)', '']
         lines += ['| 门槛 | 状态 | 已登记场景覆盖 | 定义 | 证据 | 剩余工作 |', '| --- | --- | --- | --- | --- | --- |']
+        archived_ids = {row['id'] for row in data['evidence'] if 'archivedReason' in row}
         for gate in data['gates']:
             passed, total, definition = coverage[gate['id']]
-            refs = '、'.join(gate['evidence']) or '待关联'
+            refs = '、'.join(ref + ('（历史）' if ref in archived_ids else '')
+                            for ref in gate['evidence']) or '待关联'
             covered = f'{passed}/{total}' if total else '未登记场景'
             lines.append(f"| {gate['id']} {gate['title']} | {gate['status']} | {covered} | {definition} | {refs} | {gate['gap']} |")
         lines += ['', '## 批次顺序', ''] + [f"{batch['order']+1}. {batch['goal']}" for batch in data['batches']]
         (ROOT / 'docs/acceptance/REPORT.md').write_text('\n'.join(lines)+'\n', encoding='utf-8')
-    print(json.dumps(dict(registrationValid=True, items=len(data['items']), gates=22, accepted=accepted, releaseAccepted=release)))
+    result = dict(registrationValid=True, items=len(data['items']), gates=len(data['gates']),
+                  accepted=accepted, releaseAccepted=release)
+    if '--release' in sys.argv and not release:
+        result['openGates'] = [dict(id=row['id'], status=row['status'], gap=row['gap'])
+                               for row in data['gates'] if row['status'] != 'accepted']
+        result['openItems'] = sum(row.get('status') != 'accepted' for row in data['items'])
+    print(json.dumps(result, ensure_ascii=True))
     return 0 if '--release' not in sys.argv or release else 2
 
 

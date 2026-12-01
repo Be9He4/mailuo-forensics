@@ -6,6 +6,12 @@ Windows 优先的一体化电子数据取证工作台。主应用采用 Electron
 
 在案件概览点击“生成交付摘要”，查看同一快照的分类、状态和未完成项，再选择目录导出 summary.json／summary.html／manifest.json。只输出摘要与原记录引用，保留完整身份与路径，不复制报告、附件或检材；真实摘要保持私有。源文件／原始逻辑盘／单文件哈希分列，旧记录缺口明确保留；见 [实施](docs/IMPLEMENTATION-0.9.1.md)、[审核](docs/REVIEW-0.9.1.md)。
 
+## 交付文档
+
+- [用户手册](docs/USER-GUIDE.md)：登记和保护检材、定位来源、采集／处置授权、调查与报告。
+- [开发与扩展手册](docs/DEVELOPER-GUIDE.md)：层次、固定引擎、LPP v2、验证与扩展。
+- [复现验收与发布限制](docs/PARITY-REPORT.md) · [验收总表](docs/acceptance/REPORT.md)：逐项证据、已知缺口及正式放行条件。
+
 ## 已实现
 
 - 0.9.0 接入本机 Windows 采集 worker：固定程序、默认一天／JSON、可选附件及 EVTX、取消、阶段日志及 schema v7 历史。仅 JSON／普通附件各一次真实桌面验收通过，真实 EVTX 未验收；见 [实施](docs/IMPLEMENTATION-0.9.0.md)、[审核](docs/REVIEW-0.9.0.md)。
@@ -93,7 +99,7 @@ Windows 如使用 `python` 命令，可用它代替 `python3`。既有非 Git �
 
 LovelyCarve 的构建遵循其自己的 AGENTS.md 与 just 配方。默认探测其 debug CLI，或通过 `MAILUO_LC_CLI` 指定已构建的真实 CLI。程序不会下载未知二进制或伪造引擎在线状态。
 
-固定提交附 LovelyCarve 十一份及 LovelyWinInspect 一份独立补丁，记录于 baseline.lock.json；bootstrap 按来源顺序应用，盘点与逐阶段重放核验哈希。原始 174 条 CLI 与本地七条扩展分列，当前实际构建 181 条。源码包需恢复固定上游并重新构建匹配 CLI；详见 [原生构建](docs/BUILD-NATIVE.md) 和 [0.5.0 说明](docs/IMPLEMENTATION-0.5.0.md)。
+固定提交及两套上游各自的顺序补丁记录于 [baseline.lock.json](baseline.lock.json)；bootstrap 按来源顺序应用，盘点与逐阶段重放核验哈希。原始 174 条 CLI 与本地七条扩展分列，当前实际构建 181 条。源码包需恢复固定上游并重新构建匹配 CLI；详见 [原生构建](docs/BUILD-NATIVE.md) 和 [0.5.0 说明](docs/IMPLEMENTATION-0.5.0.md)。
 
 
 ## 验证
@@ -108,11 +114,13 @@ UI 测试需 Playwright 浏览器，可运行 `pnpm exec playwright install chro
 
 `pnpm check` 覆盖模块边界、类型、真实文件及数据库测试、协议异常测试和构建。Windows 现场行为、挂载、OCR、各镜像格式和原生引擎的全面验收仍是独立工作。
 
+台账自检用 `pnpm test:acceptance`、`pnpm acceptance:check`；桌面构建后运行 `python3 scripts/verify-release-readiness.py`。正式发布仍要求 `pnpm acceptance:release` 返回 0；当前退出 2，缺项见[发布限制](docs/PARITY-REPORT.md)。
+
 ## 数据与边界
 
 Electron 工作数据默认在应用 userData 下；网页开发默认为 `.mailuo`，可用 `MAILUO_DATA_ROOT` 配置。逻辑检材根与工作目录不能相互包含，符号链接不跟随。首版目录枚举上限 20 万项，预览单次最多 64 KiB，报告导入最多 32 MiB。
 
-任务运行态保留在进程内，不提供重启续跑；原生文件操作的已完成／失败／取消记录及当次来源保存在 SQLite，重启可查看。原生处置未接入，导入报告中的 PID、文件和服务不会在分析机上执行。
+任务运行态保留在进程内，不提供重启续跑；原生文件操作的已完成／失败／取消记录及当次来源保存在 SQLite，重启可查看。现场处置默认关闭；独立授权端口有合成与只读实测，提权真机矩阵待验。导入报告中的 PID、文件和服务不会在分析机上执行。
 
 工作台的“打开原生检材”入口支持普通镜像文件或逻辑目录，依赖本机真实 CLI。没有 CLI 时明确失败，不登记成功或退回目录适配器。每份检材使用独立会话，最多同时四份；每份同时一个长文件任务。现已接入打开、枚举、预览、单文件 SHA-256 与导出，任务显示读取／写入和核对输出阶段，可取消。导出选择普通文件路径，拒绝覆盖已有目标、写入登记证据根及目标备用数据流。结果位于“文件操作记录（当前检材）”；原生节点 ID 不能作为宿主路径或重启后的读取入口。
 

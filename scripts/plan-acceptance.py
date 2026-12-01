@@ -4,9 +4,9 @@ import csv
 import hashlib
 import json
 import re
+import runpy
 import subprocess
 import sys
-import tomllib
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
@@ -20,8 +20,6 @@ OUTPUT = DOCS / 'scenario-plan.json'
 REPORT = DOCS / 'SCENARIO-PLAN.md'
 LC = 'LovelyCarve'
 WI = 'LovelyWinInspect'
-CATALOG = 'src-tauri/src/cli/commands.toml'
-REGISTRATIONS = 'src-tauri/src/lib.rs'
 STATES = {
     'existing': '已有正式回执，按原门槛回归',
     'ready': '已有运行入口，按列明范围执行',
@@ -68,6 +66,7 @@ WI_COLLECTORS = {
 WI_ACTIONS = set('kill_process clear_hidden reveal_in_explorer open_regedit disable_startup stop_service '
                  'enable_service enable_task delete_task block_ip unblock_ip quarantine_file quarantine_into '
                  'restore_quarantine restore_from disable_run_key set_attributes'.split())
+WI_INVENTORY_STAGE = 'third-party/patches/wininspect-export-root.patch'
 WI_PATCH_ADDITIONS = {('src/report.rs', 'write_export_warnings')}
 WI_STAGE_ROUTES = {
     ('host', 'collect'): ('Host', ['host']),
@@ -119,44 +118,6 @@ def load_recipes():
     return rows
 
 
-def verify_lc(source, fixed, mapping):
-    commit = source['commit']
-    catalog_bytes = blob(LC, commit, CATALOG)
-    registrations = blob(LC, commit, REGISTRATIONS)
-    for path, content in ((CATALOG, catalog_bytes), (REGISTRATIONS, registrations)):
-        require(sha(content) == source['files'][path], f'fixed LC source mismatch {path}')
-    frozen = tomllib.loads(catalog_bytes.decode('utf-8'))
-    effective = tomllib.loads((project(LC) / CATALOG).read_text(encoding='utf-8'))
-    old = {entry['path']: entry for entry in frozen['command']}
-    commands = {entry['path']: entry for entry in effective['command']}
-    require(len(old) == 174 and len(commands) == 181 and all(commands.get(k) == v for k, v in old.items()),
-            'LC command catalog drift')
-    aliases = {entry['ipc']: entry['by'] for entry in frozen['superseded']}
-    require(len(aliases) == 7 and frozen['superseded'] == effective['superseded'], 'LC alias drift')
-    symbols = re.findall(r'^\s+(commands::[\w:]+),', registrations.decode('utf-8'), re.M)
-    require(len(symbols) == len(set(symbols)) == 153, 'LC registration drift')
-    indexed = {entry['id']: entry for entry in mapping['entries']}
-    require(len(indexed) == len(mapping['entries']) == 187, 'LC map incomplete')
-    for identifier, symbol in enumerate(symbols, 1):
-        entry_id = f'LC-{identifier:03}'
-        ipc = symbol.rsplit('::', 1)[1]
-        paths = [path for path, command in old.items() if command.get('ipc') == ipc] or [aliases[ipc]]
-        require(fixed[entry_id]['sourceIdentity'] == symbol and fixed[entry_id]['commands'] == paths,
-                f'LC registration or alias mismatch {entry_id}')
-    for identifier, row in indexed.items():
-        identity = fixed[identifier]
-        require(row['commands'] == identity['commands'], f'LC mapped commands differ {identifier}')
-        if identifier.startswith('LC-NATIVE'):
-            path, = row['commands']
-            require(path in old and 'ipc' not in old[path] and row['upstream'] == old[path]['native']
-                    and identity['sourceIdentity'] == path, f'LC CLI-only identity mismatch {identifier}')
-        if identifier.startswith('LC-EXT'):
-            path, = row['commands']
-            require(path not in old and row['upstream'] == commands[path]['native']
-                    and identity['sourceIdentity'] == path, f'LC local extension mismatch {identifier}')
-    return indexed, commands
-
-
 def lc_recipe(path):
     matches = [(len(prefix), recipe) for recipe, prefixes in LC_RECIPES.items() for prefix in prefixes
                if path == prefix or path.startswith(prefix + ' ')]
@@ -204,12 +165,12 @@ def wi_line(lines, row, exact):
     return min(positions, key=lambda pos: abs(pos - line))
 
 
-def wi_entry(row, identity, source):
+def wi_entry(row, identity, source, historical_files):
     identifier, path, key, kind = (row[field] for field in ('id', 'source', 'key', 'kind'))
     require(identifier == 'WI-' + sha(f'{kind}:{path}:{key}'.encode())[:16], f'WI identity drift {identifier}')
-    current = (project(WI) / path).read_text(encoding='utf-8').splitlines()
     original = blob(WI, source['commit'], path).decode('utf-8').splitlines()
-    wi_line(current, row, exact=True)
+    inventoried = historical_files.get(path, original)
+    wi_line(inventoried, row, exact=True)
     local = (path, key) in WI_PATCH_ADDITIONS
     fixed_line = None if local else wi_line(original, row, exact=False)
     if local:
@@ -240,7 +201,7 @@ def wi_entry(row, identity, source):
                 invocation=f'{module}::{key}', reportFields=row['reportFields'], route=via)
     if kind == 'baseline-check':
         location = row['line'] - 1
-        excerpt = current[location:location + 6]
+        excerpt = inventoried[location:location + 6]
         entry['checkSourceExcerpt'] = [line.strip() for line in excerpt]
     if (stage := WI_STAGE_ROUTES.get((module, key))) is not None:
         stage_name, fields = stage
@@ -281,12 +242,36 @@ def generate():
     for name in (LC, WI):
         verify_patches(sources[name], baseline['localPatches'])
     fixed = inventory(ROOT)
-    mapping_file = ROOT / 'artifacts/p0-02-lc-mapping.json'
-    mapping, commands = verify_lc(sources[LC], fixed, load_json(mapping_file))
+    # Plans use fixed inventories and current source references, not historical pass receipts.
+    audit = runpy.run_path(str(ROOT / 'scripts/audit-lc-mapping.py'))
+    rows, commands, *_ = audit['frozen_mapping'](baseline, sources[LC])
+    references = audit['source_references'](commands)
+    reviewed = {row['id']: row for row in load_json(DOCS / 'register.json')['items']}
+    mapping = {}
+    for row in rows:
+        identifier = row['id']
+        require(row['commands'] == fixed[identifier]['commands'], 'LC command mismatch ' + identifier)
+        row['sourceReferences'] = {name: references[name] for name in row['commands'] if references[name]}
+        row.update({key: reviewed[identifier][key] for key in ('entryReview', 'residualReview')
+                    if key in reviewed[identifier]})
+        mapping[identifier] = row
     wi_path = ROOT / 'docs/generated/wi-children-0.9.2.json'
     wi = load_json(wi_path)
     entries = [lc_entry(identifier, fixed[identifier], mapping, commands) for identifier in mapping]
-    entries.extend(wi_entry(row, fixed[row['id']], sources[WI]) for row in wi['items'])
+    historical_files = {}
+    wi_patches = [patch for patch in baseline['localPatches'] if patch['source'] == WI]
+    stage_paths = [patch['path'] for patch in wi_patches]
+    inventory_stage = wi_patches[:stage_paths.index(WI_INVENTORY_STAGE) + 1]
+    changed = {name for patch in inventory_stage for name in patch['files']}
+
+    def capture_inventory_stage(patch, folder):
+        if patch['path'] == WI_INVENTORY_STAGE:
+            historical_files.update((name, (folder / name).read_text(encoding='utf-8').splitlines())
+                                    for name in changed)
+
+    replay = runpy.run_path(str(ROOT / 'scripts/verify-patches.py'))['replay']
+    replay(sources[WI], wi_patches, inspect_stage=capture_inventory_stage)
+    entries.extend(wi_entry(row, fixed[row['id']], sources[WI], historical_files) for row in wi['items'])
     action_ids = {row['key']: row['id'] for row in wi['items'] if row['source'] == 'src/actions.rs'}
     callbacks = wi_callbacks(wi['uiCallbacks'], sources[WI], action_ids)
     require(len(entries) == len({row['id'] for row in entries}) == len(fixed) == 600, 'entry plan incomplete')

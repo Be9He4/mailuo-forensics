@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "pageErrors": [],
+  "electron": "45.0.0",
+  "origin": "standalone",
+  "outcome": "partial",
+  "manifestState": "verified",
+  "sourceRunId": "1995f8e6-8c00-4fbe-bfdf-b0b07e4516ec",
+  "screenshot": "imported-diagnostics.png"
+}

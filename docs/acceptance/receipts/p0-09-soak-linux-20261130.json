@@ -1,0 +1,484 @@
+{
+  "kind": "production-desktop-mixed-workload",
+  "passed": true,
+  "pilot": false,
+  "diagnostic": "linux-memory",
+  "formalSoak": false,
+  "warmupCycles": 10,
+  "memoryTrends": {
+    "activeMain.rss": {
+      "first": 194158592,
+      "last": 241025024,
+      "min": 194158592,
+      "max": 241025024,
+      "slopePerCycle": 970771.1359288098
+    },
+    "activeMain.heapTotal": {
+      "first": 20369408,
+      "last": 48943104,
+      "min": 20369408,
+      "max": 48943104,
+      "slopePerCycle": 711841.9719688543
+    },
+    "activeMain.heapUsed": {
+      "first": 10551236,
+      "last": 13045836,
+      "min": 10551236,
+      "max": 13045836,
+      "slopePerCycle": 24965.56618464961
+    },
+    "activeMain.external": {
+      "first": 16819239,
+      "last": 14363837,
+      "min": 10102606,
+      "max": 16819239,
+      "slopePerCycle": 114786.83047830923
+    },
+    "activeMain.arrayBuffers": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "activeRendererHeap.usedSize": {
+      "first": 5365592,
+      "last": 8568208,
+      "min": 5365592,
+      "max": 8596396,
+      "slopePerCycle": 16383.198220244716
+    },
+    "activeRendererHeap.totalSize": {
+      "first": 6483968,
+      "last": 9891840,
+      "min": 6483968,
+      "max": 9891840,
+      "slopePerCycle": 28751.27741935484
+    },
+    "activeRendererHeap.embedderHeapUsedSize": {
+      "first": 1817840,
+      "last": 2255112,
+      "min": 1817840,
+      "max": 2283592,
+      "slopePerCycle": 2229.6489432703
+    },
+    "activeRendererHeap.backingStorageSize": {
+      "first": 736426,
+      "last": 737004,
+      "min": 736426,
+      "max": 737004,
+      "slopePerCycle": 0
+    },
+    "activeRendererDom.documents": {
+      "first": 1,
+      "last": 1,
+      "min": 1,
+      "max": 1,
+      "slopePerCycle": 0
+    },
+    "activeRendererDom.nodes": {
+      "first": 886,
+      "last": 1198,
+      "min": 886,
+      "max": 1198,
+      "slopePerCycle": 0
+    },
+    "activeRendererDom.jsEventListeners": {
+      "first": 120,
+      "last": 131,
+      "min": 120,
+      "max": 131,
+      "slopePerCycle": 0
+    },
+    "activePreGc.mainPrivateBytes": {
+      "first": 99057664,
+      "last": 141680640,
+      "min": 96415744,
+      "max": 141680640,
+      "slopePerCycle": 1012399.9822024471
+    },
+    "activePreGc.rendererPrivateBytes": {
+      "first": 79925248,
+      "last": 89989120,
+      "min": 78753792,
+      "max": 89989120,
+      "slopePerCycle": 146074.5681868743
+    },
+    "main.rss": {
+      "first": 193675264,
+      "last": 240934912,
+      "min": 193675264,
+      "max": 240934912,
+      "slopePerCycle": 962218.2869855395
+    },
+    "main.heapTotal": {
+      "first": 20631552,
+      "last": 48943104,
+      "min": 20631552,
+      "max": 48943104,
+      "slopePerCycle": 711083.8246941046
+    },
+    "main.heapUsed": {
+      "first": 10635644,
+      "last": 12533928,
+      "min": 10635644,
+      "max": 12540292,
+      "slopePerCycle": 12756.26785317019
+    },
+    "main.external": {
+      "first": 5907177,
+      "last": 5972706,
+      "min": 5907170,
+      "max": 5972706,
+      "slopePerCycle": 0
+    },
+    "main.arrayBuffers": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainPreGc.rss": {
+      "first": 193675264,
+      "last": 240934912,
+      "min": 193675264,
+      "max": 240934912,
+      "slopePerCycle": 959258.5966629589
+    },
+    "mainPreGc.heapTotal": {
+      "first": 20631552,
+      "last": 48943104,
+      "min": 20631552,
+      "max": 48943104,
+      "slopePerCycle": 711841.9719688543
+    },
+    "mainPreGc.heapUsed": {
+      "first": 11114344,
+      "last": 13453924,
+      "min": 11114344,
+      "max": 13453924,
+      "slopePerCycle": 26659.202669632927
+    },
+    "mainPreGc.external": {
+      "first": 5907177,
+      "last": 5972706,
+      "min": 5907170,
+      "max": 5972706,
+      "slopePerCycle": 0
+    },
+    "mainPreGc.arrayBuffers": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.tasks": {
+      "first": 8,
+      "last": 200,
+      "min": 8,
+      "max": 200,
+      "slopePerCycle": 3.799777530589544
+    },
+    "mainRegistries.settledTasks": {
+      "first": 8,
+      "last": 200,
+      "min": 8,
+      "max": 200,
+      "slopePerCycle": 3.799777530589544
+    },
+    "mainRegistries.controllers": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.runningTasks": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.completions": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.batchDone": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.cases": {
+      "first": 2,
+      "last": 2,
+      "min": 2,
+      "max": 2,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.closedTasks": {
+      "first": 2,
+      "last": 2,
+      "min": 2,
+      "max": 2,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.admissions": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.admittedRequests": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.nativeSessions": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.retiringSessions": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.nativeJobs": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.caseMetadata": {
+      "first": 1,
+      "last": 1,
+      "min": 1,
+      "max": 1,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.nameRuns": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.historySessions": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.mediaLeases": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.richLeases": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.richEntries": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.deliverySnapshots": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainRegistries.sequentialReads": {
+      "first": 0,
+      "last": 0,
+      "min": 0,
+      "max": 0,
+      "slopePerCycle": 0
+    },
+    "mainListeners.ipcEvents": {
+      "first": 1,
+      "last": 1,
+      "min": 1,
+      "max": 1,
+      "slopePerCycle": 0
+    },
+    "mainListeners.app": {
+      "first": 4,
+      "last": 4,
+      "min": 4,
+      "max": 4,
+      "slopePerCycle": 0
+    },
+    "mainListeners.webContents": {
+      "first": 10,
+      "last": 10,
+      "min": 10,
+      "max": 10,
+      "slopePerCycle": 0
+    },
+    "mainListeners.ipcHandlers": {
+      "first": 7,
+      "last": 7,
+      "min": 7,
+      "max": 7,
+      "slopePerCycle": 0
+    },
+    "rendererHeap.usedSize": {
+      "first": 5197636,
+      "last": 7277340,
+      "min": 5197636,
+      "max": 7297204,
+      "slopePerCycle": 12369.72191323693
+    },
+    "rendererHeap.totalSize": {
+      "first": 5697536,
+      "last": 7794688,
+      "min": 5697536,
+      "max": 8581120,
+      "slopePerCycle": 17962.25850945495
+    },
+    "rendererHeap.embedderHeapUsedSize": {
+      "first": 1459632,
+      "last": 1606088,
+      "min": 1459632,
+      "max": 1636408,
+      "slopePerCycle": 3231.9964404894326
+    },
+    "rendererHeap.backingStorageSize": {
+      "first": 736923,
+      "last": 737004,
+      "min": 736923,
+      "max": 737004,
+      "slopePerCycle": 0
+    },
+    "rendererDom.documents": {
+      "first": 1,
+      "last": 1,
+      "min": 1,
+      "max": 1,
+      "slopePerCycle": 0
+    },
+    "rendererDom.nodes": {
+      "first": 515,
+      "last": 515,
+      "min": 515,
+      "max": 515,
+      "slopePerCycle": 0
+    },
+    "rendererDom.jsEventListeners": {
+      "first": 46,
+      "last": 46,
+      "min": 46,
+      "max": 46,
+      "slopePerCycle": 0
+    },
+    "rendererStore.bytes": {
+      "first": 76664,
+      "last": 187902,
+      "min": 76664,
+      "max": 187902,
+      "slopePerCycle": 2201.7094549499443
+    },
+    "preGc.mainPrivateBytes": {
+      "first": 90267648,
+      "last": 134844416,
+      "min": 90267648,
+      "max": 134844416,
+      "slopePerCycle": 950029.6115684094
+    },
+    "preGc.rendererPrivateBytes": {
+      "first": 74362880,
+      "last": 85639168,
+      "min": 74362880,
+      "max": 85684224,
+      "slopePerCycle": 114766.36618464961
+    },
+    "postGc.mainPrivateBytes": {
+      "first": 90275840,
+      "last": 134807552,
+      "min": 90275840,
+      "max": 134807552,
+      "slopePerCycle": 950308.4493882091
+    },
+    "postGc.rendererPrivateBytes": {
+      "first": 72998912,
+      "last": 81928192,
+      "min": 72998912,
+      "max": 81928192,
+      "slopePerCycle": 130095.15639599555
+    }
+  },
+  "elapsedMs": 56373,
+  "intervalMs": 0,
+  "cycleCount": 40,
+  "startupMs": 605,
+  "startupCacheCondition": "system-cache-not-controlled",
+  "system": "6.18.58.1-microsoft-standard-WSL2",
+  "electronVersion": "45.0.0",
+  "targetSha256": "569a348d355ebf61ff8e76a7b5ea688488a9ef4a6b7320407b7333b028db539e",
+  "harnessSha256": "e0434cdb9e707c6bb04a0ae71ffbc6156b2a6d3540b35699df51a88f40cd7a80",
+  "sampleHashes": {
+    "small": "7294f9840e0eda9d7dfc5db1e95dc5fee1d1f37fc43e93db5d41dc5400785835",
+    "large": "fa876d3ce89bc4e8c1f49d83a451719daf42144b06edce46fdfea09f8e0f4318"
+  },
+  "observedOwnedProcesses": 47,
+  "liveFamilyAtShutdown": 6,
+  "knownTemporaryFilesRemaining": 0,
+  "cancelledCycles": 39,
+  "committedBeforeCancellation": 1,
+  "first": {
+    "cycle": 1,
+    "elapsedMs": 1605,
+    "handles": 207,
+    "rss": 731242496,
+    "privateBytes": 270188544,
+    "activeRss": 888770560,
+    "activeHandles": 322,
+    "workspaceBytes": 1081497,
+    "tasks": 8
+  },
+  "last": {
+    "cycle": 40,
+    "elapsedMs": 56371,
+    "handles": 205,
+    "rss": 800043008,
+    "privateBytes": 324009984,
+    "activeRss": 880181248,
+    "activeHandles": 266,
+    "workspaceBytes": 9372153,
+    "tasks": 200
+  },
+  "peaks": {
+    "handles": 207,
+    "rss": 800043008,
+    "privateBytes": 324009984,
+    "activeRss": 888770560,
+    "activeHandles": 322
+  }
+}

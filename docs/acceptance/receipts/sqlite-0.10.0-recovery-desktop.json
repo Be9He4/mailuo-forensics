@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "checks": [
+    "real CLI recovery metadata/candidates in production Electron",
+    "candidate display bounded to 50 with last page",
+    "switching files clears recovery data",
+    "missing key -> wrong key -> correct key on same selected node",
+    "actual encrypted table rows displayed"
+  ],
+  "allKnownDeletedRecovered": false,
+  "newCollectionExecuted": false
+}

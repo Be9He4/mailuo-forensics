@@ -1,5 +1,13 @@
 # 开发状态
 
+## P5／P6 交付与工程门禁
+
+**2026-11-30。** [用户手册](USER-GUIDE.md) · [开发与扩展手册](DEVELOPER-GUIDE.md) · [复现验收与发布限制](PARITY-REPORT.md) · [验收总表](acceptance/REPORT.md)。
+
+要求版本 31 将执行计划重新绑定到 30 份锁定补丁，保留全部 22 个父项、600 个固定条目、129 处 UI 引用及旧场景定义。原 4 项验收测试失败已修复；详见[回执核查和恢复条件](acceptance/README.md)。两份 SQLite 桌面合成回执找到摘要完全匹配的副本；当前 Linux 补丁回放、40 轮诊断和独立采集包合成导入回执单列。当前无法复核的 60 份回执、3 份候选构建只作历史索引；P0-01、P1-02、P1-11 保留历史通过记录，当前状态为 unaccepted。现有 77 个正式场景的历史覆盖不再视为当前覆盖。
+
+Linux 验证：`pnpm check`（625 通过、19 跳过及生产构建）、`pnpm test:acceptance`（30 项）、`pnpm acceptance:check`、固定上游核验、30 份补丁逐阶段回放和发布预检通过。`pnpm acceptance:release` 退出 **2**，仍缺正式 Windows 分发、干净 Windows 10／11、VM-3B 提权、完整 QR／OCR 与修复后八小时复验，以及总表的其他能力与证据缺口。未运行任何新的 Windows 现场采集、驱动安装或处置。
+
 ### EX01／EX04：微信离线分析与自动工作流
 
 **2026-11-30。** 「检材分析 → 微信专项分析」可扫描已登记目录或镜像、验证操作者提供的 SQLCipher 密钥并建立独立副本，按会话、关键词、发送者与时间窗查看记录，定位相对路径附件，批量入篮并导出 CSV／JSON。每条保留原库路径、卷、表及行标识。仅支持列明的 PC 微信 3.x／4.x 表布局及标准 SQLCipher 3／4；不采集运行中进程密钥。
@@ -683,7 +691,7 @@ E1–E4 检查点：`e190b7d`。在「检材分析 → 派生镜像」选择加�
 
 本地复验使用 `verify-lc-search-long-path.py --local-cli`，以及 `smoke-ntfs-time-candidate.ts`、`smoke-ntfs-timeline-candidate.ts`、`smoke-ntfs-recovery-variants.ts` 的显式 `--local` 模式（恢复加 `--allocation`，可用 `MAILUO_PYTHON` 指定带 pytsk3 的解释器）。历史候选构建仍在隔离源码副本上重放原候选链。
 
-**Windows x64 待办。** 重建 LovelyCarve Release / Debug CLI，配套 `dokan2.dll`，复验 Windows 扩展路径与 WAL，并重绑要求版本 30 的执行计划和受影响回执。`acceptance_registry_test.py` 实跑 26 项、4 项失败：执行计划仍绑定旧 `baseline.lock.json`，Linux 工作区也缺少既有 Windows 回执及候选构建产物。历史登记未改写。LovelyWinInspect 的 `wi-event-diagnostics.patch` 和 `wi-offline-event-file.patch` 保持候选原状，待在 Windows MSVC / EVTX 环境构建实测。
+**Windows x64 待办（该批历史记录）。** 重建 LovelyCarve Release / Debug CLI，配套 `dokan2.dll`，复验 Windows 扩展路径与 WAL，并重绑受影响 Windows 回执。执行计划已由本页 P5／P6 的版本 31 重绑。`acceptance_registry_test.py` 实跑 26 项、4 项失败：执行计划仍绑定旧 `baseline.lock.json`，Linux 工作区也缺少既有 Windows 回执及候选构建产物。历史登记未改写。LovelyWinInspect 的 `wi-event-diagnostics.patch` 和 `wi-offline-event-file.patch` 保持候选原状，待在 Windows MSVC / EVTX 环境构建实测。
 
 2026-11-21 定位并修复 P0-09 Electron 主进程与渲染进程内存增长问题（Linux WSLg 环境验证）：在 Linux WSL2（WSLg `DISPLAY=:0` + 固定 Linux `lovelycarve-cli`）下通过 40 轮混合负载与 200 次交接摘要压测及 `/proc/smaps` 采样确认，原生 C++ / `partition_alloc` 稳定在 `2.2 MiB` 无泄漏，增长主要来自 `[anon:v8-sandbox]` 的高分配率 `new_space` 扩容与大载荷 IPC 轮询。已完成 4 项修复：（1）`packages/modules/delivery/src/service.ts` 消除 `clean()` 递归临时数组、`pickClean`/`pickKeys` 中间数组及 `batches` $O(N^2)$ 扩展拷贝，保持快照字节语义不变；（2）`packages/adapters/src/delivery-output.ts` 将 HTML 转义表与分片拼接外提并改为 `hashFileStream()` 流式回读校验，不再将整份 `summary.json`/`summary.html` 多次 `readFile` 读回内存；（3）`packages/modules/tasks/src/service.ts` 为已终态任务增加按完成顺序的 `maxSettled = 200` 有界淘汰并消除内部 `list()` 复制，同步扩展 `CaseLifecycleService` 保留最近关闭任务快照以防止重复关案回归，并在 `NativeSearchAdapter` / `NativeEvidenceAdapter` 会话释放时清理 `nameRuns`；（4）扩展 `workspace.get` 支持 `includeStatic?: boolean` 并在 `apps/desktop/src/stores/workspace.ts` 缓存首次静态 `capabilities`/`baseline`，新增 `tasks.get` 供 `RichPreview.vue` 定向轮询单任务状态。新增 `tests/memory-stability.test.ts`（5 项单测）。Linux 复测结果：1,000 次 `workspace.get` 轮询引起的渲染进程无 GC `Private_Dirty` 增量由 `+112.5 MiB` 降至 `+7.3 MiB`（`-93.5%`）；200 次带历史记录的 `delivery.prepare`/`export` 主进程 `Private_Dirty` 峰值由 `178.5 MiB` 降至 `129.5 MiB`（`prepare` 段稳定在 `109.8–110.4 MiB`）；40 轮混合负载第 40 轮主进程 `new_space` 为 `48 MiB`、GC 后 `heapUsed` 收敛在 `9.46–9.67 MiB`，渲染进程 GC 前 `Private_Dirty` 由 `185.6 MiB` 降至 `135.4 MiB`。`pnpm check`（42 文件 220 项通过、4 项平台跳过）、`pnpm test:native` 与 `pnpm test:desktop` 均在 Linux WSLg 通过；Windows 8 小时正式 soak 与 P0-09 整项门槛仍待在 Windows x64 环境复验。
 

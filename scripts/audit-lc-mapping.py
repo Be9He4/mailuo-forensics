@@ -36,12 +36,9 @@ def read_native_cli_review():
     return {identifier: (command, state, scope) for identifier, command, state, scope in entries}
 
 
-def main():
+def frozen_mapping(baseline, source):
     if not __debug__:
         raise SystemExit('LC mapping audit requires Python assertions')
-    baseline = read_json('baseline.lock.json')
-    source = next(item for item in baseline['sources'] if item['name'] == 'LovelyCarve')
-    verify_patches(source, baseline['localPatches'])
     frozen_catalog = blob(source['commit'], CATALOG)
     frozen_registrations = blob(source['commit'], 'src-tauri/src/lib.rs')
     assert hashlib.sha256(frozen_catalog).hexdigest() == source['files'][CATALOG]
@@ -52,7 +49,15 @@ def main():
     commands = {row['path']: row for row in effective['command']}
     assert len(base_commands) == len(upstream['command']) == 174
     assert len(commands) == len(effective['command']) == 181
-    assert all(commands[name] == spec for name, spec in base_commands.items())
+    expected_commands = dict(base_commands)
+    timeline = base_commands['timeline get']
+    expected_commands['timeline get'] = {
+        **timeline, 'params': {**timeline.get('params', {}), 'repairOrphan': {
+            'type': 'boolean',
+            'description': '显式 false 时只报告孤儿构建为过期，不写状态修复；省略保留普通查询行为',
+        }},
+    }
+    assert all(commands[name] == spec for name, spec in expected_commands.items())
     assert upstream['superseded'] == effective['superseded']
     extensions = [name for name in commands if name not in base_commands]
     expected_extensions = next(row['commands'] for row in baseline['localExtensions'] if row['source'] == 'LovelyCarve')
@@ -87,9 +92,20 @@ def main():
             rows.append(dict(id=f'{prefix}-{index:03}', upstream=commands[path]['native'], commands=[path], mapping=kind))
     assert len(rows) == 187 and sum(row['mapping'] == 'native-cli' for row in rows) == 27
 
+    return rows, commands, aliases, frozen_catalog, base_commands, symbols
+
+def source_references(commands):
     process = subprocess.run(['node', 'scripts/lc-command-references.mjs'], cwd=ROOT,
                              input=json.dumps(list(commands)), capture_output=True, text=True, encoding='utf-8', check=True)
-    references = json.loads(process.stdout)
+    return json.loads(process.stdout)
+
+def main():
+    baseline = read_json('baseline.lock.json')
+    source = next(item for item in baseline['sources'] if item['name'] == 'LovelyCarve')
+    verify_patches(source, baseline['localPatches'])
+    rows, commands, aliases, frozen_catalog, base_commands, symbols = frozen_mapping(baseline, source)
+    extensions = [row for row in rows if row['mapping'] == 'local-extension']
+    references = source_references(commands)
     core = read_json('artifacts/p0-02-lc-core.json')
     assert core['passed'] is True
     assert all(sha(item['path']) == item['sha256'] for item in core['inputs'])

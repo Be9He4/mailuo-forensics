@@ -8,15 +8,19 @@
   "inputs": [
     {
       "path": "baseline.lock.json",
-      "sha256": "625439b44dd4b0535fc1c47205242f23c92424ace53bca848bf49602b07d95ba"
-    },
-    {
-      "path": "docs/acceptance/scenario-recipes.tsv",
-      "sha256": "4ab899e300842dce3882118a6346765adb83715728fb9970ca19a5f87b0fc82f"
+      "sha256": "c3fb9b8dc6c5ce68a48e8e0f0a8a382b2f06973d9cb3062b591f1e4e0e2081a8"
     },
     {
       "path": "docs/ACCEPTANCE-GATES-0.9.5.md",
       "sha256": "2ce82fbd295a601f6c2a5f0714c578c87b26cfcdb06bea77c2fc8931674c5551"
+    },
+    {
+      "path": "docs/PLAN.md",
+      "sha256": "8b5d3bd6155947b767f9ffd30e2091260648cbf0936332fa5ad748ea334e585d"
+    },
+    {
+      "path": "docs/acceptance/scenario-recipes.tsv",
+      "sha256": "4ab899e300842dce3882118a6346765adb83715728fb9970ca19a5f87b0fc82f"
     },
     {
       "path": "docs/generated/capabilities.json",
@@ -33,10 +37,6 @@
     {
       "path": "docs/generated/wi-children-0.9.2.json",
       "sha256": "2df941462eb9329dab38b46d4fc10a5069590a82d09488aa71c24483e518d692"
-    },
-    {
-      "path": "docs/PLAN.md",
-      "sha256": "8b5d3bd6155947b767f9ffd30e2091260648cbf0936332fa5ad748ea334e585d"
     }
   ],
   "profiles": {
@@ -1202,7 +1202,9 @@
       "applicationRoute": null,
       "adapterLocations": {
         "images open": [
-          "packages/adapters/src/native-evidence.ts:359"
+          "packages/adapters/src/native-evidence.ts:746",
+          "packages/adapters/src/native-evidence.ts:1467",
+          "packages/adapters/src/native-raid-crypto.ts:144"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -1237,7 +1239,12 @@
         }
       ],
       "applicationRoute": "evidence.addNative",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images get": [
+          "packages/adapters/src/native-inspect-tools.ts:23",
+          "packages/adapters/src/native-raid-crypto.ts:303"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1268,7 +1275,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images bad-regions list": [
+          "packages/adapters/src/native-evidence.ts:1641"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1303,7 +1314,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "images close": [
-          "packages/adapters/src/native-evidence.ts:1203"
+          "packages/adapters/src/native-evidence.ts:3161"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -1336,7 +1347,13 @@
         }
       ],
       "applicationRoute": "workspace.get",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images list": [
+          "packages/adapters/src/native-evidence.ts:325",
+          "packages/adapters/src/native-evidence.ts:399",
+          "packages/adapters/src/native-evidence.ts:442"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1372,7 +1389,12 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images export": [
+          "packages/adapters/src/native-evidence.ts:1576",
+          "packages/adapters/src/native-evidence.ts:1650"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1405,7 +1427,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "raid detect": [
+          "packages/adapters/src/native-raid-crypto.ts:340"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1438,7 +1464,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "raid assemble": [
+          "packages/adapters/src/native-raid-crypto.ts:311"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1469,7 +1499,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "disks list": [
+          "packages/adapters/src/native-mount-disks.ts:14"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1500,7 +1534,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve formats list": [
+          "packages/adapters/src/native-recovery.ts:140"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1533,7 +1571,12 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve scans create": [
+          "packages/adapters/src/native-evidence.ts:1699",
+          "packages/adapters/src/native-recovery.ts:169"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1566,7 +1609,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve scans get": [
+          "packages/adapters/src/native-recovery.ts:186"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1599,7 +1646,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve scans pause": [
+          "packages/adapters/src/native-recovery.ts:266"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1632,7 +1683,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve scans resume": [
+          "packages/adapters/src/native-recovery.ts:266"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1664,7 +1719,13 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve scans list": [
+          "packages/adapters/src/native-evidence.ts:1699",
+          "packages/adapters/src/native-recovery.ts:205",
+          "packages/adapters/src/native-recovery.ts:250"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1695,7 +1756,13 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve scans list": [
+          "packages/adapters/src/native-evidence.ts:1699",
+          "packages/adapters/src/native-recovery.ts:205",
+          "packages/adapters/src/native-recovery.ts:250"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1728,7 +1795,12 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve scans delete": [
+          "packages/adapters/src/native-evidence.ts:1699",
+          "packages/adapters/src/native-recovery.ts:278"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1761,7 +1833,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve artifacts list": [
+          "packages/adapters/src/native-recovery.ts:330"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1794,7 +1870,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve artifacts get": [
+          "packages/adapters/src/native-recovery.ts:429"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1829,7 +1909,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve scans export": [
+          "packages/adapters/src/native-recovery.ts:380"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1860,7 +1944,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "carve files list": [
+          "packages/adapters/src/native-recovery.ts:217"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -1897,7 +1985,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "files list": [
-          "packages/adapters/src/native-evidence.ts:833"
+          "packages/adapters/src/native-evidence.ts:2676"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -1935,7 +2023,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "files list": [
-          "packages/adapters/src/native-evidence.ts:833"
+          "packages/adapters/src/native-evidence.ts:2676"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -1968,7 +2056,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files children count": [
+          "packages/adapters/src/native-browse-tools.ts:19"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2001,7 +2093,9 @@
       "applicationRoute": null,
       "adapterLocations": {
         "indexes volumes list": [
-          "packages/adapters/src/native-search.ts:153"
+          "packages/adapters/src/native-evidence.ts:1559",
+          "packages/adapters/src/native-evidence.ts:2259",
+          "packages/adapters/src/native-search.ts:150"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -2038,7 +2132,7 @@
       "applicationRoute": "searches.page（文件名模式）",
       "adapterLocations": {
         "indexes files list": [
-          "packages/adapters/src/native-search.ts:365"
+          "packages/adapters/src/native-search.ts:395"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -2073,7 +2167,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "indexes files lookup": [
+          "packages/adapters/src/native-inspect-tools.ts:31"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2104,7 +2202,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files empty-dirs list": [
+          "packages/adapters/src/native-browse-tools.ts:18"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2138,7 +2240,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files flat list": [
+          "packages/adapters/src/native-browse-tools.ts:16"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2169,7 +2275,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files extensions count": [
+          "packages/adapters/src/native-browse-tools.ts:17"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2268,7 +2378,12 @@
         }
       ],
       "applicationRoute": "searches.history",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "searches list": [
+          "packages/adapters/src/native-evidence.ts:1576",
+          "packages/adapters/src/native-search-history.ts:18"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2301,7 +2416,12 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "searches delete": [
+          "packages/adapters/src/native-evidence.ts:1576",
+          "packages/adapters/src/native-search-history.ts:30"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2334,7 +2454,12 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "searches export": [
+          "packages/adapters/src/native-evidence.ts:1576",
+          "packages/adapters/src/native-search-history.ts:34"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2357,7 +2482,9 @@
           "purpose": "查看时间线状态",
           "category": "read",
           "positionals": [],
-          "parameters": [],
+          "parameters": [
+            "repairOrphan"
+          ],
           "defaults": {},
           "pathTarget": null,
           "schemaQuery": "lovelycarve-cli schema timeline get",
@@ -2365,7 +2492,14 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "timeline get": [
+          "packages/adapters/src/native-evidence.ts:1753",
+          "packages/adapters/src/native-evidence.ts:1897",
+          "packages/adapters/src/native-evidence.ts:1917",
+          "packages/adapters/src/native-timeline.ts:175"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2396,7 +2530,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "timeline build": [
+          "packages/adapters/src/native-evidence.ts:1909"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2427,7 +2565,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "timeline types list": [
+          "packages/adapters/src/native-timeline.ts:183"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2460,7 +2602,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "timeline buckets list": [
+          "packages/adapters/src/native-timeline.ts:189"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2494,7 +2640,13 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "timeline events list": [
+          "packages/adapters/src/native-evidence.ts:1781",
+          "packages/adapters/src/native-evidence.ts:1822",
+          "packages/adapters/src/native-evidence.ts:1926"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2525,7 +2677,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "timeline range get": [
+          "packages/adapters/src/native-timeline.ts:185"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2558,7 +2714,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "timeline events export": [
+          "packages/adapters/src/native-evidence.ts:1936"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2589,7 +2749,11 @@
         }
       ],
       "applicationRoute": "searches.locate",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files ancestors list": [
+          "packages/adapters/src/native-browse-tools.ts:20"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2623,7 +2787,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files lookup": [
+          "packages/adapters/src/native-browse-tools.ts:21"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2667,7 +2835,14 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files docker get": [
+          "packages/adapters/src/native-inspect-tools.ts:34"
+        ],
+        "files docker build": [
+          "packages/adapters/src/native-inspect-tools.ts:35"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2707,7 +2882,8 @@
       "applicationRoute": null,
       "adapterLocations": {
         "files read": [
-          "packages/adapters/src/native-evidence.ts:1063"
+          "packages/adapters/src/native-evidence.ts:1556",
+          "packages/adapters/src/native-evidence.ts:3005"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -2749,7 +2925,8 @@
       "applicationRoute": null,
       "adapterLocations": {
         "files read": [
-          "packages/adapters/src/native-evidence.ts:1063"
+          "packages/adapters/src/native-evidence.ts:1556",
+          "packages/adapters/src/native-evidence.ts:3005"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -2791,7 +2968,8 @@
       "applicationRoute": null,
       "adapterLocations": {
         "files read": [
-          "packages/adapters/src/native-evidence.ts:1063"
+          "packages/adapters/src/native-evidence.ts:1556",
+          "packages/adapters/src/native-evidence.ts:3005"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -2828,7 +3006,12 @@
         }
       ],
       "applicationRoute": "files.richPrepare",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files media create": [
+          "packages/adapters/src/native-evidence.ts:1555",
+          "packages/adapters/src/native-evidence.ts:2132"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2863,7 +3046,11 @@
         }
       ],
       "applicationRoute": "files.richRelease",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files media release": [
+          "packages/adapters/src/native-media.ts:94"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2903,7 +3090,8 @@
       "applicationRoute": null,
       "adapterLocations": {
         "files read": [
-          "packages/adapters/src/native-evidence.ts:1063"
+          "packages/adapters/src/native-evidence.ts:1556",
+          "packages/adapters/src/native-evidence.ts:3005"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -2940,7 +3128,11 @@
         }
       ],
       "applicationRoute": "files.preview",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files text get": [
+          "packages/adapters/src/native-inspect-tools.ts:26"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -2973,7 +3165,11 @@
         }
       ],
       "applicationRoute": "files.preview",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files content get": [
+          "packages/adapters/src/native-inspect-tools.ts:27"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3076,7 +3272,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files timeline export": [
+          "packages/adapters/src/native-browse-tools.ts:24"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3107,7 +3307,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files streams list": [
+          "packages/adapters/src/native-filesystem-forensics.ts:16"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3144,7 +3348,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files streams get": [
+          "packages/adapters/src/native-filesystem-forensics.ts:17"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3179,7 +3387,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files streams export": [
+          "packages/adapters/src/native-filesystem-forensics.ts:18"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3214,7 +3426,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files stats get": [
+          "packages/adapters/src/native-filesystem-forensics.ts:19"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3256,7 +3472,11 @@
         }
       ],
       "applicationRoute": "files.hash",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files hash": [
+          "packages/adapters/src/native-case-facts.ts:15"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3289,7 +3509,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files identify": [
+          "packages/adapters/src/native-browse-tools.ts:22"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3320,7 +3544,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images digests list": [
+          "packages/adapters/src/native-case-facts.ts:16"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3351,7 +3579,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images digests get": [
+          "packages/adapters/src/native-case-facts.ts:17"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3384,7 +3616,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images digests edit": [
+          "packages/adapters/src/native-case-facts.ts:18"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3415,7 +3651,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images file-types list": [
+          "packages/adapters/src/native-case-facts.ts:19"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3446,7 +3686,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images file-types get": [
+          "packages/adapters/src/native-case-facts.ts:20"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3479,7 +3723,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images file-types edit": [
+          "packages/adapters/src/native-case-facts.ts:21"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3510,7 +3758,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images tags list": [
+          "packages/adapters/src/native-case-facts.ts:22"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3541,7 +3793,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images tags get": [
+          "packages/adapters/src/native-case-facts.ts:23"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3575,7 +3831,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images tags edit": [
+          "packages/adapters/src/native-case-facts.ts:24"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3608,7 +3868,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images tags update": [
+          "packages/adapters/src/native-case-facts.ts:25"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3640,7 +3904,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files usn-journal records list": [
+          "packages/adapters/src/native-evidence.ts:1948"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3671,7 +3939,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files usn-journal records list": [
+          "packages/adapters/src/native-evidence.ts:1948"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3702,7 +3974,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files ext4-journal get": [
+          "packages/adapters/src/native-filesystem-forensics.ts:20"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3733,7 +4009,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files ext4-journal blocks list": [
+          "packages/adapters/src/native-filesystem-forensics.ts:21"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3771,7 +4051,7 @@
       "applicationRoute": "files.sqliteSchema",
       "adapterLocations": {
         "files sqlite get": [
-          "packages/adapters/src/native-evidence.ts:1010"
+          "packages/adapters/src/native-evidence.ts:2922"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -3809,7 +4089,7 @@
       "applicationRoute": "files.sqliteRecovery",
       "adapterLocations": {
         "files sqlite deleted-records list": [
-          "packages/adapters/src/native-evidence.ts:1012"
+          "packages/adapters/src/native-evidence.ts:2924"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -3854,7 +4134,7 @@
       "applicationRoute": "files.sqliteRows",
       "adapterLocations": {
         "files sqlite rows list": [
-          "packages/adapters/src/native-evidence.ts:1013"
+          "packages/adapters/src/native-evidence.ts:2925"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -3891,7 +4171,7 @@
       "applicationRoute": "files.realmSchema",
       "adapterLocations": {
         "files realm get": [
-          "packages/adapters/src/native-evidence.ts:950"
+          "packages/adapters/src/native-evidence.ts:2849"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -3931,7 +4211,7 @@
       "applicationRoute": "files.realmRows",
       "adapterLocations": {
         "files realm rows list": [
-          "packages/adapters/src/native-evidence.ts:950"
+          "packages/adapters/src/native-evidence.ts:2849"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -3966,7 +4246,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files binary get": [
+          "packages/adapters/src/native-structured-preview.ts:18"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -3999,7 +4283,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files gguf get": [
+          "packages/adapters/src/native-structured-preview.ts:19"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4032,7 +4320,11 @@
         }
       ],
       "applicationRoute": "files.richPrepare → ZIP预览",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files zip get": [
+          "packages/adapters/src/native-structured-preview.ts:20"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4069,7 +4361,11 @@
         }
       ],
       "applicationRoute": "files.richPrepare → ZIP成员预览",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files zip members get": [
+          "packages/adapters/src/native-structured-preview.ts:21"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4106,7 +4402,7 @@
       "applicationRoute": "files.csv",
       "adapterLocations": {
         "files csv get": [
-          "packages/adapters/src/native-evidence.ts:897"
+          "packages/adapters/src/native-evidence.ts:2796"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -4141,7 +4437,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files vim-swap get": [
+          "packages/adapters/src/native-structured-preview.ts:22"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4176,7 +4476,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "mounts create": [
+          "packages/adapters/src/native-mount-disks.ts:15"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4209,7 +4513,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "mounts delete": [
+          "packages/adapters/src/native-mount-disks.ts:16"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4240,7 +4548,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "mounts list": [
+          "packages/adapters/src/native-mount-disks.ts:17"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4273,7 +4585,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "mounts share": [
+          "packages/adapters/src/native-mount-disks.ts:18"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4306,7 +4622,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "mounts unshare": [
+          "packages/adapters/src/native-mount-disks.ts:19"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4337,7 +4657,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "mounts points get": [
+          "packages/adapters/src/native-mount-disks.ts:20"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4368,7 +4692,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "mounts points list": [
+          "packages/adapters/src/native-mount-disks.ts:21"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4402,7 +4730,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "mounts points create": [
+          "packages/adapters/src/native-mount-disks.ts:22"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4437,7 +4769,7 @@
       "applicationRoute": "bitlocker.status",
       "adapterLocations": {
         "bitlocker get": [
-          "packages/adapters/src/native-bitlocker.ts:92"
+          "packages/adapters/src/native-bitlocker.ts:93"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -4474,7 +4806,8 @@
       "applicationRoute": "bitlocker.status",
       "adapterLocations": {
         "bitlocker metadata get": [
-          "packages/adapters/src/native-bitlocker.ts:98"
+          "packages/adapters/src/native-bitlocker.ts:99",
+          "packages/adapters/src/native-raid-crypto.ts:250"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -4548,7 +4881,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "encrypted-volumes unlock": [
+          "packages/adapters/src/native-raid-crypto.ts:184"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4581,7 +4918,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "filevault get": [
+          "packages/adapters/src/native-raid-crypto.ts:159"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4645,7 +4986,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "ios-backups audit": [
+          "packages/adapters/src/native-inspect-tools.ts:33"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4676,7 +5021,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "shadow-copies list": [
+          "packages/adapters/src/native-raid-crypto.ts:215"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4711,7 +5060,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "shadow-copies open": [
+          "packages/adapters/src/native-raid-crypto.ts:223"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4746,7 +5099,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "bitlocker vmks scan": [
+          "packages/adapters/src/native-raid-crypto.ts:166"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4781,7 +5138,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "bitlocker vmks unlock": [
+          "packages/adapters/src/native-raid-crypto.ts:258"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4814,7 +5175,12 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "bitlocker export": [
+          "packages/adapters/src/native-evidence.ts:1416",
+          "packages/adapters/src/native-evidence.ts:1558"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4857,7 +5223,11 @@
         }
       ],
       "applicationRoute": "evidence.hash",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images hash": [
+          "packages/adapters/src/native-inspect-tools.ts:24"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4894,7 +5264,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files qr-codes scan": [
+          "packages/adapters/src/native-inspect-tools.ts:28"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4927,7 +5301,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files ocr scan": [
+          "packages/adapters/src/native-inspect-tools.ts:29"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4958,7 +5336,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images os detect": [
+          "packages/adapters/src/native-plugins-analysis.ts:103"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -4989,7 +5371,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images platform detect": [
+          "packages/adapters/src/native-plugins-analysis.ts:105"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5020,7 +5406,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins list": [
+          "packages/adapters/src/native-plugins-analysis.ts:70"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5053,7 +5443,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins restart": [
+          "packages/adapters/src/native-plugins-analysis.ts:132"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5088,7 +5482,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins create": [
+          "packages/adapters/src/native-plugins-analysis.ts:119"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5121,7 +5519,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins delete": [
+          "packages/adapters/src/native-plugins-analysis.ts:127"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5152,7 +5554,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "analysis tree get": [
+          "packages/adapters/src/native-plugins-analysis.ts:189"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5193,7 +5599,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "analysis records list": [
+          "packages/adapters/src/native-plugins-analysis.ts:196"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5228,7 +5638,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "analysis records get": [
+          "packages/adapters/src/native-plugins-analysis.ts:211"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5263,7 +5677,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "analysis runs get": [
+          "packages/adapters/src/native-plugins-analysis.ts:216"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5294,7 +5712,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins functions list": [
+          "packages/adapters/src/native-plugins-analysis.ts:135"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5325,7 +5747,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins systems list": [
+          "packages/adapters/src/native-plugins-analysis.ts:137"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5361,7 +5787,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins tasks create": [
+          "packages/adapters/src/native-plugins-analysis.ts:157"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5396,7 +5826,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins tasks cancel": [
+          "packages/adapters/src/native-plugins-analysis.ts:45"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5431,7 +5865,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins tasks start": [
+          "packages/adapters/src/native-plugins-analysis.ts:44"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5466,7 +5904,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins tasks restart": [
+          "packages/adapters/src/native-plugins-analysis.ts:46"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5501,7 +5943,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins tasks delete": [
+          "packages/adapters/src/native-plugins-analysis.ts:47"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5534,7 +5980,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "plugins post-actions update": [
+          "packages/adapters/src/native-plugins-analysis.ts:186"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5565,7 +6015,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "images drive-letters list": [
+          "packages/adapters/src/native-inspect-tools.ts:25"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5602,11 +6056,12 @@
       "applicationRoute": "tasks.cancel",
       "adapterLocations": {
         "tasks cancel": [
-          "packages/adapters/src/native-bitlocker.ts:189",
-          "packages/adapters/src/native-evidence.ts:1439",
-          "packages/adapters/src/native-evidence.ts:1605",
+          "packages/adapters/src/native-bitlocker.ts:191",
+          "packages/adapters/src/native-evidence.ts:3435",
+          "packages/adapters/src/native-evidence.ts:3608",
           "packages/adapters/src/native-ios.ts:65",
-          "packages/adapters/src/native-search.ts:104"
+          "packages/adapters/src/native-recovery.ts:190",
+          "packages/adapters/src/native-search.ts:109"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -5645,11 +6100,12 @@
       "applicationRoute": null,
       "adapterLocations": {
         "tasks get": [
-          "packages/adapters/src/native-bitlocker.ts:199",
-          "packages/adapters/src/native-evidence.ts:1442",
-          "packages/adapters/src/native-evidence.ts:1610",
+          "packages/adapters/src/native-bitlocker.ts:201",
+          "packages/adapters/src/native-evidence.ts:3438",
+          "packages/adapters/src/native-evidence.ts:3613",
           "packages/adapters/src/native-ios.ts:89",
-          "packages/adapters/src/native-search.ts:114"
+          "packages/adapters/src/native-plugins-analysis.ts:92",
+          "packages/adapters/src/native-search.ts:112"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -5686,9 +6142,12 @@
       "applicationRoute": null,
       "adapterLocations": {
         "tasks list": [
-          "packages/adapters/src/native-bitlocker.ts:133",
-          "packages/adapters/src/native-evidence.ts:222",
-          "packages/adapters/src/native-search.ts:163"
+          "packages/adapters/src/native-bitlocker.ts:134",
+          "packages/adapters/src/native-evidence.ts:473",
+          "packages/adapters/src/native-evidence.ts:574",
+          "packages/adapters/src/native-evidence.ts:2270",
+          "packages/adapters/src/native-plugins-analysis.ts:145",
+          "packages/adapters/src/native-search.ts:160"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -5721,7 +6180,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "system modules list": [
+          "packages/adapters/src/native-inspect-tools.ts:60"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5756,7 +6219,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "system paths get": [
+          "packages/adapters/src/native-case-system.ts:142"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5794,7 +6261,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "system paths reveal": [
+          "packages/adapters/src/native-case-system.ts:156"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -5834,7 +6305,8 @@
       "applicationRoute": null,
       "adapterLocations": {
         "cases create": [
-          "packages/adapters/src/native-search.ts:82"
+          "packages/adapters/src/lovelycarve.ts:18",
+          "packages/adapters/src/native-search.ts:87"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -5871,8 +6343,9 @@
       "applicationRoute": "cases.nativeOpen／恢复派生会话",
       "adapterLocations": {
         "cases open": [
-          "packages/adapters/src/native-search.ts:82",
-          "packages/adapters/src/native-search.ts:264"
+          "packages/adapters/src/lovelycarve.ts:19",
+          "packages/adapters/src/native-search.ts:87",
+          "packages/adapters/src/native-search.ts:292"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -5907,7 +6380,7 @@
       "applicationRoute": "cases.close",
       "adapterLocations": {
         "cases close": [
-          "packages/adapters/src/native-evidence.ts:251"
+          "packages/adapters/src/native-evidence.ts:616"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -5942,7 +6415,8 @@
       "applicationRoute": "cases.runtime",
       "adapterLocations": {
         "cases get": [
-          "packages/adapters/src/native-evidence.ts:166"
+          "packages/adapters/src/native-evidence.ts:426",
+          "packages/adapters/src/native-evidence.ts:516"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -5975,7 +6449,12 @@
         }
       ],
       "applicationRoute": "workspace.get",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "cases list": [
+          "packages/adapters/src/lovelycarve.ts:20",
+          "packages/adapters/src/native-case-system.ts:120"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -6008,7 +6487,13 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "cases delete": [
+          "packages/adapters/src/lovelycarve.ts:22",
+          "packages/adapters/src/native-evidence.ts:354",
+          "packages/adapters/src/native-evidence.ts:365"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -6041,7 +6526,7 @@
       "applicationRoute": "cases.nativeLock(true)",
       "adapterLocations": {
         "cases lock": [
-          "packages/adapters/src/native-evidence.ts:230"
+          "packages/adapters/src/native-evidence.ts:582"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -6076,7 +6561,7 @@
       "applicationRoute": "cases.nativeLock(false)",
       "adapterLocations": {
         "cases unlock": [
-          "packages/adapters/src/native-evidence.ts:230"
+          "packages/adapters/src/native-evidence.ts:582"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -6111,7 +6596,12 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "cases edit": [
+          "packages/adapters/src/lovelycarve.ts:21",
+          "packages/adapters/src/native-evidence.ts:424"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -6144,7 +6634,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "cases options list": [
+          "packages/adapters/src/native-case-facts.ts:26"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -6177,7 +6671,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "cases options edit": [
+          "packages/adapters/src/native-case-facts.ts:27"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -6208,7 +6706,15 @@
         }
       ],
       "applicationRoute": "workspace.get",
-      "adapterLocations": {},
+      "adapterLocations": {
+        "cases evidence list": [
+          "packages/adapters/src/native-evidence.ts:410",
+          "packages/adapters/src/native-evidence.ts:436",
+          "packages/adapters/src/native-evidence.ts:453",
+          "packages/adapters/src/native-evidence.ts:1568",
+          "packages/adapters/src/native-evidence.ts:2064"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -6241,7 +6747,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "cases evidence delete": [
+          "packages/adapters/src/native-evidence.ts:451"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -6274,7 +6784,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "indexes create": [
-          "packages/adapters/src/native-search.ts:186"
+          "packages/adapters/src/native-search.ts:183"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -6309,10 +6819,13 @@
       "applicationRoute": null,
       "adapterLocations": {
         "indexes list": [
-          "packages/adapters/src/native-bitlocker.ts:118",
-          "packages/adapters/src/native-search.ts:174",
-          "packages/adapters/src/native-search.ts:196",
-          "packages/adapters/src/native-search.ts:339"
+          "packages/adapters/src/native-bitlocker.ts:119",
+          "packages/adapters/src/native-evidence.ts:1557",
+          "packages/adapters/src/native-evidence.ts:2283",
+          "packages/adapters/src/native-evidence.ts:2308",
+          "packages/adapters/src/native-search.ts:171",
+          "packages/adapters/src/native-search.ts:193",
+          "packages/adapters/src/native-search.ts:369"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -6345,7 +6858,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "indexes delete": [
+          "packages/adapters/src/native-inspect-tools.ts:32"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -6482,7 +6999,7 @@
       "applicationRoute": "适配器JSONL进程",
       "adapterLocations": {
         "session": [
-          "packages/adapters/src/lovelycarve.ts:59"
+          "packages/adapters/src/lovelycarve.ts:121"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -6992,7 +7509,12 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "timezones get": [
+          "packages/adapters/src/native-evidence.ts:2555",
+          "packages/adapters/src/native-evidence.ts:2594"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -7029,7 +7551,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "timezones set": [
+          "packages/adapters/src/native-evidence.ts:2603"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -7065,7 +7591,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files tree list": [
+          "packages/adapters/src/native-inspect-tools.ts:30"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -7102,8 +7632,15 @@
       "applicationRoute": null,
       "adapterLocations": {
         "files get": [
-          "packages/adapters/src/native-evidence.ts:726",
-          "packages/adapters/src/native-evidence.ts:1301"
+          "packages/adapters/src/native-evidence.ts:1165",
+          "packages/adapters/src/native-evidence.ts:1270",
+          "packages/adapters/src/native-evidence.ts:1568",
+          "packages/adapters/src/native-evidence.ts:1957",
+          "packages/adapters/src/native-evidence.ts:2083",
+          "packages/adapters/src/native-evidence.ts:2204",
+          "packages/adapters/src/native-evidence.ts:2408",
+          "packages/adapters/src/native-evidence.ts:2622",
+          "packages/adapters/src/native-evidence.ts:3284"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -7144,7 +7681,8 @@
       "applicationRoute": null,
       "adapterLocations": {
         "files read": [
-          "packages/adapters/src/native-evidence.ts:1063"
+          "packages/adapters/src/native-evidence.ts:1556",
+          "packages/adapters/src/native-evidence.ts:3005"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -7229,7 +7767,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "files strings list": [
+          "packages/adapters/src/native-browse-tools.ts:23"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -7262,9 +7804,10 @@
       "applicationRoute": null,
       "adapterLocations": {
         "system get": [
-          "packages/adapters/src/lovelycarve.ts:35",
-          "packages/adapters/src/lovelycarve.ts:43",
-          "packages/adapters/src/native-evidence.ts:353"
+          "packages/adapters/src/lovelycarve.ts:65",
+          "packages/adapters/src/lovelycarve.ts:83",
+          "packages/adapters/src/native-evidence.ts:740",
+          "packages/adapters/src/native-inspect-tools.ts:59"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -7339,7 +7882,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "files jobs create": [
-          "packages/adapters/src/native-evidence.ts:1584"
+          "packages/adapters/src/native-evidence.ts:3587"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -7421,8 +7964,8 @@
       "applicationRoute": null,
       "adapterLocations": {
         "searches records list": [
-          "packages/adapters/src/native-search.ts:253",
-          "packages/adapters/src/native-search.ts:297"
+          "packages/adapters/src/native-search.ts:281",
+          "packages/adapters/src/native-search.ts:326"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -7460,8 +8003,8 @@
       "applicationRoute": null,
       "adapterLocations": {
         "searches sources open": [
-          "packages/adapters/src/native-evidence.ts:359",
-          "packages/adapters/src/native-evidence.ts:1208"
+          "packages/adapters/src/native-evidence.ts:746",
+          "packages/adapters/src/native-evidence.ts:3171"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -7500,7 +8043,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "searches jobs create": [
-          "packages/adapters/src/native-search.ts:222"
+          "packages/adapters/src/native-search.ts:250"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -7541,7 +8084,7 @@
       "applicationRoute": "bitlocker.unlock",
       "adapterLocations": {
         "bitlocker jobs create": [
-          "packages/adapters/src/native-bitlocker.ts:176"
+          "packages/adapters/src/native-bitlocker.ts:178"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -7579,8 +8122,8 @@
       "applicationRoute": null,
       "adapterLocations": {
         "images hash-jobs create": [
-          "packages/adapters/src/native-evidence.ts:1409",
-          "packages/adapters/src/native-evidence.ts:1446"
+          "packages/adapters/src/native-evidence.ts:3405",
+          "packages/adapters/src/native-evidence.ts:3442"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"

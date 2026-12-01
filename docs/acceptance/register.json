@@ -5,13 +5,15 @@
     {
       "id": "P0-01",
       "title": "固定来源／许可／子模块",
-      "status": "accepted",
-      "gap": "固定来源、补丁、许可及插件gitlink复核通过。发布构建及安装分发由P0-04／P1-12单独验收。",
+      "status": "unaccepted",
+      "gap": "历史通过；当前 30 份补丁已在 Linux 重放。需用当前来源锁和完整原程序／候选产物，复验原三场景并重绑。",
       "requiredChildren": [],
       "evidence": [
-        "p0-01-source-baseline"
+        "p0-01-source-baseline",
+        "p0-01-patch-replay-linux-20261130"
       ],
-      "batch": "review"
+      "batch": "review",
+      "historicalStatus": "accepted"
     },
     {
       "id": "P0-02",
@@ -724,7 +726,8 @@
         "p0-09-index-scale-1000000",
         "p0-09-index-scale-visible-results",
         "p0-09-source-scale-100gib",
-        "p0-09-sequential-reads"
+        "p0-09-sequential-reads",
+        "p0-09-soak-linux-20261130"
       ],
       "batch": "review"
     },
@@ -738,7 +741,8 @@
         "wi-offline-evtx",
         "wi-offline-report",
         "wi-offline-desktop",
-        "p0-10-wi-failure-20261117"
+        "p0-10-wi-failure-20261117",
+        "p0-10-collector-import-linux-20261130"
       ],
       "batch": "review"
     },
@@ -754,14 +758,15 @@
     {
       "id": "P1-02",
       "title": "桥接",
-      "status": "accepted",
-      "gap": "生产桥接四场景验收通过。进程路径由本地配置指定，握手核对协议兼容性。其他Windows及安装分发由各自门槛验收。",
+      "status": "unaccepted",
+      "gap": "历史四场景通过；当前缺版本 30 桥接原回执和构建，需按原范围复验生产 Electron 与协议负例。",
       "requiredChildren": [],
       "evidence": [
         "p1-02-bridge-desktop",
         "p1-02-bridge-protocol"
       ],
-      "batch": "review"
+      "batch": "review",
+      "historicalStatus": "accepted"
     },
     {
       "id": "P1-03",
@@ -863,13 +868,14 @@
     {
       "id": "P1-11",
       "title": "交付摘要",
-      "status": "accepted",
-      "gap": "已批准的摘要与引用范围验收通过。旧批次未保存的文件项仍如实标为未知。安装分发和其他主机由各自门槛验收。",
+      "status": "unaccepted",
+      "gap": "历史四场景通过；当前缺版本 30 回执及私有历史摘要证据，需按原范围受控复验，不重新开展现场采集。",
       "requiredChildren": [],
       "evidence": [
         "p1-11-delivery-gate"
       ],
-      "batch": "review"
+      "batch": "review",
+      "historicalStatus": "accepted"
     },
     {
       "id": "P1-12",
@@ -15235,7 +15241,8 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "bcp-0.10.0-native",
@@ -15244,16 +15251,18 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "sqlite-0.10.0-desktop",
-      "path": "artifacts/sqlite-0.10.0-desktop.json",
+      "path": "docs/acceptance/receipts/sqlite-0.10.0-desktop.json",
       "sha256": "87503af4fe5beef087ba53746a9f9fe5d0398cba32831dbf2924015234023ad7",
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "originalPath": "artifacts/sqlite-0.10.0-desktop.json"
     },
     {
       "id": "sqlite-0.10.0-native",
@@ -15262,16 +15271,18 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "replaced-file"
     },
     {
       "id": "sqlite-0.10.0-recovery-desktop",
-      "path": "artifacts/sqlite-0.10.0-recovery-desktop.json",
+      "path": "docs/acceptance/receipts/sqlite-0.10.0-recovery-desktop.json",
       "sha256": "1e95c1a6e1e4045c59cce726e038395257244a0bac0a87ed9b694ef9711b2a5d",
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "originalPath": "artifacts/sqlite-0.10.0-recovery-desktop.json"
     },
     {
       "id": "sqlite-0.10.0-recovery-native",
@@ -15280,7 +15291,8 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "replaced-file"
     },
     {
       "id": "realm-0.10.0-desktop",
@@ -15289,7 +15301,8 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "realm-0.10.0-native",
@@ -15298,7 +15311,8 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "replaced-file"
     },
     {
       "id": "csv-0.10.0-desktop",
@@ -15307,7 +15321,8 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "csv-0.10.0-native",
@@ -15316,7 +15331,8 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "media-0.10.0-desktop",
@@ -15325,7 +15341,8 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "media-0.10.0-native",
@@ -15334,7 +15351,8 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "case-0.10.0-desktop",
@@ -15343,7 +15361,8 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "case-0.10.0-native",
@@ -15352,7 +15371,8 @@
       "level": "synthetic-current-host",
       "artifact": "baseline",
       "scope": "仅按原结果和限定验收文档解释，不代表全格式",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "wi-candidate-branches",
@@ -15361,7 +15381,8 @@
       "level": "synthetic-api-seam",
       "artifact": "candidate",
       "scope": "10项合成API分支及BITS用例；未调用Windows事件API",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "wi-candidate-report",
@@ -15370,7 +15391,8 @@
       "level": "synthetic-application",
       "artifact": "candidate",
       "scope": "候选形状合成报告导入与partial摘要；非实际候选采集输出",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "wi-offline-evtx",
@@ -15379,7 +15401,8 @@
       "level": "windows-offline-file",
       "artifact": "candidate",
       "scope": "三个保存EVTX，Windows文件API与.NET完整核对",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "wi-offline-report",
@@ -15388,7 +15411,8 @@
       "level": "offline-application",
       "artifact": "candidate",
       "scope": "实际离线诊断导入及摘要审计",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "wi-offline-desktop",
@@ -15397,7 +15421,8 @@
       "level": "offline-desktop",
       "artifact": "candidate",
       "scope": "生产Electron离线诊断显示与案件隔离",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-01-source-baseline",
@@ -15406,7 +15431,8 @@
       "level": "source-provenance",
       "artifact": "baseline",
       "scope": "固定Git源码树、gitlink、正式与候选补丁、许可及试打包",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-02-lc-mapping",
@@ -15415,7 +15441,8 @@
       "level": "fixed-catalog-review",
       "artifact": "baseline",
       "scope": "153注册、27独立CLI、7本地扩展与固定源码对照，7替代映射单列",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-02-lc-core",
@@ -15424,7 +15451,8 @@
       "level": "synthetic-real-cli",
       "artifact": "baseline",
       "scope": "当前固定CLI上目录和FAT12核心链路、故障用例与请求轨迹",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "native-app-0.9.2-verification",
@@ -15433,7 +15461,8 @@
       "level": "historical-core-evidence",
       "artifact": "baseline",
       "scope": "既有目录／FAT12／NTFS／iOS、释放、取消和源身份限定验证",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "search-0.10.0-verification",
@@ -15442,7 +15471,8 @@
       "level": "historical-core-evidence",
       "artifact": "baseline",
       "scope": "既有长任务运行与取消、搜索分页定位和源变化限定验证",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "source-hash-0.10.0-native",
@@ -15451,7 +15481,8 @@
       "level": "historical-core-evidence",
       "artifact": "baseline",
       "scope": "既有物理源哈希、源变化、取消与重启历史",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "logical-hash-0.10.0-native",
@@ -15460,7 +15491,8 @@
       "level": "historical-core-evidence",
       "artifact": "baseline",
       "scope": "既有九组合逻辑流对照、截断、取消与会话代次",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "batch-0.10.0-native",
@@ -15469,7 +15501,8 @@
       "level": "historical-core-evidence",
       "artifact": "baseline",
       "scope": "既有批量失败、回读核验、取消与历史",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "directory-0.10.0-native",
@@ -15478,7 +15511,8 @@
       "level": "historical-core-evidence",
       "artifact": "baseline",
       "scope": "既有504文件目录导出、分页和输出边界",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-02-lc-superseded",
@@ -15487,7 +15521,8 @@
       "level": "replacement-cli-synthetic",
       "artifact": "baseline",
       "scope": "七替代入口限定样本，保留返回结构／限制差异",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-02-lc-automatic-index-cancel",
@@ -15496,7 +15531,8 @@
       "level": "synthetic-real-cli",
       "artifact": "baseline",
       "scope": "固定CLI真实自动索引取消与显式构建后搜索成功",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "search-0.10.0-index-cancel-regression",
@@ -15505,7 +15541,8 @@
       "level": "synthetic-search-regression",
       "artifact": "baseline",
       "scope": "真实CLI搜索、源变化、立即取消和运行中取消",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-02-lc-protocol",
@@ -15514,7 +15551,8 @@
       "level": "fixed-cli-protocol",
       "artifact": "baseline",
       "scope": "固定CLI命令发现、四种Shell补全输出、JSONL隔离及句柄释放",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-02-lc-entry-evidence",
@@ -15523,7 +15561,8 @@
       "level": "scoped-entry-evidence-review",
       "artifact": "baseline",
       "scope": "22行逐入口关联14份回执，限定应用调用、传输和CLI辅助证据",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-02-lc-untraced-cli",
@@ -15532,7 +15571,8 @@
       "level": "synthetic-real-cli",
       "artifact": "baseline",
       "scope": "合成目录和FAT12的25条差分及1条明确拒绝",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-02-lc-residual-audit",
@@ -15541,7 +15581,8 @@
       "level": "fixed-catalog-review",
       "artifact": "baseline",
       "scope": "143行逐入口核对，区分直接实测、应用替代、既有替代CLI及待验收前提",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-11-delivery-gate",
@@ -15550,7 +15591,8 @@
       "level": "approved-delivery-scope",
       "artifact": "baseline",
       "scope": "快照、输出失败和取消、当前CLI／Electron及既有私有记录回执",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-02-lc-forensic-fixtures",
@@ -15559,7 +15601,8 @@
       "level": "synthetic-real-cli",
       "artifact": "baseline",
       "scope": "固定CLI自有USN、ADS、ZIP、GGUF、PE、雕刻、加密卷、线性RAID及会话验证",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-02-lc-usn-window",
@@ -15568,7 +15611,8 @@
       "level": "synthetic-real-cli",
       "artifact": "baseline",
       "scope": "固定CLI非驻留稀疏V3读取通过，64MiB窗口漏标截断单列为已复现缺陷",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "lc-usn-candidate-verification",
@@ -15577,7 +15621,8 @@
       "level": "synthetic-real-cli",
       "artifact": "candidate",
       "scope": "隔离候选真实文件差分，超过64MiB时截断且不报未知总数",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-02-bridge-desktop",
@@ -15586,7 +15631,8 @@
       "level": "production-electron",
       "artifact": "baseline",
       "scope": "生产Electron与哈希核对的固定CLI，验证实际IPC、调用者、范围读取",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-02-bridge-protocol",
@@ -15595,7 +15641,8 @@
       "level": "static-and-synthetic-peer",
       "artifact": "baseline",
       "scope": "模块边界与十项合成协议正反例",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-03-case-gate",
@@ -15604,7 +15651,8 @@
       "level": "current-host-case-lifecycle",
       "artifact": "baseline",
       "scope": "合成单测、双案件固定CLI与SQLite、实际进程退出、生产Electron关闭和故障重试",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-09-source-scale-50gib",
@@ -15613,7 +15661,8 @@
       "level": "current-host-dense-synthetic-raw",
       "artifact": "baseline",
       "scope": "实际分配50 GiB的合成RAW，经固定CLI登记，核对应用物理源哈希、取消及SQLite终态",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-09-index-scale-1000000",
@@ -15622,7 +15671,8 @@
       "level": "current-host-production-electron-million-file-fat32",
       "artifact": "baseline",
       "scope": "固定CLI构建百万文件索引，独立SQLite及生产IPC分页和筛选核对",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-09-index-scale-visible-results",
@@ -15631,7 +15681,8 @@
       "level": "current-host-production-electron-million-file-fat32",
       "artifact": "baseline",
       "scope": "生产Electron百万FAT32页面筛选和翻页结果正确，当前主机两项P95低于300毫秒",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-09-source-scale-100gib",
@@ -15640,7 +15691,8 @@
       "level": "current-host-dense-synthetic-raw",
       "artifact": "baseline",
       "scope": "实际分配100 GiB的合成RAW，经固定CLI登记，核对物理源哈希、取消及SQLite终态",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-09-sequential-reads",
@@ -15649,7 +15701,8 @@
       "level": "current-host-fixed-cli-local-ntfs",
       "artifact": "baseline",
       "scope": "同卷重读取默认争用、关闭释放、内容扫描和恢复、配置并发上限2",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-08-evidence-hash-crash",
@@ -15658,7 +15711,8 @@
       "level": "owned-process-exit-production-electron",
       "artifact": "baseline",
       "scope": "整检材物理读取中断、逻辑哈希提交后退出、独立SQLite和生产任务中心",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-09-output-boundary",
@@ -15667,7 +15721,8 @@
       "level": "owned-current-windows-fixed-cli-sqlite",
       "artifact": "baseline",
       "scope": "当前Windows固定CLI和应用的源路径拒绝、摘要引用来源保护、同名冲突和独立SQLite",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-04-wi-release",
@@ -15676,7 +15731,8 @@
       "level": "isolated-locked-native-release",
       "artifact": "baseline",
       "scope": "固定源码加已登记补丁的LovelyWinInspect x64 Release构建、版本及帮助入口、PE独立核对",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-04-lc-release",
@@ -15685,7 +15741,8 @@
       "level": "isolated-locked-native-release",
       "artifact": "baseline",
       "scope": "固定源码及插件gitlink的LovelyCarve x64轻量Release CLI，JSONL v3与自有目录精确范围，EXE及DLL独立PE核对",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-10-production-isolation",
@@ -15694,7 +15751,8 @@
       "level": "owned-production-electron-fixed-cli-sqlite",
       "artifact": "baseline",
       "scope": "同名双案明确归属、prepare／page反序、后台任务留原案、旧关闭响应及只读SQLite核对",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-10-visible-case-selection",
@@ -15703,7 +15761,8 @@
       "level": "owned-production-electron-case-selection",
       "artifact": "baseline",
       "scope": "生产Electron五个合成案件，短ID、前缀冲突的完整ID、唯一名称、实际选择、独立SQLite",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-05-core-evidence-chain",
@@ -15712,7 +15771,8 @@
       "level": "owned-fixed-cli-production-electron-sqlite",
       "artifact": "baseline",
       "scope": "自有目录及FAT12、上游合成NTFS与iOS副本，CLI独立读、生产Electron核心链路、SQLite和TSK时间核对",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-06-structured-preview",
@@ -15721,7 +15781,8 @@
       "level": "owned-fixed-cli-production-structured-preview",
       "artifact": "baseline",
       "scope": "SQLite WAL全125行独立核对、限定恢复与SQLCipher、Realm同引擎差分、BCP和CSV的生产Electron预览",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-12-archive-candidate",
@@ -15730,7 +15791,8 @@
       "level": "candidate-archives-same-host-offline-replay",
       "artifact": "baseline",
       "scope": "0.10.0开发候选，两包重复封装及清单核验，本机离线构建与生产Electron四类核心样本",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-12-search-long-path-candidate",
@@ -15739,7 +15801,8 @@
       "level": "candidate-native-search-and-offline-desktop-replay",
       "artifact": "candidate",
       "scope": "固定CLI失败对照、修复候选251／252／261／275字符、独立SQLite、失败传播及取消；两档深度离线本机构建和生产Electron",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p0-10-wi-failure-20261117",
@@ -15748,7 +15811,8 @@
       "level": "offline-application",
       "artifact": "candidate",
       "scope": "固定与候选查询合成差分、保存EVTX副本、任务状态和生产报告桌面；不含实时采集",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-04-case-rename-20261118",
@@ -15757,7 +15821,8 @@
       "level": "production-desktop",
       "artifact": "baseline",
       "scope": "两个隔离案件改名、关闭、重开及桌面重启；SQLite v7和原生案件ID对照",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-04-case-archive-trial-20261118",
@@ -15766,7 +15831,8 @@
       "level": "production-desktop",
       "artifact": "candidate",
       "scope": "Windows x64 实际解包试用版；同路径双案件隔离、仅移除目标登记、归档跨重启及只读摘要、恢复原检材 ID 并保留时间线和操作历史；原始字节不变",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-04-case-archive-crash-20261118",
@@ -15775,7 +15841,8 @@
       "level": "local-application",
       "artifact": "baseline",
       "scope": "固定 LovelyCarve CLI 与实际 SQLite v8／WAL；归档与恢复提交前后四个强制退出点，重启、原归属和历史、原生 ID 与重试；不含 Electron 或资源释放中断",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
     },
     {
       "id": "p1-04-evidence-boundaries-20261118",
@@ -15784,7 +15851,32 @@
       "level": "local-application",
       "artifact": "baseline",
       "scope": "当前 Windows 固定 LovelyCarve CLI／SQLite v9，五个应用进程强退场景，验证提交点、归属、书签、历史及原生 ID。",
-      "passed": true
+      "passed": true,
+      "archivedReason": "missing-file"
+    },
+    {
+      "id": "p0-01-patch-replay-linux-20261130",
+      "path": "docs/acceptance/receipts/p0-01-patch-replay-linux-20261130.json",
+      "sha256": "e5176dedec708a914344e4e7e9cb128499529728f98c06a12eb8259fb16c8fdf",
+      "artifact": "baseline",
+      "passed": true,
+      "level": "linux-source-patch-replay"
+    },
+    {
+      "id": "p0-09-soak-linux-20261130",
+      "path": "docs/acceptance/receipts/p0-09-soak-linux-20261130.json",
+      "sha256": "96b72427756fe8329c998e70e93ebbd03246e406f23c747a5037510cba40e99a",
+      "artifact": "baseline",
+      "passed": true,
+      "level": "linux-memory-diagnostic-only"
+    },
+    {
+      "id": "p0-10-collector-import-linux-20261130",
+      "path": "docs/acceptance/receipts/p0-10-collector-import-linux-20261130.json",
+      "sha256": "4a5826ed535ac58598d8f1768b45f11f764aee5c30839fa88e221fa736b831c5",
+      "artifact": "baseline",
+      "passed": true,
+      "level": "linux-synthetic-collector-import"
     }
   ],
   "batches": [
@@ -15860,7 +15952,8 @@
       "binarySha256": "8e8c98bc32bfe2b1e13d818fb68b47319c1c946d4b17ee72b3c546cc0fa1b1e4",
       "buildReceipt": "artifacts/wi-offline-build.json",
       "buildReceiptSha256": "0ebd5dbcce144e0bd7fa163bb4837c4ba43ab2ed263ebfd99fd381e6448a63b2",
-      "nativeUnitTests": 35
+      "nativeUnitTests": 35,
+      "archivedReason": "missing-file"
     },
     {
       "id": "lc-usn-window",
@@ -15874,7 +15967,8 @@
       ],
       "binarySha256": "6cb41e39fc1f4ba6c9d4fcea63f9a7abd700b3ed3c7beff8ab807d8d8fceeb73",
       "buildReceipt": "artifacts/lc-usn-candidate-build.json",
-      "buildReceiptSha256": "1d836c350f86322b525b716a6b8a0e48df904e847b191b58cd86391c795e5b76"
+      "buildReceiptSha256": "1d836c350f86322b525b716a6b8a0e48df904e847b191b58cd86391c795e5b76",
+      "archivedReason": "missing-file"
     },
     {
       "id": "lc-search-long-path",
@@ -15889,7 +15983,8 @@
       "binarySha256": "36b4a8df4ecbd664aaa21745858daabc41a70b30d7e6d53a0e8788582c0e8991",
       "buildReceipt": "artifacts/lc-search-long-path-build.json",
       "buildReceiptSha256": "36b4e734882708cc3ef0e184a2bb661920d9ebcd0fde069e075e89baf5796692",
-      "nativeUnitTests": 4
+      "nativeUnitTests": 4,
+      "archivedReason": "missing-file"
     }
   ]
 }

@@ -1,0 +1,13 @@
+{
+  "passed": true,
+  "checks": [
+    "production Electron real CLI SQLite schema/WAL",
+    "exact integer and BLOB size display",
+    "50-row bounded pages and last-page control",
+    "validated column sort and descending",
+    "unmount clears SQLite view and credentials; late SQLite reply cannot restore it"
+  ],
+  "newCollectionExecuted": false,
+  "encryptedAccepted": false,
+  "deletedRecoveryAccepted": false
+}
