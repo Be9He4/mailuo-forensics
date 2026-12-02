@@ -20,6 +20,7 @@ await writeFile(waitingSource, 'EX05-PEER-FIXTURE WAIT');
 const payload = Buffer.concat([
   Buffer.from('EX05-PEER-FIXTURE\0'),
   ...Array.from({ length: 33 }, (_, i) => Buffer.from(`https://signal-${i}.example/test\0`)),
+  Buffer.from(ex05Sha + '\0'),
   Buffer.from('UTF16-SMOKE-EX05', 'utf16le'),
   Buffer.alloc(2),
 ]);
@@ -158,8 +159,9 @@ try {
   await expect(memory().getByText(waitingSource, { exact: true })).toBeVisible();
   await memory().getByLabel('分析项').selectOption('pslist');
   await memory().getByRole('button', { name: '运行分析' }).click();
-  await expect(memory().getByText('运行中 · pslist', { exact: true })).toBeVisible();
+  await expect(memory().getByText('运行中 · 活动进程', { exact: true })).toBeVisible();
   await memory().getByRole('button', { name: '取消分析' }).click();
+  await page.getByRole('button', { name: '确认取消', exact: true }).click();
   await expect(memory().getByText(/已取消 · 0 条/)).toBeVisible();
   await nav('调查与报告');
   await expect(page.getByRole('row').filter({ hasText: '离线内存分析记录' })).toContainText(
@@ -177,6 +179,8 @@ try {
   await page.getByRole('button', { name: '计算关联' }).click();
   await page.getByLabel('关联维度').selectOption('process');
   await expect(page.getByText('pid:4242', { exact: true }).first()).toBeVisible();
+  await page.getByLabel('关联维度').selectOption('hash');
+  await expect(page.getByText('text:sha256:' + ex05Sha, { exact: true }).first()).toBeVisible();
   await app.close();
 
   app = await launch();
@@ -209,6 +213,7 @@ try {
     cancellation: true,
     jsonManifest: true,
     basketAndSynthesis: true,
+    builtinHashTextCorrelation: true,
     persistedRunCount: persisted.runs.length,
     directory: root,
   };

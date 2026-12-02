@@ -230,6 +230,12 @@ async function goTo(page: string, offlineReport = false) {
   return true;
 }
 
+async function chooseReviewedWorkflow() {
+  if (!await goTo('overview')) return;
+  await nextTick();
+  document.querySelector<HTMLSelectElement>('main [aria-label="自动工作流"] select')?.focus();
+}
+
 async function openInvestigationSource(landing: InvestigationLanding) {
   const caseId = store.activeCaseId;
   store.investigationLanding = landing;
@@ -618,6 +624,7 @@ function toggleTheme() {
               Boolean(store.activeCase?.archivedAt || (caseRuntime && caseRuntime.state !== 'open'))
             "
             :note-id="store.investigationLanding?.kind === 'note' ? store.investigationLanding.noteId : undefined"
+            @workflows="chooseReviewedWorkflow"
             @note-opened="store.investigationLanding = undefined"
             @locate="openInvestigationSource"
           />

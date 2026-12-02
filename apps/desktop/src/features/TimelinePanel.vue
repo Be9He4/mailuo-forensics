@@ -25,7 +25,7 @@ const timelineColumns: DataTableColumn[] = [
   { key: 'time', label: '时间（UTC）', width: '254px', mono: true },
   { key: 'action', label: '事件', width: '110px' },
   { key: 'content', label: '内容与原生来源' },
-  { key: 'locate', label: '回源', width: '110px' },
+  { key: 'locate', label: '回源', width: '136px' },
 ];
 
 const usnColumns: DataTableColumn[] = [

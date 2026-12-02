@@ -26,6 +26,8 @@ import {
   type SynthesisPage,
   type SynthesisSnapshot,
   type SynthesisTimelinePage,
+  type TaskRecord,
+  type TimelinePage,
 } from '@contracts';
 import { syntheticReport } from './report-fixture';
 import {
@@ -104,6 +106,35 @@ async function ready(cfg?: string, cliPath?: string) {
 }
 
 describe('EX05 read-only header and builtin scan', () => {
+  it('keeps reordered WI documents and standalone process arrays out of RAW registration, not embedded bytes', async () => {
+    const f = await ready();
+    const report = JSON.stringify({ padding: 'x'.repeat(65536), ...syntheticReport() });
+    const inventory = JSON.stringify(syntheticReport().processes);
+    for (const [name, text] of [
+      ['reordered.raw', report],
+      ['processes.img', inventory],
+      ['truncated.img', JSON.stringify(syntheticReport()).slice(0, 8192)],
+      ['unicode.raw', Buffer.from('\ufeff' + inventory, 'utf16le')],
+    ] as const) {
+      const path = await f.place(name, text);
+      await f.reject(
+        { operation: 'memory.register', caseId: f.caseId, path, raw: true },
+        'MEMORY_SOURCE_NOT_IMAGE',
+      );
+    }
+    const embedded = Buffer.concat([
+      Buffer.from(JSON.stringify(syntheticReport())),
+      Buffer.from([0, 0xff]),
+    ]);
+    expect(await f.register(await f.place('embedded.raw', embedded), true)).toMatchObject({
+      format: 'raw',
+      sha256: hash(embedded),
+    });
+    expect(
+      (await f.call<MemoryIndex>({ operation: 'memory.list', caseId: f.caseId })).images,
+    ).toHaveLength(1);
+  });
+
   it('recognizes LiME, ELF64 LE/BE, both Windows dumps, hibernation, RAW declaration and unknown', async () => {
     const root = await temp();
     const payload = Buffer.from('EX05 synthetic range');
@@ -260,6 +291,15 @@ describe.runIf(process.platform !== 'win32')('EX05 synthetic Volatility CLI', ()
       ref: { ranges: [{ offset: '32', length: '1', unit: 'bytes' }] },
     });
     expect(memoryArtifact.safeParse({ ...p.items[0], fileOffset: '33' }).success).toBe(false);
+    // Still valid u64, but the presentation and the persisted source locator disagree.
+    const resultPath = join(f.workspace, `memory-${f.caseId}-run-${v.run.id}.json`);
+    const document = JSON.parse(await readFile(resultPath, 'utf8'));
+    document.rows[0].virtualAddress = '0';
+    await writeFile(resultPath, JSON.stringify(document));
+    await f.reject(
+      { operation: 'memory.page', caseId: f.caseId, runId: v.run.id, page: 0, pageSize: 25 },
+      'MEMORY_STORE_CORRUPT',
+    );
   });
 
   it('distinguishes missing symbols, nonzero exit, bad output, partial and valid empty data', async () => {
@@ -511,6 +551,100 @@ it.runIf(Boolean(actualVol))(
 );
 
 const actualLc = process.env.MAILUO_EX05_REAL_LC;
+// A text match must never be promoted to an independently computed file digest.
+for (const other of ['wi', 'disk'] as const) {
+  it.runIf(other === 'wi' || Boolean(actualLc))(
+    'correlates builtin IOC bytes with a saved digest from ' + other + ' without Volatility',
+    async () => {
+      const f = await ready('unavailable-for-this-test', actualLc);
+      const digest = hash('12345');
+      const path = await f.place('strings.raw', Buffer.from('192.0.2.10\0' + digest + '\0'));
+      const image = await f.register(path, true);
+      const scan = await f.wait(
+        await f.start(image.id, { plugin: 'ioc-scan', scan: { maxBytes: 1024, terms: [] } }),
+      );
+      expect(scan.run.state).toBe('succeeded');
+      if (other === 'wi') {
+        const report = await f.place(
+          'capture.json',
+          JSON.stringify({
+            ...syntheticReport(),
+            files: [{ name: 'example', sha256: digest }],
+            connections: [{ remote_addr: '192.0.2.10' }],
+          }),
+        );
+        await f.call({ operation: 'acquisition.import', caseId: f.caseId, path: report });
+      } else {
+        const diskPath = await f.place(
+          'synthetic.ntfs',
+          await readFile('third-party/LovelyCarve/src-tauri/vendor/ntfs/testdata/testfs1'),
+        );
+        const { id: evidenceId } = await f.call<EvidenceRecord>({
+          operation: 'evidence.addNative',
+          caseId: f.caseId,
+          path: diskPath,
+        });
+        const task = async (request: AppRequest) => {
+          const { id } = await f.call<TaskRecord>(request);
+          await vi.waitFor(
+            async () =>
+              expect(
+                await f.call<TaskRecord>({ operation: 'tasks.get', taskId: id }),
+              ).toMatchObject({ state: 'succeeded' }),
+            { timeout: 15000 },
+          );
+        };
+        await task({ operation: 'timeline.build', evidenceId });
+        const timeline = await f.call<TimelinePage>({
+          operation: 'timeline.page',
+          evidenceId,
+          filter: {},
+          page: 0,
+          pageSize: 100,
+        });
+        const nodeId = timeline.items.find((e) => e.content.endsWith('/file-with-12345'))?.nodeId;
+        expect(nodeId).toBeTruthy();
+        await f.call({ operation: 'timeline.locate', evidenceId, nodeId: nodeId! });
+        await task({ operation: 'files.hash', evidenceId, path: nodeId! });
+      }
+      const { snapshotId } = await f.call<SynthesisSnapshot>({
+        operation: 'synthesis.capture',
+        caseId: f.caseId,
+      });
+      const base = { caseId: f.caseId, snapshotId };
+      const { runId } = await f.call<CorrelationRun>({
+        ...base,
+        operation: 'synthesis.correlate',
+        includeNotes: false,
+        windowSeconds: 1,
+      });
+      const matches = await f.call<SynthesisPage<CorrelationResult>>({
+        ...base,
+        operation: 'synthesis.results',
+        runId,
+        page: 0,
+        pageSize: 100,
+      });
+      const hit = matches.items.find((m) => m.key === 'text:sha256:' + digest);
+      expect(hit).toMatchObject({ dimension: 'hash', confidence: 'weak', ambiguous: true });
+      expect(hit!.sources).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            memoryImageId: image.id,
+            ref: expect.objectContaining({
+              table: 'ioc-scan',
+              ranges: [{ offset: '11', length: '64', unit: 'bytes' }],
+            }),
+          }),
+        ]),
+      );
+      expect(matches.items.find((m) => m.key === 'sha256:' + digest)).toBeUndefined();
+      if (other === 'wi') expect(matches.items.map((m) => m.key)).toContain('ip:192.0.2.10');
+    },
+    30000,
+  );
+}
+
 it.runIf(Boolean(actualLc))(
   'uses real LC-107 with separate synthetic disk and persists only candidate provenance',
   async () => {

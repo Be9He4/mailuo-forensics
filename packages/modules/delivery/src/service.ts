@@ -333,7 +333,7 @@ export class DeliveryService {
         reference: {
           table: row.table,
           id: row.id,
-          recordSha256: this.sha(row.text),
+          recordSha256: row.recordSha256 ?? this.sha(row.text),
           encoding: row.encoding,
         },
         state,

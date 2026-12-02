@@ -283,6 +283,18 @@ export function reportHtml(report: Report) {
           parts.push(
             `<article><h3>${quote(note.title)}</h3><small>创建 ${quote(note.createdAt)} · 更新 ${quote(note.updatedAt)} · ${quote(note.tags.join('、'))}</small><div>${plainMarkdown(note.markdown)}</div>`,
           );
+          if (note.assistant)
+            parts.push(
+              '<details><summary>智能辅助 · 人工复核来源</summary>',
+              fields([
+                ['提供方', note.assistant.provider],
+                ['模型', note.assistant.model],
+                ['提供方版本', note.assistant.providerVersion],
+                ['输入快照 SHA-256', note.assistant.snapshotDigest],
+                ['复核时间', note.assistant.reviewedAt],
+              ]),
+              '</details>',
+            );
           if (note.itemIds.length)
             parts.push(
               '<ul>',

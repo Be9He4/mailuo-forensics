@@ -174,6 +174,7 @@ const wechatSource = computed(() => wechatLanding.value
 function closeWechat() {
   wechatOpen.value = false;
   if (wechatLanding.value) store.investigationLanding = undefined;
+  void nextTick(() => document.getElementById('open-wechat-workspace')?.focus());
 }
 async function openDockFromSidebar(openTool: (id: string) => Promise<void>, id: string) {
   await openTool(id);
@@ -316,10 +317,6 @@ async function activateRow(item: FileRecord) {
       @back="closeWechat"
     />
     <div v-else class="evidence-workbench" @keydown="closePane">
-      <div class="wechat-entry">
-        <button id="open-memory-workspace" class="button small" @click="memoryOpen = true">内存分析</button>
-        <button v-if="source" class="button small" @click="wechatOpen = true">微信专项分析</button>
-      </div>
       <UiSplitPane
         direction="vertical"
         :second-side="true"
@@ -475,6 +472,10 @@ async function activateRow(item: FileRecord) {
                           <PanelRight :size="14" />检视器
                         </button>
                       </template>
+                      <template #analysis>
+                        <button id="open-memory-workspace" class="button small" @click="memoryOpen = true">内存分析</button>
+                        <button v-if="source" id="open-wechat-workspace" class="button small" @click="wechatOpen = true">微信专项分析</button>
+                      </template>
                       <template #timezone>
                         <TimezonePanel
                           :key="selectedEvidence"
@@ -596,7 +597,3 @@ async function activateRow(item: FileRecord) {
     />
   </div>
 </template>
-
-<style scoped>
-.wechat-entry { padding: 5px 12px; display: flex; justify-content: end; gap: 8px; flex-wrap: wrap; }
-</style>

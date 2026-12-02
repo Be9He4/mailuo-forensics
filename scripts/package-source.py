@@ -18,6 +18,7 @@ def main():
         # A distributed source archive has no Git index. Only package explicit first-party trees.
         folders = ['apps', 'packages', 'scripts', 'tests', 'docs', '.github', *(name.rstrip('/') for name in PATCH_TREES)]
         files = [str(path.relative_to(ROOT)).replace('\\', '/') for folder in folders for path in (ROOT / folder).rglob('*') if path.is_file()]
+        files += ['build/electron-release.json', 'build/windows-installer.iss']
         files += [path.name for path in ROOT.iterdir() if path.is_file() and (path.suffix in {'.json', '.yaml', '.ts', '.md'} or path.name in {'LICENSE', '.gitignore', '.gitmodules'})]
         commit = None
     files = sorted(name for name in set(files) - {'SOURCE_MANIFEST.json'} if not {'__pycache__', 'node_modules', '.git', 'dist', '.work', 'artifacts'}.intersection(Path(name).parts))

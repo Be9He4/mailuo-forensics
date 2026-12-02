@@ -1,3 +1,5 @@
+import { assistantRequests } from './assistant';
+export * from './assistant';
 import { memoryRequests } from './memory';
 export * from './collector-bundle';
 import { caseSystemRequests } from './native-case-system';
@@ -115,6 +117,7 @@ export const requestSchema = z.discriminatedUnion('operation', [
   ...caseFactsRequests,
   ...evidenceInspectRequests,
   ...raidCryptoRequests,
+  ...assistantRequests,
   ...memoryRequests,
   ...recoveryRequests,
   ...nativeExportRequests,

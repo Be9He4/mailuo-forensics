@@ -33,15 +33,25 @@ import type {
   Workspace,
 } from '@contracts';
 import electronPath from 'electron';
-import { instrumentMain, linuxProcesses, slope } from './desktop-soak-linux';
+import {
+  heapCensus,
+  instrumentMain,
+  linuxProcesses,
+  mainPrivateMappings,
+  slope,
+} from './desktop-soak-linux';
 import { syntheticFat12 } from './synthetic-fat12';
 
 const linux = process.argv[2] === '--linux-memory';
+const heapDiff = linux && process.argv[3] === '--heap-diff';
 const pilot = process.argv[2] === '--pilot';
 const diagnostic = process.argv[2] === '--history-diagnostic' ? process.argv[3] : undefined;
 const retentionLimit = diagnostic === 'bounded' ? 16 : undefined;
 assert(
-  (linux && process.platform === 'linux' && process.argv.length === 3 && process.env.DISPLAY) ||
+  (linux &&
+    process.platform === 'linux' &&
+    process.argv.length === (heapDiff ? 4 : 3) &&
+    process.env.DISPLAY) ||
     (process.platform === 'win32' &&
       (process.argv.length === 2 ||
         (pilot && process.argv.length === 3) ||
@@ -115,7 +125,7 @@ if (linux) {
     dereference: true,
   });
   const bundle = join(runtime, 'dist/main.cjs');
-  await writeFile(bundle, instrumentMain(await readFile(bundle, 'utf8')));
+  await writeFile(bundle, instrumentMain(await readFile(bundle, 'utf8'), heapDiff));
 }
 const identityPaths = [
   ...copied,
@@ -322,6 +332,7 @@ try {
         ._invokeHandlers;
       return {
         usage: process.memoryUsage(),
+        statistics: process.getBuiltinModule('node:v8')!.getHeapStatistics(),
         heapSpaces: process.getBuiltinModule('node:v8')!.getHeapSpaceStatistics(),
         activeResources: process.getActiveResourcesInfo().sort(),
         registries: globals.__mailuoSoakRegistries(),
@@ -540,6 +551,57 @@ try {
     if (linux) await refreshRenderer();
     const memory = linux ? await memorySample() : undefined;
     const idle = await sampleProcesses();
+    const mappings = linux ? await mainPrivateMappings(mainPid) : undefined;
+    if (heapDiff && (cycle === 35 || cycle === 36)) {
+      // Attribute one steady-state round, including objects collected before the idle census.
+      const profile = await desktop.evaluate(async (_, start) => {
+        const g = globalThis as typeof globalThis & {
+          __soakProfiler?: import('node:inspector/promises').Session;
+        };
+        if (start) {
+          const session = new (process.getBuiltinModule('node:inspector/promises')!.Session)();
+          session.connect();
+          g.__soakProfiler = session;
+          await session.post('HeapProfiler.startSampling', {
+            samplingInterval: 32768,
+            includeObjectsCollectedByMajorGC: true,
+            includeObjectsCollectedByMinorGC: true,
+          });
+          return;
+        }
+        const session = g.__soakProfiler!;
+        try {
+          return (await session.post('HeapProfiler.stopSampling')).profile.head;
+        } finally {
+          session.disconnect();
+          delete g.__soakProfiler;
+        }
+      }, cycle === 35);
+      if (profile)
+        await writeFile(join(root, 'allocations-round-36.json'), JSON.stringify(profile));
+    }
+    if (heapDiff && (cycle === 10 || cycle === 40)) {
+      const path = join(root, 'idle-' + cycle + '.heapsnapshot');
+      await desktop.evaluate(
+        (_, path) => process.getBuiltinModule('node:v8')!.writeHeapSnapshot(path),
+        path,
+      );
+      const census = await heapCensus(path);
+      await writeFile(join(root, 'heap-' + cycle + '.json'), JSON.stringify(census, null, 2));
+      if (cycle === 40) {
+        const first: typeof census = JSON.parse(await readFile(join(root, 'heap-10.json'), 'utf8'));
+        const diff = Object.fromEntries(
+          [...new Set([...Object.keys(first), ...Object.keys(census)])].map((k) => [
+            k,
+            {
+              count: (census[k]?.count ?? 0) - (first[k]?.count ?? 0),
+              bytes: (census[k]?.bytes ?? 0) - (first[k]?.bytes ?? 0),
+            },
+          ]),
+        );
+        await writeFile(join(root, 'heap-diff.json'), JSON.stringify(diff, null, 2));
+      }
+    }
     if (memory) {
       const track = (prefix: string, counters: Record<string, number>) => {
         for (const [name, value] of Object.entries(counters))
@@ -560,6 +622,7 @@ try {
         ),
       );
       track('main', { ...memory.main.usage });
+      track('mainPrivateMappings', mappings!);
       track('mainPreGc', { ...memory.preMain });
       track('mainRegistries', memory.main.registries);
       track('mainListeners', memory.main.listeners);
@@ -606,6 +669,7 @@ try {
         await Promise.all((await files(workspace)).map(async (path) => (await stat(path)).size))
       ).reduce((sum, size) => sum + size, 0),
       tasks: state.tasks.length,
+      ...(mappings && { mainPrivateMappings: mappings }),
     };
     summaries.push(entry);
     await event('cycle-complete', {
@@ -655,7 +719,7 @@ try {
     pilot,
     ...(diagnostic && { diagnostic, retentionLimit, formalSoak: false }),
     ...(linux && {
-      diagnostic: 'linux-memory',
+      diagnostic: heapDiff ? 'linux-heap-diff' : 'linux-memory',
       formalSoak: false,
       warmupCycles: 10,
       memoryTrends: Object.fromEntries(

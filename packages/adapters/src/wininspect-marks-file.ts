@@ -14,7 +14,7 @@ import {
 import { checkWin32ReparsePoints } from './wininspect-worker-reparse';
 
 export class WorkspaceCaseMarks implements CaseMarksPort {
-  private pending: Promise<unknown> = Promise.resolve();
+  private pending: Promise<void> = Promise.resolve();
   constructor(
     private readonly root: string,
     private readonly check: CheckReparsePoints | undefined = process.platform === 'win32'
@@ -173,7 +173,8 @@ export class WorkspaceCaseMarks implements CaseMarksPort {
         return next;
       }),
     );
-    this.pending = job.catch(() => {});
+    // Serialize the next operation without retaining this caller's document/result.
+    this.pending = job.then(() => undefined, () => undefined);
     return job;
   }
 }

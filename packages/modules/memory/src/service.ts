@@ -305,7 +305,7 @@ export class MemoryService {
     return { run, total: run.count, items: items.slice(page * size, (page + 1) * size) };
   }
 
-  async *savedVolatility(
+  async *synthesisResults(
     caseId: string,
     signal?: AbortSignal,
   ): AsyncGenerator<{ image: MemoryImageSummary; result: MemoryResult }> {
@@ -313,7 +313,7 @@ export class MemoryService {
     const byImage = new Map(doc.images.map((i) => [i.id, i]));
     for (const run of doc.runs) {
       signal?.throwIfAborted();
-      if (!published(run) || run.engine !== 'volatility3') continue;
+      if (!published(run) || run.input.plugin === 'vmk-scan') continue;
       const image = byImage.get(run.imageId)!;
       yield { image, result: await this.readResult(run, image) };
     }

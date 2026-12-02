@@ -495,7 +495,7 @@ export async function synthesisInput(
         label,
         kind: 'wi-derived',
         count: run.analysis.timeline.length,
-        detail: 'W3 · 参考时钟 ' + run.analysis.referenceTime,
+        detail: '离线研判参考时钟：' + run.analysis.referenceTime,
       };
       sources.push(derived);
       run.analysis.timeline.forEach((row, i) =>
@@ -532,12 +532,69 @@ export async function synthesisInput(
       kind: 'memory-artifact',
       label: '离线内存镜像 · ' + image.name,
       count: rows.length,
-      detail: [run.input.plugin + ' · Volatility ' + (run.engineVersion ?? '版本未知'),
-        ...(run.state === 'partial' ? ['部分完成'] : []), ...run.warnings].join('；'),
+      detail: [
+        run.input.plugin +
+          ' · ' +
+          (run.engine === 'builtin' ? '内置检视 ' : 'Volatility ') +
+          (run.engineVersion ?? '版本未知'),
+        ...(run.state === 'partial' ? ['部分完成'] : []),
+        ...run.warnings,
+      ].join('；'),
     };
     sources.push(source);
     for (const artifact of rows) {
       const r = artifact.fields;
+      const sourceLink = (original: string): SynthesisLink => ({
+        label: source.label,
+        original: bounded(original),
+        memoryImageId: image.id,
+        artifactSha256: createHash('sha256')
+          .update(memoryDigestInput(image, run, artifact))
+          .digest('hex'),
+        target: artifact.target,
+        ref: artifact.ref,
+        observations: {
+          来源: '离线内存镜像',
+          '镜像 SHA-256': image.sha256,
+          插件: run.input.plugin,
+        },
+      });
+      if (run.input.plugin === 'ioc-scan') {
+        // Bytes can mention a digest or host without being the hashed file or a socket.
+        const candidates = Array.isArray(r.iocs)
+          ? r.iocs.filter((v): v is string => typeof v === 'string')
+          : [];
+        const network = new Set<string>();
+        const hashMentions = new Set<string>();
+        for (const candidate of candidates) {
+          if (/^(?:[a-f\d]{64}|[a-f\d]{32})$/i.test(candidate)) {
+            hashMentions.add(
+              (candidate.length === 64 ? 'sha256:' : 'md5:') + candidate.toLowerCase(),
+            );
+          } else {
+            let host = candidate;
+            if (/^https?:\/\//i.test(candidate)) {
+              try {
+                host = new URL(candidate).hostname;
+              } catch {
+                continue;
+              }
+            }
+            const key = networkKey('ip', host) ?? networkKey('domain', host);
+            if (key) network.add(key);
+          }
+        }
+        if (network.size || hashMentions.size) {
+          const link = sourceLink(field(r, 'text') ?? artifact.title);
+          addObject({
+            ...link,
+            observations: { ...link.observations, 依据: '镜像可打印文本中的 IOC 候选' },
+            network: [...network],
+            hashMentions: [...hashMentions],
+          });
+        }
+        continue;
+      }
       const path = field(r, 'FileFullPath', 'FullPath', 'Path');
       const name = field(r, 'ImageFileName', 'Process', 'Owner', 'Name', 'BaseDllName');
       const commandLine = field(r, 'Args', 'CommandLine', 'Command line');
@@ -546,23 +603,33 @@ export async function synthesisInput(
         const key = networkKey('ip', String(r[k] ?? ''));
         return key ? [key] : [];
       });
-      const hashes = { sha256: field(r, 'SHA256', 'SHA-256', 'sha256'), md5: field(r, 'MD5', 'md5') };
-      const times = memoryTimes(artifact);
-      if (!path && !name && !commandLine && !processId && !network.length &&
-          !hashes.sha256 && !hashes.md5 && !times.length) continue;
-      const link: SynthesisLink = {
-        label: source.label,
-        original: bounded(list(name ?? artifact.title, commandLine, ...network).join(' · ')),
-        memoryImageId: image.id,
-        artifactSha256: createHash('sha256').update(memoryDigestInput(image, run, artifact)).digest('hex'),
-        target: artifact.target,
-        ref: artifact.ref,
-        observations: { 来源: '离线内存镜像', '镜像 SHA-256': image.sha256, 插件: run.input.plugin },
+      const hashes = {
+        sha256: field(r, 'SHA256', 'SHA-256', 'sha256'),
+        md5: field(r, 'MD5', 'md5'),
       };
+      const times = memoryTimes(artifact);
+      if (
+        !path &&
+        !name &&
+        !commandLine &&
+        !processId &&
+        !network.length &&
+        !hashes.sha256 &&
+        !hashes.md5 &&
+        !times.length
+      )
+        continue;
+      const link = sourceLink(list(name ?? artifact.title, commandLine, ...network).join(' · '));
       if (path || name || commandLine || processId || network.length || hashes.sha256 || hashes.md5)
         addObject({ ...link, path, name, commandLine, pid: processId, network, hashes });
       for (const [role, time] of times)
-        addEvent(source, { ...link, ref: { ...link.ref, column: role } }, '离线内存 · ' + run.input.plugin, role, time);
+        addEvent(
+          source,
+          { ...link, ref: { ...link.ref, column: role } },
+          '离线内存 · ' + run.input.plugin,
+          role,
+          time,
+        );
     }
   }
   for (const note of [...doc.notes].sort((a, b) => compareText(a.id, b.id))) {
@@ -597,9 +664,9 @@ export async function synthesisInput(
     events: events.sort(compareEvents),
     objects,
     warnings: [
-      ...(saved.unreadable ? [`${saved.unreadable} 份工作区 W3 产物不可读取或验证。`] : []),
+      ...(saved.unreadable ? [`${saved.unreadable} 份已保存的离线研判结果不可读取或验证。`] : []),
       ...(saved.ambiguous
-        ? [`${saved.ambiguous} 份旧 W3 产物匹配多个报告登记，无法确定所属；请从本案报告重算。`]
+        ? [`${saved.ambiguous} 份旧版离线研判结果匹配多个报告登记，无法确定所属；请从本案报告重算。`]
         : []),
     ],
   };

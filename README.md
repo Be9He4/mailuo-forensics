@@ -84,7 +84,7 @@ pnpm build
 pnpm start
 ```
 
-当前 build 生成前端与 Electron 入口；尚未配置 Windows 安装包、代码签名和完整原生运行库分发。
+准备 Windows 候选包：按[发布操作手册](docs/RELEASE-RUNBOOK.md)构建并锁定原生产物，再运行 `pwsh -File scripts/build-release-windows.ps1`。Linux 可运行 `python3 tests/release_assembly_test.py` 排练三个档位；签名与干净 Windows 安装仍须另行验收。
 
 ## 固定上游
 

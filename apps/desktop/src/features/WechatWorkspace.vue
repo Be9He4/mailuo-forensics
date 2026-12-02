@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiOperationError from '../ui/UiOperationError.vue';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { ArrowLeft, Database, LockKeyhole, Search } from '@lucide/vue';
 import type {
@@ -44,7 +45,7 @@ const conversation = ref('');
 const checked = ref<string[]>([]);
 const pinned = shallowRef<WechatRow>();
 const busy = ref(false),
-  error = ref(''),
+  error = ref<unknown>(''),
   notice = ref('');
 const unlock = shallowRef<WechatCandidate>();
 const credential = ref('');
@@ -84,11 +85,12 @@ function displayTime(row: WechatRow) {
 async function action(work: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
-  notice.value = error.value = '';
+  notice.value = '';
+  error.value = '';
   try {
     await work();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = e;
   } finally {
     busy.value = false;
   }
@@ -283,7 +285,7 @@ async function exportRows(format: 'csv' | 'json') {
           <ArrowLeft :size="14" />返回检材
         </button>
         <h2>微信专项分析</h2>
-        <p>{{ evidenceName }} · 只读扫描，独立副本解析</p>
+        <p>{{ evidenceName }} · 原始检材只读，解析仅在独立副本上进行</p>
       </div>
       <button class="button primary" :disabled="busy" @click="discover">
         <Search :size="15" />扫描微信目录
@@ -294,7 +296,7 @@ async function exportRows(format: 'csv' | 'json') {
       预设。未知文件头不等于已确认加密。不从运行中的进程提取密钥。
     </p>
     <p v-if="busy" role="status">正在读取，请稍候…</p>
-    <p v-if="error" class="notice warn" role="alert">{{ error }}</p>
+    <UiOperationError v-if="error" :cause="error" />
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <p v-for="note in scan?.limitations" :key="note" class="notice warn">{{ note }}</p>
     <details
@@ -310,7 +312,7 @@ async function exportRows(format: 'csv' | 'json') {
           <span
             ><b>{{ db.name }}</b
             ><small
-              >{{ db.path }} · {{ db.source.volumeKey }} ·
+              >{{ db.path }} · {{ db.source.volumeKey === 'directory' ? '目录检材' : db.source.volumeKey }} ·
               {{ db.cipher === 'plaintext' ? 'SQLite 文件头' : '格式未知' }}</small
             ><small v-if="db.sidecars.length">有非空旁车日志 · 不支持直接解析</small></span
           >
@@ -326,7 +328,7 @@ async function exportRows(format: 'csv' | 'json') {
         <h3><Database :size="15" />分析副本</h3>
         <label
           >已保存数据库
-          <select
+          <select class="input"
             :value="selected?.id"
             :disabled="busy"
             @change="
@@ -395,10 +397,10 @@ async function exportRows(format: 'csv' | 'json') {
           </button>
         </div>
         <form v-if="table === 'messages'" class="wechat-filter" @submit.prevent="apply">
-          <label>关键词<input v-model="keyword" maxlength="256" /></label>
-          <label>发送者标识<input v-model="sender" maxlength="256" /></label>
-          <label>起始时间<input v-model="from" type="datetime-local" /></label>
-          <label>结束时间<input v-model="to" type="datetime-local" /></label>
+          <label>关键词<input class="input" v-model="keyword" maxlength="256" /></label>
+          <label>发送者标识<input class="input" v-model="sender" maxlength="256" /></label>
+          <label>起始时间<input class="input" v-model="from" type="datetime-local" /></label>
+          <label>结束时间<input class="input" v-model="to" type="datetime-local" /></label>
           <button class="button small" :disabled="busy">应用筛选</button>
           <small>显示时区：{{ timeZone }}</small>
         </form>
@@ -419,7 +421,7 @@ async function exportRows(format: 'csv' | 'json') {
           <strong>调查引用 · {{ pinned.sourceRef.table }} / rowid {{ pinned.rowId }}</strong>
           <p>{{ pinned.text || '无明文内容' }}</p>
           <small
-            >{{ pinned.sourceRef.displayPath }} · {{ pinned.sourceRef.volumeKey }} ·
+            >{{ pinned.sourceRef.displayPath }} · {{ pinned.sourceRef.volumeKey === 'directory' ? '目录检材' : pinned.sourceRef.volumeKey }} ·
             {{ displayTime(pinned) }}</small
           >
         </article>
@@ -451,7 +453,7 @@ async function exportRows(format: 'csv' | 'json') {
             }}）</small
           >
           <small
-            >{{ row.sourceRef.displayPath }} · {{ row.sourceRef.volumeKey }} ·
+            >{{ row.sourceRef.displayPath }} · {{ row.sourceRef.volumeKey === 'directory' ? '目录检材' : row.sourceRef.volumeKey }} ·
             {{ row.sourceRef.table }} / rowid {{ row.rowId
             }}<template v-if="row.localId"> · localId {{ row.localId }}</template
             ><template v-if="row.msgSvrId"> · MsgSvrID {{ row.msgSvrId }}</template></small
@@ -509,19 +511,19 @@ async function exportRows(format: 'csv' | 'json') {
       <template #description>{{ unlock.name }} · 密钥仅用于本次内存处理，不写入记录。</template>
       <form class="wechat-key" @submit.prevent="submitKey">
         <label
-          >密钥类型<select v-model="keyMode">
-            <option value="raw">64 位十六进制 raw key</option>
+          >密钥类型<select class="input" v-model="keyMode">
+            <option value="raw">原始密钥（64 位十六进制）</option>
             <option value="passphrase">SQLCipher 口令</option>
           </select></label
         >
         <label
-          >兼容预设<select v-model="preset">
+          >兼容预设<select class="input" v-model="preset">
             <option :value="4">SQLCipher 4</option>
             <option :value="3">SQLCipher 3</option>
           </select></label
         >
         <label
-          >数据库密钥<input
+          >数据库密钥<input class="input"
             v-model="credential"
             type="password"
             autocomplete="off"
@@ -641,11 +643,7 @@ small {
 .wechat-workspace input:not([type='checkbox']),
 .wechat-key input,
 .wechat-key select {
-  padding: 5px 7px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg);
-  color: var(--text);
+  max-inline-size: 100%;
 }
 .wechat-filter {
   display: grid;
@@ -691,7 +689,7 @@ small {
   max-width: 100%;
   max-height: 320px;
 }
-@media (max-width: 800px) {
+@media (max-width: 1050px) {
   .wechat-body {
     grid-template-columns: minmax(0, 1fr);
   }

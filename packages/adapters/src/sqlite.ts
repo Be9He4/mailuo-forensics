@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { isUtf8 } from 'node:buffer';
+import { createHash, randomUUID } from 'node:crypto';
 import type {
   EvidenceOperationRecord,
   EvidenceHashRecord,
@@ -44,18 +45,36 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       project
         ? `, CASE WHEN json_valid(${column}) THEN json_remove(${column}, '$.baseline') END AS projected`
         : '';
+    // In UTF-8 databases, hash stored TEXT bytes directly. The legacy reader still
+    // returns the original string, and other database encodings keep SQLite's conversion.
+    const record = (column: string) =>
+      project && this.utf8
+        ? `CASE WHEN typeof(${column})='text' THEN CAST(${column} AS BLOB) ELSE ${column} END AS record, typeof(${column}) AS storage`
+        : column;
     this.database.exec('BEGIN');
     try {
       const collect = (table: string, sql: string, rowJson = false) => {
         for (const row of this.database.prepare(sql).iterate(caseId)) {
-          visit({
+          const bytes =
+            row.storage === 'text' && row.record instanceof Uint8Array ? row.record : undefined;
+          const input: DeliverySourceRow = {
             table,
             id: String(row.id),
-            text: rowJson ? JSON.stringify(row) : String(row.record),
+            text: rowJson ? JSON.stringify(row) : bytes ? '' : String(row.record),
             encoding: rowJson ? 'sql-row-json-v1' : 'stored-utf8',
             ...(row.raw === undefined ? {} : { raw: String(row.raw) }),
             ...(typeof row.projected === 'string' ? { projectedText: row.projected } : {}),
-          });
+          };
+          if (bytes) {
+            if (isUtf8(bytes))
+              input.recordSha256 = createHash('sha256').update(bytes).digest('hex');
+            Object.defineProperty(input, 'text', {
+              enumerable: true,
+              get: () =>
+                Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8'),
+            });
+          }
+          visit(input);
         }
       };
       collect('cases', 'SELECT id,name,createdAt FROM cases WHERE id=?', true);
@@ -66,15 +85,15 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       );
       collect(
         'file_operations',
-        `SELECT f.id,f.record${projection('f.record')} FROM file_operations f JOIN evidence e ON e.id=f.evidenceId WHERE f.caseId=? AND e.caseId=f.caseId ORDER BY f.id`,
+        `SELECT f.id,${record('f.record')}${projection('f.record')} FROM file_operations f JOIN evidence e ON e.id=f.evidenceId WHERE f.caseId=? AND e.caseId=f.caseId ORDER BY f.id`,
       );
       collect(
         'evidence_operations',
-        `SELECT o.id,o.record${projection('o.record')} FROM evidence_operations o JOIN evidence e ON e.id=o.evidenceId WHERE e.caseId=? ORDER BY o.id`,
+        `SELECT o.id,${record('o.record')}${projection('o.record')} FROM evidence_operations o JOIN evidence e ON e.id=o.evidenceId WHERE e.caseId=? ORDER BY o.id`,
       );
       collect(
         'search_runs',
-        `SELECT s.id,s.record${projection('s.record')} FROM search_runs s JOIN evidence e ON e.id=s.evidenceId WHERE e.caseId=? ORDER BY s.id`,
+        `SELECT s.id,${record('s.record')}${projection('s.record')} FROM search_runs s JOIN evidence e ON e.id=s.evidenceId WHERE e.caseId=? ORDER BY s.id`,
       );
       collect('acquisitions', 'SELECT id,record,raw FROM acquisitions WHERE caseId=? ORDER BY id');
       collect(
@@ -103,6 +122,12 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       throw e;
     }
   }
+  // Five fixed queries shared by polling and case admission; never cache rows or caller SQL.
+  private readonly lookups: Record<
+    'cases' | 'case' | 'evidence' | 'sources' | 'acquisitions',
+    ReturnType<DatabaseSync['prepare']>
+  >;
+  private readonly utf8: boolean;
   private readonly database: DatabaseSync;
   readonly taskJournal: SqliteTaskJournal;
   private readonly hashJournalPath: string;
@@ -212,6 +237,14 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
             finishedAt: new Date().toISOString(),
           });
       }
+      this.utf8 = this.database.prepare('PRAGMA encoding').get()?.encoding === 'UTF-8';
+      this.lookups = {
+        cases: this.database.prepare('SELECT * FROM cases ORDER BY createdAt DESC, id'),
+        case: this.database.prepare('SELECT * FROM cases WHERE id=?'),
+        evidence: this.database.prepare('SELECT * FROM evidence WHERE id=?'),
+        sources: this.database.prepare('SELECT * FROM evidence ORDER BY createdAt, id'),
+        acquisitions: this.database.prepare('SELECT record FROM acquisitions ORDER BY rowid DESC'),
+      };
       this.taskJournal.reconcile(new Date().toISOString());
       if (existsSync(this.hashJournalPath)) {
         this.hashJournal = new EvidenceHashJournal(this.hashJournalPath);
@@ -345,10 +378,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     return row ? JSON.parse(String(row.record)) : undefined;
   }
   listCases(): CaseRecord[] {
-    return this.database
-      .prepare('SELECT * FROM cases ORDER BY createdAt DESC, id')
-      .all()
-      .map((row) => this.caseRow(row));
+    return this.lookups.cases.all().map((row) => this.caseRow(row));
   }
   private caseRow({ archivedAt, ...row }: Record<string, unknown>): CaseRecord {
     return { ...row, ...(archivedAt ? { archivedAt } : {}) } as CaseRecord;
@@ -440,7 +470,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     this.database.prepare('DELETE FROM case_bookmarks WHERE caseId=? AND id=?').run(caseId, id);
   }
   getCase(id: string): CaseRecord | undefined {
-    const row = this.database.prepare('SELECT * FROM cases WHERE id=?').get(id);
+    const row = this.lookups.case.get(id);
     return row ? this.caseRow(row) : undefined;
   }
   insertCase(record: CaseRecord): void {
@@ -455,13 +485,10 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     this.database.prepare('UPDATE cases SET archivedAt=? WHERE id=?').run(time, id);
   }
   listEvidence(): EvidenceRecord[] {
-    return this.database
-      .prepare('SELECT * FROM evidence ORDER BY createdAt, id')
-      .all()
-      .map((row) => this.evidenceRow(row));
+    return this.lookups.sources.all().map((row) => this.evidenceRow(row));
   }
   getEvidence(id: string): EvidenceRecord | undefined {
-    const row = this.database.prepare('SELECT * FROM evidence WHERE id=?').get(id);
+    const row = this.lookups.evidence.get(id);
     return row ? this.evidenceRow(row) : undefined;
   }
   private evidenceRow({ detachedAt, ...row }: Record<string, unknown>): EvidenceRecord {
@@ -495,8 +522,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       .run(JSON.stringify(fingerprint), id);
   }
   listAcquisitions(): AcquisitionRecord[] {
-    return this.database
-      .prepare('SELECT record FROM acquisitions ORDER BY rowid DESC')
+    return this.lookups.acquisitions
       .all()
       .map((row) => JSON.parse(row.record as string) as AcquisitionRecord);
   }

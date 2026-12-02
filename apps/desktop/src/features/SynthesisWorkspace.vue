@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiOperationError from '../ui/UiOperationError.vue';
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { ArrowUpRight, Clock3, FolderOutput, GitFork, Plus, RefreshCw } from '@lucide/vue';
 import {
@@ -37,8 +38,8 @@ const tabs = [
 ];
 const kinds: Record<SynthesisKind, string> = {
   native: '原生检材',
-  'wi-original': 'WI 原报告',
-  'wi-derived': 'WI W3 派生',
+  'wi-original': '原始采集报告',
+  'wi-derived': '采集报告离线研判（W3）',
   'memory-artifact': '离线内存镜像',
   note: '人工记录',
 };
@@ -60,7 +61,7 @@ const basis = {
 };
 const tab = ref('timeline');
 const busy = ref(false),
-  error = ref(''),
+  error = ref<unknown>(''),
   message = ref('');
 const gate = caseReplies(() => props.caseId);
 const snap = shallowRef<SynthesisSnapshot>();
@@ -115,7 +116,7 @@ async function work(fn: (current: () => boolean) => Promise<void>) {
   try {
     await fn(current);
   } catch (reason) {
-    if (current()) error.value = reason instanceof Error ? reason.message : String(reason);
+    if (current()) error.value = reason;
   } finally {
     if (current()) busy.value = false;
   }
@@ -361,7 +362,7 @@ function utc(row: SynthesisEvent) {
         <RefreshCw :size="15" /> {{ snap ? '重新读取来源' : '读取来源' }}
       </button>
     </header>
-    <UiCallout v-if="error" tone="error" role="alert">{{ error }}</UiCallout>
+    <UiOperationError v-if="error" :cause="error" />
     <p v-if="message" class="synth-feedback" role="status">{{ message }}</p>
     <p v-if="busy" class="synth-progress" role="status">正在处理固定快照…</p>
     <UiCallout v-if="!caseId">请先打开案件。</UiCallout>
@@ -440,7 +441,9 @@ function utc(row: SynthesisEvent) {
             <label
               >事件类型<select v-model="eventType" class="input">
                 <option value="">全部类型</option>
-                <option v-for="type in snap.eventTypes" :key="type">{{ type }}</option>
+                <option v-for="type in snap.eventTypes" :key="type" :value="type">
+                  {{ type === 'WI W3 派生时间线' ? '采集报告离线研判时间线' : type }}
+                </option>
               </select></label
             >
             <label class="search-field"
@@ -507,7 +510,7 @@ function utc(row: SynthesisEvent) {
                 </td>
                 <td>
                   <span>{{ row.label }}</span
-                  ><small>{{ kinds[row.sourceKind] }} · {{ row.timeRole }}</small>
+                  ><small>{{ kinds[row.sourceKind] }} · {{ row.timeRole === 'WI Derived Event' ? '研判推导时间' : row.timeRole }}</small>
                 </td>
                 <td>
                   <button
@@ -993,6 +996,8 @@ td small {
   min-width: 0;
   font: inherit;
 }
+.active .row-link { color: var(--accent-hover); }
+.unmerged-info { color: var(--text); }
 .row-link:hover {
   text-decoration: underline;
 }
@@ -1070,7 +1075,7 @@ td small {
 .source-record .row-link {
   flex: 1 1 190px;
 }
-@media (max-width: 1100px) {
+@media (max-width: 1560px) {
   .correlation-layout {
     grid-template-columns: minmax(0, 1fr);
   }

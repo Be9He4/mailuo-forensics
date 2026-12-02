@@ -1,0 +1,29 @@
+{
+  "version": "45.0.0",
+  "widths": [
+    {
+      "width": 1340,
+      "theme": "dark",
+      "overflow": 0
+    },
+    {
+      "width": 680,
+      "theme": "dark",
+      "overflow": 0
+    },
+    {
+      "width": 680,
+      "theme": "light",
+      "overflow": 0
+    }
+  ],
+  "pageErrors": [],
+  "offlineNotes": 3,
+  "loopbackNotes": 3,
+  "workflowNavigationWithoutExecution": true,
+  "loopbackRequests": 3,
+  "remotePreviewDismissed": true,
+  "date": "2026-12-01",
+  "environment": "Linux / WSLg / synthetic evidence",
+  "command": "DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 pnpm test:assistant:desktop"
+}

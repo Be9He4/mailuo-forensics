@@ -24,10 +24,39 @@ onMounted(() => {
 onBeforeUnmount(() => {
   dialog.value?.close();
   void nextTick(() => {
-    if (opener?.isConnected && !document.querySelector('dialog:modal')) opener.focus();
+    const parent = opener?.closest('dialog');
+    if (
+      opener?.isConnected &&
+      (!document.querySelector('dialog:modal') || parent?.matches(':modal'))
+    )
+      opener.focus();
   });
 });
 
+// Native modal inertness keeps the background inactive. Keep Tab inside the
+// content even when Chromium would give keyboard focus back to window chrome.
+function wrapTab(event: KeyboardEvent) {
+  const box = dialog.value;
+  if (!box || event.defaultPrevented || (event.target as Element)?.closest('dialog') !== box)
+    return;
+  const stops = [
+    ...box.querySelectorAll<HTMLElement>(
+      'button,input,select,textarea,a[href],summary,[tabindex],[contenteditable="true"]',
+    ),
+  ].filter(
+    (el) =>
+      el.tabIndex >= 0 &&
+      !el.matches(':disabled') &&
+      el.checkVisibility({ visibilityProperty: true }) &&
+      !el.closest('[inert]'),
+  );
+  const first = stops[0],
+    last = stops.at(-1);
+  if (first && last && document.activeElement === (event.shiftKey ? first : last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
 function dismiss() {
   if (!props.busy) emit('dismiss');
 }
@@ -40,6 +69,7 @@ function dismiss() {
     :aria-labelledby="titleId"
     :aria-describedby="$slots.description ? descriptionId : undefined"
     :aria-busy="busy || undefined"
+    @keydown.tab="wrapTab"
     @cancel.prevent="dismiss"
     @pointerdown="backdrop.pointerDown"
     @pointercancel="backdrop.reset"

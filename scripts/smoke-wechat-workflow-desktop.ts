@@ -239,7 +239,7 @@ try {
   const card = page.getByRole('region', { name: '自动工作流' });
   await card.getByLabel('模板').selectOption('wechat');
   await card.getByLabel('检材', { exact: true }).selectOption(evidenceId);
-  await card.getByLabel('可选 raw key').fill(key);
+  await card.getByLabel('数据库密钥（可选）').fill(key);
   await card.getByLabel('入篮关键词').fill('蓝鲸');
   await card.getByRole('button', { name: '启动工作流' }).click();
   const dialog = page.getByRole('dialog', { name: '工作流步骤' });
@@ -267,6 +267,7 @@ try {
     );
   await expect.poll(async () => (await targetRun())?.steps[0]?.state).toBe('running');
   await dialog.getByRole('button', { name: '取消工作流' }).click();
+  await page.getByRole('button', { name: '确认取消', exact: true }).click();
   await expect(dialog.getByText('微信专项分析 · 已取消', { exact: true })).toBeVisible();
   const cancelled = (await targetRun())!;
   assert.equal(cancelled.state, 'cancelled');

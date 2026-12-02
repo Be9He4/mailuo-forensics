@@ -1,5 +1,10 @@
 /** Keep unsafe JSON integer literals exact when crossing a JavaScript boundary. */
 export function parseLosslessJson(text: string, integerLiteralsOnly = false): unknown {
+  // Without an exponent or a 16-digit integer part a JSON number cannot
+  // overflow the safe-integer range. Matches inside strings only cost a slow parse.
+  // Strict inputs still check the spelling of *every* numeric literal.
+  if (!integerLiteralsOnly && !/(?:^|[[,:])\s*-?(?:\d{16}|\d+(?:\.\d+)?[Ee])/.test(text))
+    return JSON.parse(text);
   return JSON.parse(
     text,
     (_key: string, value: unknown, context?: { source?: string }): unknown => {

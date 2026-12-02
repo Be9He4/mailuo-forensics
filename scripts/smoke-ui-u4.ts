@@ -536,7 +536,10 @@ try {
   const actionPositions = await firstHit
     .locator('.hit-actions button')
     .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
-  assert.equal(actionPositions.length, 4);
+  // EX03 adds the investigation basket alongside (not instead of) the four U4 actions.
+  for (const name of ['查看命中', '在目录中定位', '加入批量清单', '加入调查篮', '添加书签'])
+    await expect(firstHit.getByRole('button', { name, exact: true })).toBeVisible();
+  assert.equal(actionPositions.length, 5);
   assert.equal(new Set(actionPositions).size, 1, 'Search hit actions share one line');
   const searchRows = await fullyVisibleRows(
     dock.locator('.search-table-wrap'),

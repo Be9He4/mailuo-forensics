@@ -611,6 +611,7 @@ function handleMenuAction(actionId: string) {
         <pre class="mono">{{ JSON.stringify(listing.engine, null, 2) }}</pre>
       </section>
       <div class="table-footer-actions">
+        <slot name="analysis" />
         <button class="button small" :disabled="!page || browseBusy" @click="emit('prevPage')">
           上一页
         </button>

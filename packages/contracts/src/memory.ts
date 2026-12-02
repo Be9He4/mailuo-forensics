@@ -168,6 +168,10 @@ export const memoryArtifact = z
       ref.nodeId !== target.imageId ||
       ref.rowIndex !== target.rowIndex ||
       ref.evidenceId !== undefined ||
+      ref.recordKeys?.virtualAddress !== row.virtualAddress ||
+      ref.recordKeys?.physicalAddress !== row.physicalAddress ||
+      ref.recordKeys?.engineOffset !== row.engineOffset ||
+      ref.recordKeys?.rendererTreePath !== row.rawTreePath?.join('.') ||
       (row.fileOffset === undefined) !== (row.byteLength === undefined) ||
       (row.fileOffset === undefined
         ? ref.basis !== 'logical-only'

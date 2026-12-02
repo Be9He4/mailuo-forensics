@@ -41,6 +41,8 @@ export interface CaseLookup {
 /** Original text is always used for the record digest; projection only feeds summary fields. */
 export type DeliverySourceRow = import('@contracts').DeliveryRows['records'][number] & {
   projectedText?: string;
+  /** SHA-256 of the same stored UTF-8 text, when available without transcoding. */
+  recordSha256?: string;
 };
 export interface DeliveryRepository {
   visitDeliveryRows(
@@ -475,4 +477,30 @@ export interface MemoryStorePort {
   ): Promise<import('@contracts').MemoryIndex>;
   writeResult(result: import('@contracts').MemoryResult): Promise<void>;
   readResult(run: import('@contracts').MemoryRunRecord): Promise<import('@contracts').MemoryResult>;
+}
+
+export interface AssistantProviderPort {
+  readonly destination: string;
+  prepare(
+    kind: import('@contracts').AssistantKind,
+    rows: import('@contracts').AssistantRow[],
+  ): string;
+  generate(
+    body: string,
+    signal: AbortSignal,
+    consumeConfirmation?: () => boolean,
+  ): Promise<{
+    result: import('@contracts').AssistantResult;
+    model: string;
+    providerVersion: string;
+  }>;
+}
+export interface AssistantStorePort {
+  read(caseId: string): Promise<import('@contracts').AssistantDocument>;
+  update(
+    caseId: string,
+    change: (
+      doc: import('@contracts').AssistantDocument,
+    ) => Promise<import('@contracts').AssistantDocument> | import('@contracts').AssistantDocument,
+  ): Promise<import('@contracts').AssistantDocument>;
 }

@@ -1,3 +1,4 @@
+import { assistantProvenance } from './assistant';
 import { z } from 'zod';
 import { wechatRowTarget, type WechatRowTarget, type WechatRow, type WechatRun } from './wechat-workflow';
 import { memoryTarget, type MemoryArtifact, type MemoryTarget } from './memory';
@@ -104,6 +105,8 @@ export const investigationNote = noteInput.extend({
   id,
   createdAt: date,
   updatedAt: date,
+  origin: z.literal('assistant-reviewed').optional(),
+  assistant: assistantProvenance.optional(),
   history: z
     .array(
       z.strictObject({
@@ -136,7 +139,7 @@ const tagInput = z.strictObject({
   description: z.string().max(512),
 });
 export const caseTag = tagInput.extend({ id });
-export const investigationTab = z.enum(['basket', 'notes', 'tags', 'reports']);
+export const investigationTab = z.enum(['basket', 'notes', 'tags', 'reports', 'assistant']);
 export const investigationView = z.strictObject({ tab: investigationTab });
 export const investigationDocument = z
   .strictObject({

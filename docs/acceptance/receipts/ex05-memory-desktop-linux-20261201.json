@@ -23,6 +23,7 @@
   "cancellation": true,
   "jsonManifest": true,
   "basketAndSynthesis": true,
+  "builtinHashTextCorrelation": true,
   "persistedRunCount": 3,
   "date": "2026-12-01",
   "environment": "Linux / WSLg",

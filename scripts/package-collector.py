@@ -52,6 +52,27 @@ def verify_worker(path, expected):
             raise ValueError("锁定文件不是 Windows x64 Console PE")
 
 
+def build_payload(staged, worker, content):
+    """Build only the collector allowlist. Caller owns the empty private directory."""
+    raw = json.dumps(content, ensure_ascii=False, indent=2) + "\n"
+    env = dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0", GOFLAGS="",
+               GOTOOLCHAIN="local", GOPROXY="off", GOSUMDB="off", GOWORK="off")
+    target = staged / WORKER
+    shutil.copyfile(worker, target)
+    verify_worker(target, content["worker"]["sha256"])
+    subprocess.run(["go", "build", "-trimpath", "-buildvcs=false",
+                    "-o", str(staged / "MailuoCollector.exe"), "."],
+                   cwd=APP, env=env, check=True)
+    (staged / "collector-manifest.json").write_text(raw, encoding="utf-8")
+    for source in (ROOT / "LICENSE", ROOT / "THIRD_PARTY_NOTICES.md", APP / "README.md"):
+        shutil.copyfile(source, staged / source.name)
+    shutil.copyfile(ROOT / "third-party/LovelyWinInspect/LICENSE", staged / "LICENSE.LovelyWinInspect")
+    goroot = Path(subprocess.check_output(["go", "env", "GOROOT"], cwd=APP, env=env, text=True).strip())
+    shutil.copyfile(goroot / "LICENSE", staged / "LICENSE.Go")
+    if (goroot / "PATENTS").is_file():
+        shutil.copyfile(goroot / "PATENTS", staged / "PATENTS.Go")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest-only", action="store_true", help="只打印锁定清单，不复制或构建")
@@ -70,25 +91,10 @@ def main():
     if os.path.lexists(final) or os.path.lexists(archive):
         raise ValueError(f"发布目录或 ZIP 已存在：{final}")
     final.parent.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0", GOFLAGS="",
-               GOTOOLCHAIN="local", GOPROXY="off", GOSUMDB="off", GOWORK="off")
     with tempfile.TemporaryDirectory(prefix=".collector-release-", dir=final.parent) as temp:
         staged = Path(temp) / final.name
         staged.mkdir()
-        target = staged / WORKER
-        shutil.copyfile(worker, target)
-        verify_worker(target, content["worker"]["sha256"])
-        subprocess.run(["go", "build", "-trimpath", "-buildvcs=false",
-                        "-o", str(staged / "MailuoCollector.exe"), "."],
-                       cwd=APP, env=env, check=True)
-        (staged / "collector-manifest.json").write_text(raw, encoding="utf-8")
-        for source in (ROOT / "LICENSE", ROOT / "THIRD_PARTY_NOTICES.md", APP / "README.md"):
-            shutil.copyfile(source, staged / source.name)
-        shutil.copyfile(ROOT / "third-party/LovelyWinInspect/LICENSE", staged / "LICENSE.LovelyWinInspect")
-        goroot = Path(subprocess.check_output(["go", "env", "GOROOT"], cwd=APP, env=env, text=True).strip())
-        shutil.copyfile(goroot / "LICENSE", staged / "LICENSE.Go")
-        if (goroot / "PATENTS").is_file():
-            shutil.copyfile(goroot / "PATENTS", staged / "PATENTS.Go")
+        build_payload(staged, worker, content)
         staged_zip = Path(temp) / archive.name
         with zipfile.ZipFile(staged_zip, mode="x", compression=zipfile.ZIP_DEFLATED) as out:
             for file in sorted(staged.iterdir()):

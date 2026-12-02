@@ -1,4 +1,5 @@
 import type {
+  AssistantProvenance,
   InvestigationCapture,
   InvestigationChange,
   InvestigationDocument,
@@ -172,7 +173,10 @@ export class InvestigationService {
     return this.store.update(caseId, (doc) => {
       signal?.throwIfAborted();
       const now = this.now();
-      return targets.reduce((current, target, i) => this.append(current, target, captures[i]!, now), doc);
+      return targets.reduce(
+        (current, target, i) => this.append(current, target, captures[i]!, now),
+        doc,
+      );
     });
   }
   addSynthesis(
@@ -220,6 +224,48 @@ export class InvestigationService {
         },
       ],
     };
+  }
+  addReviewedNote(
+    caseId: string,
+    input: {
+      title: string;
+      text: string;
+      itemIds: string[];
+      stamps: [string, string][];
+      assistant: AssistantProvenance;
+    },
+  ) {
+    return this.store.update(caseId, (doc) => {
+      const stamps = new Map(input.stamps);
+      invariant(
+        input.itemIds.length &&
+          input.itemIds.every((id) =>
+            doc.items.some((r) => r.id === id && stamps.get(id) === r.sourceDigest),
+          ),
+        'ASSISTANT_UNGROUNDED',
+        '调查篮引用已移除或变化，不能写入笔记',
+      );
+      invariant(doc.notes.length < 500, 'INVESTIGATION_LIMIT', '最多保存 500 篇调查笔记');
+      const now = input.assistant.reviewedAt;
+      return {
+        ...doc,
+        notes: [
+          ...doc.notes,
+          {
+            id: input.assistant.draftId,
+            title: input.title,
+            markdown: input.text,
+            itemIds: input.itemIds,
+            tagIds: [],
+            createdAt: now,
+            updatedAt: now,
+            history: [],
+            origin: 'assistant-reviewed',
+            assistant: input.assistant,
+          },
+        ],
+      };
+    });
   }
   recordExport(
     receipt: ReportExportReceipt,

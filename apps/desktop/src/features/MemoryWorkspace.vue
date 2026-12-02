@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiOperationError from '../ui/UiOperationError.vue';
 import { ArrowLeft, Cpu, FilePlus2, ScanLine } from '@lucide/vue';
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import {
@@ -16,8 +17,9 @@ import {
   type MemoryRunInput,
   type MemoryRunRecord,
 } from '@contracts';
+import UiDialog from '../ui/UiDialog.vue';
 import { bridge, invoke } from '../lib/bridge';
-import { formatBytesDisplay } from '../lib/format';
+import { formatBytesDisplay, formatDisplayTime } from '../lib/format';
 
 const props = defineProps<{
   caseId: string;
@@ -42,9 +44,9 @@ const rows = shallowRef<MemoryArtifact[]>([]);
 const selected = shallowRef<MemoryArtifact>();
 const added = ref(new Set<string>());
 const busy = ref(false);
-const error = ref('');
+const error = ref<unknown>('');
 const notice = ref('');
-const cancelling = ref('');
+const cancelling = ref(''), confirmCancel = ref('');
 const exportFormat = ref<'json' | 'csv'>('json');
 const detail = ref<HTMLElement>();
 const image = computed(() => index.value?.images.find((i) => i.id === imageId.value));
@@ -69,7 +71,7 @@ const states = {
 const labels = {
   builtin: '内置只读检视',
   volatility3: 'Volatility 3',
-  'lovelycarve-lc107': 'LovelyCarve · LC-107',
+  'lovelycarve-lc107': 'LovelyCarve · 磁盘解锁线索',
 };
 const pluginLabels: Record<MemoryPlugin, string> = {
   'ioc-scan': '字符串与 IOC 候选',
@@ -83,12 +85,12 @@ const pluginLabels: Record<MemoryPlugin, string> = {
   malfind: '可疑内存区域',
   hivelist: '注册表 Hive',
 };
-const date = (iso: string) => new Date(iso).toLocaleString();
+const date = formatDisplayTime;
 let alive = true;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let rowRequest = 0;
 const fail = (e: unknown) => {
-  if (alive) error.value = e instanceof Error ? e.message : String(e);
+  if (alive) error.value = e;
 };
 async function perform(action: () => Promise<void>) {
   if (busy.value) return;
@@ -319,7 +321,7 @@ function exportRows() {
       </div>
     </header>
 
-    <p v-if="error" class="memory-error" role="alert">{{ error }}</p>
+    <UiOperationError v-if="error" :cause="error" />
     <p v-if="notice" class="memory-notice" role="status">{{ notice }}</p>
 
     <div class="memory-body">
@@ -337,7 +339,7 @@ function exportRows() {
           <p v-else class="muted">尚未登记。登记时会流式计算整份镜像的 SHA-256。</p>
           <template v-if="image">
             <div class="memory-format">
-              <strong>{{ image.format }}</strong
+              <strong>{{ image.format === 'raw' ? 'RAW' : image.format }}</strong
               ><span>{{ formatBytesDisplay(image.size) }}</span>
             </div>
             <dl class="memory-data">
@@ -379,10 +381,16 @@ function exportRows() {
             <div>
               <strong>{{ labels[engine.id] }}</strong
               ><span :class="{ unavailable: engine.state === 'unavailable' }">{{
-                engine.state === 'available' ? '可用' : '不可用'
+                engine.state === 'available' ? '可用' : '未就绪'
               }}</span>
             </div>
-            <p class="muted">{{ engine.detail }}</p>
+            <template v-if="engine.state === 'unavailable'">
+              <p>{{ engine.id === 'volatility3'
+                ? '未检测到可用的 Volatility 3。若尚未安装，请安装后重新探测。'
+                : '当前引擎不可用，请检查安装与所需组件后重新探测。' }}</p>
+              <details><summary>查看探测诊断</summary><pre>{{ engine.detail }}</pre></details>
+            </template>
+            <p v-else class="muted">{{ engine.detail }}</p>
             <small v-if="engine.version">版本 {{ engine.version }}</small>
           </div>
         </section>
@@ -401,7 +409,7 @@ function exportRows() {
                   :value="type"
                   :disabled="!choices.has(type)"
                 >
-                  {{ pluginLabels[type] }} · {{ type }}
+                  {{ pluginLabels[type] }}
                 </option>
               </select>
             </label>
@@ -468,12 +476,12 @@ function exportRows() {
                 class="button"
                 type="button"
                 :disabled="busy || !!cancelling"
-                @click="cancel"
+                @click="confirmCancel = active.id"
               >
                 取消分析
               </button>
               <span v-if="active" class="muted" aria-live="polite"
-                >{{ states[active.state] }} · {{ active.input.plugin }}</span
+                >{{ states[active.state] }} · {{ pluginLabels[active.input.plugin] }}</span
               >
             </div>
           </form>
@@ -487,7 +495,7 @@ function exportRows() {
               >分析运行
               <select class="input" :value="runId" :disabled="busy" @change="switchRun">
                 <option v-for="item in runs" :key="item.id" :value="item.id">
-                  {{ item.input.plugin }} · {{ states[item.state] }} · {{ date(item.queuedAt) }}
+                  {{ pluginLabels[item.input.plugin] }} · {{ states[item.state] }} · {{ date(item.queuedAt) }}
                 </option>
               </select>
             </label>
@@ -607,6 +615,10 @@ function exportRows() {
         <p class="muted">登记后可查看格式与地址段。无需 Volatility，即可从有界字符串扫描开始。</p>
       </section>
     </div>
+    <UiDialog v-if="confirmCancel && confirmCancel === active?.id" title="停止本次分析？" danger confirm-label="确认取消"
+      @dismiss="confirmCancel = ''" @confirm="confirmCancel = ''; cancel()">
+      <template #description>保留本次运行记录。要取得完整结果，需要重新运行分析。</template>
+    </UiDialog>
   </section>
 </template>
 
@@ -809,7 +821,7 @@ function exportRows() {
 .memory-workspace > .memory-notice {
   margin-bottom: 0.75rem;
 }
-@media (max-width: 960px) {
+@media (max-width: 1050px) {
   .memory-body {
     grid-template-columns: minmax(0, 1fr);
   }

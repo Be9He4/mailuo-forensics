@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import {
   Activity,
   FileText,
@@ -119,8 +119,25 @@ const highlight = (index: number) =>
   active.value === 'result' ||
   props.selected === index ||
   graph.value.nodes.find((n) => n.id === active.value)?.indices.includes(index);
-const short = (text: string) =>
-  Array.from(text).length > 17 ? Array.from(text).slice(0, 16).join('') + '…' : text;
+const svg = ref<SVGSVGElement>();
+const viewScale = ref(1);
+let observer: ResizeObserver | undefined;
+onMounted(() => {
+  observer = new ResizeObserver(() => { viewScale.value = svg.value?.getScreenCTM()?.a || 1; });
+  observer.observe(svg.value!);
+});
+onBeforeUnmount(() => observer?.disconnect());
+const labelSize = computed(() => Math.max(13, 12.1 / (viewScale.value * zoom.value)));
+function short(text: string) {
+  let width = 0, prefix = '';
+  for (const char of text) {
+    width += char.charCodeAt(0) > 127 ? 1 : 0.72;
+    if ((width + 1) * labelSize.value > 135) return prefix + '…';
+    prefix += char;
+  }
+  return prefix;
+}
+const focusedTitle = computed(() => graph.value.nodes.find(n => n.id === active.value)?.title);
 </script>
 
 <template>
@@ -156,7 +173,7 @@ const short = (text: string) =>
       </div>
     </header>
     <svg
-      viewBox="0 0 752 292"
+      ref="svg" viewBox="0 0 752 292"
       aria-label="拖动空白平移；选择节点查看关联来源"
       @pointerdown="start"
       @pointermove="move"
@@ -193,10 +210,11 @@ const short = (text: string) =>
           <title>{{ node.title }}</title>
           <rect width="172" height="34" rx="5" />
           <component :is="kinds[node.kind].icon" :size="15" x="9" y="10" />
-          <text x="31" y="22">{{ short(node.title) }}</text>
+          <text x="31" y="22" :style="{fontSize: labelSize + 'px'}">{{ short(node.title) }}</text>
         </g>
       </g>
     </svg>
+    <p v-if="focusedTitle" class="graph-foot" role="status">所选节点：{{ focusedTitle }}</p>
     <p class="graph-foot">
       点选节点查看来源 · 拖动空白平移
       <span v-if="result.conflict">· 虚线表示冲突，来源保持分离</span>
@@ -287,6 +305,7 @@ const short = (text: string) =>
   fill: var(--text);
 }
 .graph-foot {
+  overflow-wrap: anywhere;
   padding: 6px 12px;
   margin: 0;
   color: var(--text-2);

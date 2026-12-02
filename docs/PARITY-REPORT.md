@@ -33,7 +33,16 @@
 | EX02 [综合研判](acceptance/EX02-SYNTHESIS.md) | Linux／WSLg 两个合成 NTFS 与 WI 报告，验证精确时间归并、未知时区、关联冲突、引用、导出和迟到响应丢弃。Windows 需配对支持只读 `timeline get` 参数的 CLI。 |
 | EX03 [调查工作区与报告](acceptance/EX03-INVESTIGATION-REPORTS.md) | Linux／WSLg 通过调查篮、跨来源回跳、笔记、三种导出及清单、重启，原件不变。离线报告需在原案件用定位码回跳；Windows 待桌面闭环。 |
 | EX04 [自动工作流](acceptance/EX01-EX04-WECHAT-WORKFLOWS.md) | Linux／WSLg 验证微信流程、取消、重开及 NTFS 初筛；已导入 WI 报告后，Linux 的 W3 步骤因平台受限失败，依赖步骤跳过。Windows x64 须用锁定 W3 Worker 验证研判、关联与草稿。 |
-| EX05 [离线内存分析](USER-GUIDE.md#检查离线内存镜像) | Linux 合成验证 RAW／LiME／ELF64 Core／PAGEDU64／PAGEDUMP、ASCII／UTF-16LE、IOC、Volatility 协议与取消、精确地址、持久化、EX02／EX03 和带清单导出。真实 Volatility 3 2.28.2 验证探针及缺符号拒绝；真实 LovelyCarve 1.2.0 对合成磁盘和镜像验证 LC-107。[WSLg Electron 45.0.0 回执](acceptance/receipts/ex05-memory-desktop-linux-20261201.json)覆盖双引擎、取消、入篮回跳、研判、重启与 680 px 深浅主题。休眠格式仅识别签名；带匹配符号的真实镜像、大镜像负载和 Windows x64 未验。 |
+| EX05 [离线内存分析](USER-GUIDE.md#检查离线内存镜像) | Linux 合成验证 RAW／LiME／ELF64 Core／PAGEDU64／PAGEDUMP、ASCII／UTF-16LE、精确地址与取消。WI 报告、独立进程数组和定位矛盾的结果均被拒绝；原始镜像内的报告片段仍可检视。内置 IOC 对照 WI 记录及合成 NTFS 文件的实算摘要，哈希文本命中只列为弱线索。真实 Volatility 3 2.28.2 验证探针及缺符号拒绝；真实 LovelyCarve 1.2.0 对合成磁盘和镜像验证 LC-107。[WSLg Electron 45.0.0 回执](acceptance/receipts/ex05-memory-desktop-linux-20261201.json)覆盖内置及合成 Volatility 分析、取消、入篮回跳、研判、带清单导出、重启与 680 px 深浅主题。休眠格式仅识别签名；带匹配符号的真实镜像、大镜像负载和 Windows x64 未验。 |
+| EX06 [受控智能辅助](USER-GUIDE.md#用智能辅助起草调查笔记) | Linux 验证固定摘要与脱敏、回环 HTTP、外部模式的本机 TLS 测试端点、逐次确认与重放拒绝、取消、超时、响应上限、非 JSON、伪造引用、失效引用与草稿损坏拒绝。重开后复核笔记与来源信息留存；合成检材和原 WI 报告 SHA-256 不变。[WSLg Electron 45.0.0 回执](acceptance/receipts/ex06-assistant-desktop-linux-20261201.json)：离线与回环各完成三类草稿、编辑和采纳，任务建议可转入 EX04 而不启动任务，外发确认可取消。680 px 深浅主题零横向溢出、零页面异常。未向公网发送案件数据；真实模型质量与 Windows x64 未验。 |
+
+EX06 复验：`pnpm check` 构建后运行 `pnpm test:assistant:desktop`。协议 peer 只在 `tests/assistant-peer.ts`；`tests/assistant.test.ts` 的远端正例使用临时证书与回环 TLS，不需外部服务或真实凭据。该正例需要 OpenSSL 命令及支持测试 CA 的 Node；缺少时单列跳过。
+
+EX05 复验：运行 `pnpm check`，再运行 `pnpm test:memory:desktop`。要在测试中启用真实引擎，将 `MAILUO_EX05_REAL_VOL` 和 `MAILUO_EX05_REAL_LC` 分别指向本机 Volatility 与固定 LovelyCarve CLI，并将 `MAILUO_FIXTURE_PYTHON` 指向含 cryptography、PyCryptodome 的夹具环境。桌面冒烟始终使用合成 Volatility peer。
+
+## Windows 装配配置与正式验收
+
+[发布操作手册](RELEASE-RUNBOOK.md)区分标准、完整、独立采集端三档。Linux 可验证实际 ASAR 解包、合成 ZIP、安装文件清单与拒错逻辑。目标机仍须构建并批准新版原生程序，以最终签名包验收，以下门槛不变。
 
 ## 正式 Windows 发布前的外部清零清单
 

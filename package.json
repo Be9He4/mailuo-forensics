@@ -106,9 +106,11 @@
     "acceptance:check": "node scripts/acceptance-python.mjs scripts/acceptance.py",
     "acceptance:report": "node scripts/acceptance-python.mjs scripts/acceptance.py --report",
     "acceptance:release": "node scripts/acceptance-python.mjs scripts/acceptance.py --release",
+    "test:release-assembly": "node scripts/acceptance-python.mjs tests/release_assembly_test.py",
     "test:acceptance": "node scripts/acceptance-python.mjs tests/acceptance_registry_test.py",
     "test:investigation:native": "node --import tsx scripts/verify-investigation-native.ts",
     "test:investigation:desktop": "node --import tsx scripts/smoke-investigation-reports-desktop.ts",
+    "test:assistant:desktop": "node --import tsx scripts/smoke-assistant-desktop.ts",
     "test:memory:desktop": "node --import tsx scripts/smoke-memory-desktop.ts"
   },
   "dependencies": {
@@ -120,6 +122,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@electron/asar": "4.0.1",
     "@types/node": "24.10.0",
     "@vitejs/plugin-vue": "6.0.10",
     "electron": "45.0.0",

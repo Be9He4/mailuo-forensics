@@ -11,9 +11,10 @@ from urllib.parse import unquote, urlsplit
 
 from acceptance import ROOT, digest, load_json, release_ready, validate, workspace_file
 from upstream_patches import verify_patches
+import release_layout as layout
 
 NAVIGATION = ('README.md', 'docs/STATUS.md', 'docs/USER-GUIDE.md', 'docs/DEVELOPER-GUIDE.md',
-              'docs/PARITY-REPORT.md', 'docs/acceptance/README.md', 'docs/acceptance/REPORT.md')
+              'docs/PARITY-REPORT.md', 'docs/RELEASE-RUNBOOK.md', 'docs/acceptance/README.md', 'docs/acceptance/REPORT.md')
 EXTERNAL = (
     ('windows-distribution', ('P0-04', 'P1-12'), '签名安装包、便携包、完整原生依赖及独立采集端'),
     ('clean-windows', ('P0-04', 'P0-08', 'P1-12'), '干净 Windows 10/11：安装、运行、卸载及回退'),
@@ -21,18 +22,14 @@ EXTERNAL = (
     ('recognition', ('P0-04',), '完整 QR／OCR 构建和已知内容启用态验收'),
     ('windows-soak', ('P0-09',), '修复后 Windows 8 小时／240 轮浸泡'),
 )
-WINDOWS_NATIVE = {
-    'collectorArtifact': 'LovelyWinInspect.exe',
-    'offlineWorkerArtifact': 'LovelyWinInspectWorker.exe',
-    'responseArtifact': 'LovelyWinInspectResponse.exe',
-    'fileAttributesArtifact': 'file-attributes.exe',
-}
+WINDOWS_NATIVE = layout.BASELINE
 LINK = re.compile(r'!?\[[^\]\n]+\]\(<?([^\s)>]+)>?(?:\s+"[^"]*")?\)')
 HEADING = re.compile(r'^ {0,3}#{1,6}\s+(.+?)\s*#*$', re.M)
 ANCHOR = re.compile(r'<a\s+(?:id|name)=["\']([^"\']+)["\']', re.I)
 
 
 def check_baseline(lock, notices):
+    layout.check_provenance(lock)
     sources = {row['name']: row for row in lock['sources']}
     if len(sources) != len(lock['sources']) or sources.keys() != {'LovelyCarve', 'LovelyWinInspect'}:
         raise ValueError('fixed native source inventory changed')
@@ -126,38 +123,45 @@ class RendererIndex(HTMLParser):
 
 def check_build(directory):
     def require_file(path):
+        layout.plain(directory / path)
         file = workspace_file(directory, path)
         if file is None or not file.stat().st_size:
             raise ValueError(f'missing or empty core build artifact: {path}')
         return file
 
-    paths = ['main.cjs', 'preload.cjs', 'renderer/index.html',
+    paths = ['main.cjs', 'preload.cjs', 'renderer/index.html', 'renderer/rich-preview.html',
              'renderer/file-viewer/flyfish-viewer-assets.json']
-    _, _, index_file, manifest_file = [require_file(path) for path in paths]
-    index = RendererIndex()
-    index.feed(index_file.read_text(encoding='utf-8'))
-    if not index.scripts:
-        raise ValueError('renderer index has no script entry')
-    for asset in index.assets:
-        parsed = urlsplit(asset)
-        if parsed.scheme or parsed.netloc or not parsed.path:
-            raise ValueError(f'invalid renderer build asset: {asset}')
-        relative = Path(unquote(parsed.path).lstrip('/'))
-        if relative.anchor or '..' in relative.parts:
-            raise ValueError(f'invalid renderer build asset: {asset}')
-        require_file((Path('renderer') / relative).as_posix())
+    _, _, main, preview, manifest_file = [require_file(path) for path in paths]
+
+    def entries(document):
+        index = RendererIndex()
+        index.feed(document.read_text(encoding='utf-8'))
+        if not index.scripts:
+            raise ValueError(f'{document.name}: renderer index has no script entry')
+        for asset in index.assets:
+            parsed = urlsplit(asset)
+            if parsed.scheme or parsed.netloc or not parsed.path:
+                raise ValueError(f'invalid renderer build asset: {asset}')
+            relative = Path(unquote(parsed.path).lstrip('/'))
+            if relative.anchor or '..' in relative.parts:
+                raise ValueError(f'invalid renderer build asset: {asset}')
+            require_file((Path('renderer') / relative).as_posix())
+        return len(index.assets)
+
+    main_entries, preview_entries = entries(main), entries(preview)
     viewer_root = manifest_file.parent.resolve()
     required = [entry for group in load_json(manifest_file)['rendererAssetManifests']
                 for entry in group['assets'] if entry['required']]
     if not required:
         raise ValueError('viewer manifest has no required assets')
     for asset in required:
-        target = (viewer_root / asset['defaultPath']).resolve()
+        target = layout.plain(viewer_root / asset['defaultPath']).resolve()
         valid = (target.is_dir() and any(target.iterdir()) if asset['kind'] in ('directory', 'wasm-directory')
                  else target.is_file() and target.stat().st_size > 0)
         if not target.is_relative_to(viewer_root) or not valid:
             raise ValueError(f"missing or invalid offline viewer asset: {asset['defaultPath']}")
-    return {'coreFiles': paths, 'rendererEntries': len(index.assets), 'requiredViewerAssets': len(required)}
+    return {'coreFiles': paths, 'rendererEntries': main_entries, 'richPreviewEntries': preview_entries,
+            'requiredViewerAssets': len(required)}
 
 
 def check_native_artifacts(root, build, lock):
@@ -167,6 +171,7 @@ def check_native_artifacts(root, build, lock):
         paths = (('lockedSource', root, record['path']), ('staged', build, 'native/win32-x64/' + name))
         result = {}
         for field, directory, relative in paths:
+            layout.plain(directory / relative)
             path = workspace_file(directory, relative)
             if path is None and ((directory / relative).exists() or (directory / relative).is_symlink()):
                 raise ValueError(f'invalid locked artifact path: {directory / relative}')
@@ -195,10 +200,21 @@ def main():
     lock = load_json(ROOT / 'baseline.lock.json')
     notices = (ROOT / 'THIRD_PARTY_NOTICES.md').read_text(encoding='utf-8')
     check_baseline(lock, notices)
-    directory = args.build_dir.resolve()
+    directory = layout.plain(args.build_dir)
+    spec, config = layout.config(lock)
+    pending = {profile: layout.inputs(spec, lock, profile, None, True)[1]
+               for profile in spec['profiles']}
     build = check_build(directory)
     native_artifacts, wechat_helpers = check_native_artifacts(ROOT, directory, lock)
     errors, historical = check_links()
+    expected = ('acceptance/EX01-EX04-WECHAT-WORKFLOWS.md', 'acceptance/EX02-SYNTHESIS.md',
+                'acceptance/EX03-INVESTIGATION-REPORTS.md', 'acceptance/EX01-EX04-WECHAT-WORKFLOWS.md',
+                'USER-GUIDE.md#检查离线内存镜像', 'USER-GUIDE.md#用智能辅助起草调查笔记')
+    parity = markdown_prose(ROOT / 'docs/PARITY-REPORT.md')
+    for i, target in enumerate(expected, 1):
+        rows = re.findall(rf'^\| EX{i:02} .*$', parity, re.M)
+        if len(rows) != 1 or target not in LINK.findall(rows[0]):
+            errors.append(f'EX{i:02} missing parity documentation index: {target}')
     data = load_json(ROOT / 'docs/acceptance/register.json')
     errors.extend(validate(data))
     if errors:
@@ -206,6 +222,7 @@ def main():
     gate_status = {row['id']: row['status'] for row in data['gates']}
     print(json.dumps(dict(
         preflightPassed=True, releaseAccepted=release_ready(data, errors), localPatches=len(lock['localPatches']),
+        profiles=list(spec['profiles']), asarUnpack=config['asarUnpack'], pendingReleaseInputs=pending,
         build=build, lockedNativeArtifacts=native_artifacts, stagedWeChatHelpers=wechat_helpers,
         externalBlockers=[dict(id=id_, gates=gates, evidence=description)
                           for id_, gates, description in EXTERNAL if any(gate_status[g] != 'accepted' for g in gates)],

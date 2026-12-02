@@ -114,16 +114,10 @@ async function probe(file: FileHandle, size: bigint, raw: boolean, signal: Abort
   const warnings: string[] = [];
   const bytes = await exact(file, Number(size < 8192n ? size : 8192n), 0n);
   const signature = bytes.subarray(0, 8).toString('latin1');
-  const prefix = bytes.toString('utf8').trimStart();
   invariant(
-    !signature.startsWith('MDMP') &&
-      !(
-        prefix.startsWith('{') &&
-        (/"tool"\s*:\s*"LovelyWinInspect/i.test(prefix) ||
-          (/"processes"\s*:/.test(prefix) && /"lookback_days"\s*:/.test(prefix)))
-      ),
+    !signature.startsWith('MDMP'),
     'MEMORY_SOURCE_NOT_IMAGE',
-    'WI 报告与进程小型转储不是此工作台接受的离线内存镜像',
+    '进程小型转储不是此工作台接受的离线内存镜像',
   );
 
   const segment = (
@@ -287,6 +281,61 @@ async function probe(file: FileHandle, size: bigint, raw: boolean, signal: Abort
   return { format, header, segments, warnings };
 }
 
+// Recognize process inventories as text (including truncated reports), not fragments in RAM.
+// Reuse the hash pass: report keys can be reordered or far beyond the header.
+function processInventory() {
+  let decoder: TextDecoder | undefined;
+  let possible = true,
+    started = false,
+    tail = '',
+    marker = false;
+  return {
+    observe(chunk: Buffer) {
+      if (!possible) return;
+      try {
+        if (!decoder) {
+          const bom = chunk.length >= 2 ? chunk.readUInt16BE(0) : 0;
+          decoder = new TextDecoder(
+            bom === 0xfffe ? 'utf-16le' : bom === 0xfeff ? 'utf-16be' : 'utf-8',
+            { fatal: true },
+          );
+        }
+        const text = decoder.decode(chunk, { stream: true });
+        // Unescaped control bytes cannot occur anywhere in a JSON document.
+        if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text)) {
+          possible = false;
+          return;
+        }
+        const content = text.trim();
+        if (!content) return;
+        if (!started) {
+          started = content[0] === '{' || content[0] === '[';
+          if (!started) {
+            possible = false;
+            return;
+          }
+        }
+        if (!marker) {
+          const window = tail + text;
+          marker = /LovelyWinInspect|"(?:processes|pid|process_id)"/i.test(window);
+          tail = window.slice(-16);
+        }
+      } catch {
+        possible = false;
+      }
+    },
+    isDocument() {
+      if (!possible || !marker || !decoder) return false;
+      try {
+        decoder.decode();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
 export async function inspectMemory(
   path: string,
   raw: boolean,
@@ -305,6 +354,7 @@ export async function inspectMemory(
     const source = identity(await file.stat({ bigint: true }));
     const head = await probe(file, size, raw, signal);
     const hash = createHash('sha256');
+    const document = head.format === 'raw' || head.format === 'unknown' ? processInventory() : null;
     for (let position = 0n; position < size; ) {
       signal.throwIfAborted();
       const chunk = await exact(
@@ -313,8 +363,14 @@ export async function inspectMemory(
         position,
       );
       hash.update(chunk);
+      document?.observe(chunk);
       position += BigInt(chunk.length);
     }
+    invariant(
+      !document?.isDocument(),
+      'MEMORY_SOURCE_NOT_IMAGE',
+      '检测到报告或进程清单文本，不能登记为内存镜像。WI 报告请从采集报告入口导入。',
+    );
     return {
       ...head,
       source,

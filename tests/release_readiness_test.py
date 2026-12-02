@@ -30,6 +30,8 @@ class ReleaseReadinessTests(unittest.TestCase):
         self.put('main.cjs', '// main')
         self.put('preload.cjs', '// preload')
         self.put('renderer/index.html', '<script src="./assets/app.js"></script>')
+        self.put('renderer/rich-preview.html', '<script src="./assets/preview.js"></script>')
+        self.put('renderer/assets/preview.js', '// viewer')
         entry = self.put('renderer/assets/app.js', '// app')
         self.put('renderer/file-viewer/flyfish-viewer-assets.json', json.dumps({
             'rendererAssetManifests': [{'assets': [

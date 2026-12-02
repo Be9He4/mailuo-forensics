@@ -1,0 +1,7 @@
+{
+  "applicationArchive": "resources/app.asar",
+  "appFiles": ["package.json", "baseline.lock.json", "docs/generated/capabilities.json", "dist/main.cjs", "dist/preload.cjs", "dist/renderer"],
+  "asarUnpack": ["dist/native"],
+  "electronExecutable": "Mailuo.exe",
+  "installerTemplate": "build/windows-installer.iss"
+}

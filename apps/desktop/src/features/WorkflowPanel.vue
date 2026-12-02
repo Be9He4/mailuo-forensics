@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiOperationError from '../ui/UiOperationError.vue';
 import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue';
 import { GitBranch, Play, X } from '@lucide/vue';
 import {
@@ -11,6 +12,7 @@ import {
   type WorkflowStep,
   type WorkflowTemplate,
 } from '@contracts';
+import { formatDisplayTime } from '../lib/format';
 import { invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import UiDialog from '../ui/UiDialog.vue';
@@ -36,9 +38,10 @@ const chosenReport = computed(
 const selection = ref('');
 const detail = computed(() => runs.value.find((run) => run.id === selection.value));
 const shown = computed(() => runs.value.slice(0, props.compact ? 5 : 8));
+const confirmCancel = ref(false);
 const starting = ref(false),
   cancelling = ref(false),
-  error = ref('');
+  error = ref<unknown>('');
 const key = ref(''),
   keyword = ref(''),
   preset = ref<3 | 4>(4);
@@ -51,9 +54,14 @@ const stateLabel: Record<WorkflowStep['state'], string> = {
   skipped: '已跳过',
   cancelled: '已取消',
 };
+const artifactLabels: Record<string, string> = {
+  evidence:'检材',platform:'平台识别',index:'文件索引','source-sha256':'源文件 SHA-256',timeline:'时间线',
+  'wi-report':'原始采集报告','wi-analysis':'离线研判',correlation:'跨来源关联','report-draft':'调查草稿',
+  'wechat-candidates':'数据库候选','wechat-copy':'分析副本','wechat-statistics':'微信记录统计','investigation-item':'调查篮引用',
+};
 const explanations = {
   triage: '只读打开 → 识别平台 → 建立索引 → 源文件校验 → NTFS 时间线',
-  'windows-report': '核验本案报告 → W3 离线研判 → 跨检材关联 → 调查草稿',
+  'windows-report': '核验本案报告 → 离线研判 → 跨检材关联 → 调查草稿',
   wechat: '枚举候选 → 解密副本 → 统计记录 → 关键词命中入篮',
 };
 const canStart = computed(
@@ -73,7 +81,7 @@ async function refresh() {
     const found = await invoke<WorkflowRun[]>({ operation: 'workflow.list', caseId: props.caseId });
     if (!disposed) runs.value = found;
   } catch (e) {
-    if (!disposed) error.value = String(e);
+    if (!disposed) error.value = e;
   } finally {
     reading = false;
   }
@@ -112,10 +120,11 @@ async function start() {
       input,
     });
     store.observeTask(result.task);
+    confirmCancel.value = false;
     selection.value = result.runId;
     await refresh();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = e;
   } finally {
     starting.value = false;
   }
@@ -131,7 +140,7 @@ async function cancel() {
     store.observeTask(task);
     await refresh();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = e;
   } finally {
     cancelling.value = false;
   }
@@ -150,13 +159,13 @@ async function cancel() {
     </header>
     <form v-if="!compact" class="workflow-form" @submit.prevent="start">
       <label
-        >模板<select aria-label="模板" v-model="template" @change="key = ''">
+        >模板<select class="input" aria-label="模板" v-model="template" @change="key = ''">
           <option v-for="(label, id) in workflowLabels" :key="id" :value="id">{{ label }}</option>
         </select></label
       >
       <label v-if="template === 'windows-report'"
         >已导入报告
-        <select
+        <select class="input"
           aria-label="已导入报告"
           :value="chosenReport"
           @change="reportId = ($event.target as HTMLSelectElement).value"
@@ -169,7 +178,7 @@ async function cancel() {
       </label>
       <label v-else
         >检材
-        <select
+        <select class="input"
           aria-label="检材"
           :value="chosenEvidence"
           @change="evidenceId = ($event.target as HTMLSelectElement).value"
@@ -180,7 +189,7 @@ async function cancel() {
       </label>
       <template v-if="template === 'wechat'">
         <label
-          >可选 raw key<input
+          >数据库密钥（可选）<input class="input"
             v-model="key"
             type="password"
             autocomplete="off"
@@ -188,24 +197,24 @@ async function cancel() {
             placeholder="64 位十六进制"
         /></label>
         <label
-          >兼容预设<select v-model="preset">
+          >兼容预设<select class="input" v-model="preset">
             <option :value="4">SQLCipher 4</option>
             <option :value="3">SQLCipher 3</option>
           </select></label
         >
         <label
-          >入篮关键词<input v-model="keyword" maxlength="256" placeholder="留空则不自动入篮"
+          >入篮关键词<input class="input" v-model="keyword" maxlength="256" placeholder="留空则不自动入篮"
         /></label>
       </template>
       <button class="button primary" :disabled="!canStart"><Play :size="14" />启动工作流</button>
       <small>{{ explanations[template] }}</small>
     </form>
-    <p v-if="error" role="alert" class="notice warn">{{ error }}</p>
+    <UiOperationError v-if="error" :cause="error" />
     <div v-if="shown.length" class="workflow-runs">
-      <button v-for="run in shown" :key="run.id" class="workflow-run" @click="selection = run.id">
+      <button v-for="run in shown" :key="run.id" class="workflow-run" @click="confirmCancel = false; selection = run.id">
         <span
           ><b>{{ workflowLabels[run.template] }}</b
-          ><small>{{ new Date(run.createdAt).toLocaleString() }}</small></span
+          ><small>{{ formatDisplayTime(run.createdAt) }}</small></span
         >
         <span :data-state="run.state"
           >{{ stateLabel[run.state] }} · {{ run.steps.filter((step) => step.finishedAt).length }}/{{
@@ -237,7 +246,7 @@ async function cancel() {
             <details v-if="step.artifacts.length">
               <summary>产物 · {{ step.artifacts.length }}</summary>
               <small v-for="item in step.artifacts" :key="item.kind + item.ref"
-                >{{ item.kind }}：{{ item.ref }}</small
+                >{{ artifactLabels[item.kind] ?? '其他产物' }}：{{ item.ref }}</small
               >
             </details>
           </li>
@@ -248,12 +257,16 @@ async function cancel() {
           v-if="detail.state === 'running'"
           class="button danger"
           :disabled="cancelling"
-          @click="cancel"
+          @click="confirmCancel = true"
         >
           <X :size="14" />取消工作流
         </button>
         <button class="button" @click="selection = ''">关闭</button>
       </div>
+      <UiDialog v-if="confirmCancel && detail.state === 'running'" title="停止本次工作流？" danger confirm-label="确认取消"
+        @dismiss="confirmCancel = false" @confirm="confirmCancel = false; cancel()">
+        <template #description>已完成的步骤保留，后续步骤不再执行。</template>
+      </UiDialog>
     </UiDialog>
   </section>
 </template>

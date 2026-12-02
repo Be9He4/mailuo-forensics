@@ -26,7 +26,7 @@ const same = (a: BigIntStats, b: BigIntStats) =>
   sameWorkerFile(a, b) && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 
 export class WorkspaceMemoryStore implements MemoryStorePort {
-  private pending: Promise<unknown> = Promise.resolve();
+  private pending: Promise<void> = Promise.resolve();
   private readonly check = process.platform === 'win32' ? checkWin32ReparsePoints : undefined;
 
   constructor(private readonly root: string) {}
@@ -138,7 +138,8 @@ export class WorkspaceMemoryStore implements MemoryStorePort {
         errorMessage(error),
       );
     });
-    this.pending = job.catch(() => {});
+    // Serialize the next operation without retaining this caller's document/result.
+    this.pending = job.then(() => undefined, () => undefined);
     return job;
   }
 

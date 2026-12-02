@@ -1,0 +1,761 @@
+{
+  "estimator": "OLS rounds 11–40, MiB = 2^20 bytes. The two unprofiled runs were serial, separate from the two heap diagnostics. Snapshot sizes are shallow, allocation samples include collected objects.",
+  "before": {
+    "directory": "desktop-soak-j41HIe",
+    "system": "6.18.58.1-microsoft-standard-WSL2",
+    "electronVersion": "45.0.0",
+    "diagnostic": "linux-memory",
+    "cycleCount": 40,
+    "elapsedMs": 54642,
+    "startupMs": 597,
+    "knownTemporaryFilesRemaining": 0,
+    "cancelledCycles": 39,
+    "committedBeforeCancellation": 1,
+    "idleMiB": {
+      "preGc.mainPrivateBytes": {
+        "first": 88.28125,
+        "last": 128.117188,
+        "slopePerCycle": 0.91743
+      },
+      "postGc.mainPrivateBytes": {
+        "first": 88.304688,
+        "last": 128.117188,
+        "slopePerCycle": 0.9198
+      },
+      "preGc.rendererPrivateBytes": {
+        "first": 74.242188,
+        "last": 85.269531,
+        "slopePerCycle": 0.128642
+      },
+      "postGc.rendererPrivateBytes": {
+        "first": 72.125,
+        "last": 81.203125,
+        "slopePerCycle": 0.137038
+      },
+      "main.rss": {
+        "first": 187.382812,
+        "last": 228.523438,
+        "slopePerCycle": 0.919086
+      },
+      "main.heapUsed": {
+        "first": 10.979218,
+        "last": 12.856209,
+        "slopePerCycle": 0.012676
+      },
+      "main.heapTotal": {
+        "first": 21.457031,
+        "last": 48.207031,
+        "slopePerCycle": 0.712013
+      },
+      "main.external": {
+        "first": 6.020374,
+        "last": 6.082868,
+        "slopePerCycle": 0.0
+      },
+      "main.arrayBuffers": {
+        "first": 0.0,
+        "last": 0.0,
+        "slopePerCycle": 0.0
+      },
+      "rendererHeap.usedSize": {
+        "first": 5.144226,
+        "last": 7.18985,
+        "slopePerCycle": 0.011389
+      }
+    },
+    "heapSpacesMiB": {
+      "10": {
+        "new_space": {
+          "space_size": 12.0,
+          "space_used_size": 0.007
+        },
+        "old_space": {
+          "space_size": 10.0,
+          "space_used_size": 8.274
+        },
+        "code_space": {
+          "space_size": 2.25,
+          "space_used_size": 1.91
+        }
+      },
+      "40": {
+        "new_space": {
+          "space_size": 32.5,
+          "space_used_size": 0.007
+        },
+        "old_space": {
+          "space_size": 10.5,
+          "space_used_size": 8.449
+        },
+        "code_space": {
+          "space_size": 2.5,
+          "space_used_size": 2.051
+        }
+      }
+    }
+  },
+  "after": {
+    "directory": "desktop-soak-NL5Ep3",
+    "system": "6.18.58.1-microsoft-standard-WSL2",
+    "electronVersion": "45.0.0",
+    "diagnostic": "linux-memory",
+    "cycleCount": 40,
+    "elapsedMs": 55511,
+    "startupMs": 612,
+    "knownTemporaryFilesRemaining": 0,
+    "cancelledCycles": 39,
+    "committedBeforeCancellation": 1,
+    "idleMiB": {
+      "preGc.mainPrivateBytes": {
+        "first": 88.425781,
+        "last": 110.492188,
+        "slopePerCycle": 0.56464
+      },
+      "postGc.mainPrivateBytes": {
+        "first": 88.40625,
+        "last": 110.542969,
+        "slopePerCycle": 0.561717
+      },
+      "preGc.rendererPrivateBytes": {
+        "first": 74.574219,
+        "last": 86.515625,
+        "slopePerCycle": 0.138797
+      },
+      "postGc.rendererPrivateBytes": {
+        "first": 73.097656,
+        "last": 82.152344,
+        "slopePerCycle": 0.144235
+      },
+      "main.rss": {
+        "first": 188.316406,
+        "last": 211.503906,
+        "slopePerCycle": 0.575962
+      },
+      "main.heapUsed": {
+        "first": 11.056911,
+        "last": 12.945042,
+        "slopePerCycle": 0.013227
+      },
+      "main.heapTotal": {
+        "first": 21.707031,
+        "last": 27.707031,
+        "slopePerCycle": 0.140601
+      },
+      "main.external": {
+        "first": 6.02325,
+        "last": 6.085743,
+        "slopePerCycle": 0.0
+      },
+      "main.arrayBuffers": {
+        "first": 0.0,
+        "last": 0.0,
+        "slopePerCycle": 0.0
+      },
+      "rendererHeap.usedSize": {
+        "first": 5.148544,
+        "last": 7.190781,
+        "slopePerCycle": 0.011484
+      }
+    },
+    "heapSpacesMiB": {
+      "10": {
+        "new_space": {
+          "space_size": 8.5,
+          "space_used_size": 0.007
+        },
+        "old_space": {
+          "space_size": 10.25,
+          "space_used_size": 8.28
+        },
+        "code_space": {
+          "space_size": 2.25,
+          "space_used_size": 1.935
+        }
+      },
+      "40": {
+        "new_space": {
+          "space_size": 11.5,
+          "space_used_size": 0.007
+        },
+        "old_space": {
+          "space_size": 11.0,
+          "space_used_size": 8.456
+        },
+        "code_space": {
+          "space_size": 2.5,
+          "space_used_size": 2.102
+        }
+      }
+    }
+  },
+  "heapAfter": {
+    "directory": "desktop-soak-kmaAYS",
+    "system": "6.18.58.1-microsoft-standard-WSL2",
+    "electronVersion": "45.0.0",
+    "diagnostic": "linux-heap-diff",
+    "cycleCount": 40,
+    "elapsedMs": 59573,
+    "startupMs": 609,
+    "knownTemporaryFilesRemaining": 0,
+    "cancelledCycles": 39,
+    "committedBeforeCancellation": 1,
+    "allocationSampleRound36": {
+      "samplingIntervalBytes": 32768,
+      "sampledSelfBytes": 9160236,
+      "largestSelfBytesByFunction": {
+        "export": 1516368,
+        "escapedJson": 922612,
+        "collect": 912832,
+        "": 590352,
+        "parseLosslessJson": 524744,
+        "pageSearches": 412848,
+        "pruneSettled": 393404,
+        "write": 297360,
+        "post": 293736,
+        "getSearch": 203232,
+        "(V8 API)": 199764,
+        "saveSearch": 134528
+      },
+      "selectedSelfBytes": {
+        "collect": 912832,
+        "replace": 106640,
+        "join": 68632,
+        "export": 1516368,
+        "parseLosslessJson": 524744,
+        "escapedJson": 922612
+      }
+    },
+    "afterCaseClose": {
+      "10": {
+        "listeners": {
+          "ipcEvents": 1,
+          "app": 4,
+          "webContents": 10,
+          "ipcHandlers": 7
+        },
+        "registries": {
+          "sqlitePrepares": 359,
+          "synthesisStates": 0,
+          "wechatScans": 0,
+          "workflowRuns": 0,
+          "memoryRegistrations": 0,
+          "memoryRuns": 0,
+          "assistantPreviews": 0,
+          "assistantRuns": 0,
+          "assistantActive": 0,
+          "tasks": 80,
+          "settledTasks": 80,
+          "controllers": 0,
+          "runningTasks": 0,
+          "completions": 0,
+          "batchDone": 0,
+          "cases": 2,
+          "closedTasks": 2,
+          "admissions": 0,
+          "admittedRequests": 0,
+          "nativeSessions": 0,
+          "retiringSessions": 0,
+          "nativeJobs": 0,
+          "caseMetadata": 1,
+          "nameRuns": 0,
+          "historySessions": 0,
+          "mediaLeases": 0,
+          "richLeases": 0,
+          "richEntries": 0,
+          "deliverySnapshots": 0,
+          "sequentialReads": 0
+        },
+        "detachedContexts": 0,
+        "heapCensus": {
+          "string": {
+            "count": 54784,
+            "bytes": 8862525
+          },
+          "code": {
+            "count": 76428,
+            "bytes": 5449716
+          },
+          "closure": {
+            "count": 42355,
+            "bytes": 1200472
+          },
+          "object:Map": {
+            "count": 91,
+            "bytes": 1448
+          },
+          "object:Set": {
+            "count": 6845,
+            "bytes": 109528
+          },
+          "object:Array": {
+            "count": 4957,
+            "bytes": 79360
+          },
+          "object:DatabaseSync": {
+            "count": 3,
+            "bytes": 144
+          },
+          "object:ArrayBuffer": {
+            "count": 59,
+            "bytes": 3044
+          },
+          "object:StatementSync": {
+            "count": 6,
+            "bytes": 192
+          },
+          "object:Buffer": {
+            "count": 31,
+            "bytes": 1860
+          },
+          "object:Promise": {
+            "count": 29,
+            "bytes": 796
+          }
+        }
+      },
+      "40": {
+        "listeners": {
+          "ipcEvents": 1,
+          "app": 4,
+          "webContents": 10,
+          "ipcHandlers": 7
+        },
+        "registries": {
+          "sqlitePrepares": 1379,
+          "synthesisStates": 0,
+          "wechatScans": 0,
+          "workflowRuns": 0,
+          "memoryRegistrations": 0,
+          "memoryRuns": 0,
+          "assistantPreviews": 0,
+          "assistantRuns": 0,
+          "assistantActive": 0,
+          "tasks": 200,
+          "settledTasks": 200,
+          "controllers": 0,
+          "runningTasks": 0,
+          "completions": 0,
+          "batchDone": 0,
+          "cases": 2,
+          "closedTasks": 2,
+          "admissions": 0,
+          "admittedRequests": 0,
+          "nativeSessions": 0,
+          "retiringSessions": 0,
+          "nativeJobs": 0,
+          "caseMetadata": 1,
+          "nameRuns": 0,
+          "historySessions": 0,
+          "mediaLeases": 0,
+          "richLeases": 0,
+          "richEntries": 0,
+          "deliverySnapshots": 0,
+          "sequentialReads": 0
+        },
+        "detachedContexts": 0,
+        "heapCensus": {
+          "string": {
+            "count": 56767,
+            "bytes": 8975468
+          },
+          "code": {
+            "count": 77821,
+            "bytes": 6082440
+          },
+          "closure": {
+            "count": 42382,
+            "bytes": 1201256
+          },
+          "object:Map": {
+            "count": 91,
+            "bytes": 1448
+          },
+          "object:Set": {
+            "count": 6845,
+            "bytes": 109528
+          },
+          "object:Array": {
+            "count": 5062,
+            "bytes": 81040
+          },
+          "object:DatabaseSync": {
+            "count": 3,
+            "bytes": 144
+          },
+          "object:ArrayBuffer": {
+            "count": 59,
+            "bytes": 3044
+          },
+          "object:StatementSync": {
+            "count": 6,
+            "bytes": 192
+          },
+          "object:Promise": {
+            "count": 29,
+            "bytes": 796
+          },
+          "object:Buffer": {
+            "count": 31,
+            "bytes": 1860
+          }
+        }
+      }
+    },
+    "maxIdleActiveRegistries": {
+      "synthesisStates": 0,
+      "wechatScans": 0,
+      "workflowRuns": 0,
+      "memoryRegistrations": 0,
+      "memoryRuns": 0,
+      "assistantPreviews": 0,
+      "assistantRuns": 0,
+      "assistantActive": 0,
+      "admittedRequests": 0,
+      "nativeSessions": 0,
+      "richLeases": 0,
+      "deliverySnapshots": 0
+    }
+  },
+  "heapBefore": {
+    "directory": "desktop-soak-210eEZ",
+    "system": "6.18.58.1-microsoft-standard-WSL2",
+    "electronVersion": "45.0.0",
+    "diagnostic": "linux-heap-diff",
+    "cycleCount": 40,
+    "elapsedMs": 57067,
+    "startupMs": 678,
+    "knownTemporaryFilesRemaining": 0,
+    "cancelledCycles": 39,
+    "committedBeforeCancellation": 1,
+    "allocationSampleRound36": {
+      "samplingIntervalBytes": 32768,
+      "sampledSelfBytes": 20754228,
+      "largestSelfBytesByFunction": {
+        "collect": 6439480,
+        "replace": 2587464,
+        "join": 1808196,
+        "parseLosslessJson": 1772280,
+        "export": 1516368,
+        "deliveryHtml": 1273620,
+        "": 491948,
+        "post": 397740,
+        "pageSearches": 378444,
+        "pruneSettled": 327836,
+        "getSearch": 268868,
+        "(V8 API)": 229792
+      },
+      "selectedSelfBytes": {
+        "collect": 6439480,
+        "replace": 2587464,
+        "join": 1808196,
+        "export": 1516368,
+        "parseLosslessJson": 1772280,
+        "escapedJson": 0
+      }
+    },
+    "afterCaseClose": {
+      "10": {
+        "listeners": {
+          "ipcEvents": 1,
+          "app": 4,
+          "webContents": 10,
+          "ipcHandlers": 7
+        },
+        "registries": {
+          "sqlitePrepares": 1539,
+          "synthesisStates": 0,
+          "wechatScans": 0,
+          "workflowRuns": 0,
+          "memoryRegistrations": 0,
+          "memoryRuns": 0,
+          "assistantPreviews": 0,
+          "assistantRuns": 0,
+          "assistantActive": 0,
+          "tasks": 80,
+          "settledTasks": 80,
+          "controllers": 0,
+          "runningTasks": 0,
+          "completions": 0,
+          "batchDone": 0,
+          "cases": 2,
+          "closedTasks": 2,
+          "admissions": 0,
+          "admittedRequests": 0,
+          "nativeSessions": 0,
+          "retiringSessions": 0,
+          "nativeJobs": 0,
+          "caseMetadata": 1,
+          "nameRuns": 0,
+          "historySessions": 0,
+          "mediaLeases": 0,
+          "richLeases": 0,
+          "richEntries": 0,
+          "deliverySnapshots": 0,
+          "sequentialReads": 0
+        },
+        "detachedContexts": 0,
+        "heapCensus": {
+          "string": {
+            "count": 54769,
+            "bytes": 8856027
+          },
+          "code": {
+            "count": 76244,
+            "bytes": 5397072
+          },
+          "closure": {
+            "count": 42353,
+            "bytes": 1200408
+          },
+          "object:Map": {
+            "count": 90,
+            "bytes": 1432
+          },
+          "object:Set": {
+            "count": 6845,
+            "bytes": 109528
+          },
+          "object:Array": {
+            "count": 4955,
+            "bytes": 79328
+          },
+          "object:ArrayBuffer": {
+            "count": 59,
+            "bytes": 3044
+          },
+          "object:DatabaseSync": {
+            "count": 3,
+            "bytes": 144
+          },
+          "object:Promise": {
+            "count": 29,
+            "bytes": 796
+          },
+          "object:Buffer": {
+            "count": 26,
+            "bytes": 1560
+          },
+          "object:StatementSync": {
+            "count": 1,
+            "bytes": 32
+          }
+        }
+      },
+      "40": {
+        "listeners": {
+          "ipcEvents": 1,
+          "app": 4,
+          "webContents": 10,
+          "ipcHandlers": 7
+        },
+        "registries": {
+          "sqlitePrepares": 6103,
+          "synthesisStates": 0,
+          "wechatScans": 0,
+          "workflowRuns": 0,
+          "memoryRegistrations": 0,
+          "memoryRuns": 0,
+          "assistantPreviews": 0,
+          "assistantRuns": 0,
+          "assistantActive": 0,
+          "tasks": 200,
+          "settledTasks": 200,
+          "controllers": 0,
+          "runningTasks": 0,
+          "completions": 0,
+          "batchDone": 0,
+          "cases": 2,
+          "closedTasks": 2,
+          "admissions": 0,
+          "admittedRequests": 0,
+          "nativeSessions": 0,
+          "retiringSessions": 0,
+          "nativeJobs": 0,
+          "caseMetadata": 1,
+          "nameRuns": 0,
+          "historySessions": 0,
+          "mediaLeases": 0,
+          "richLeases": 0,
+          "richEntries": 0,
+          "deliverySnapshots": 0,
+          "sequentialReads": 0
+        },
+        "detachedContexts": 0,
+        "heapCensus": {
+          "string": {
+            "count": 56754,
+            "bytes": 8968994
+          },
+          "code": {
+            "count": 77624,
+            "bytes": 5961148
+          },
+          "closure": {
+            "count": 42380,
+            "bytes": 1201192
+          },
+          "object:Map": {
+            "count": 90,
+            "bytes": 1432
+          },
+          "object:Set": {
+            "count": 6845,
+            "bytes": 109528
+          },
+          "object:Array": {
+            "count": 5060,
+            "bytes": 81008
+          },
+          "object:ArrayBuffer": {
+            "count": 59,
+            "bytes": 3044
+          },
+          "object:DatabaseSync": {
+            "count": 3,
+            "bytes": 144
+          },
+          "object:Buffer": {
+            "count": 26,
+            "bytes": 1560
+          },
+          "object:Promise": {
+            "count": 29,
+            "bytes": 796
+          },
+          "object:StatementSync": {
+            "count": 1,
+            "bytes": 32
+          }
+        }
+      }
+    },
+    "maxIdleActiveRegistries": {
+      "synthesisStates": 0,
+      "wechatScans": 0,
+      "workflowRuns": 0,
+      "memoryRegistrations": 0,
+      "memoryRuns": 0,
+      "assistantPreviews": 0,
+      "assistantRuns": 0,
+      "assistantActive": 0,
+      "admittedRequests": 0,
+      "nativeSessions": 0,
+      "richLeases": 0,
+      "deliverySnapshots": 0
+    }
+  },
+  "kernelMappingPair": {
+    "before": {
+      "directory": "desktop-soak-W3GoRX",
+      "measurement": "Linux /proc/mainPid/smaps, Private_Clean + Private_Dirty by mapping name; idle after GC. MiB, slopes over cycles 11-40. No heap snapshots.",
+      "trends": {
+        "mainPrivateMappings.v8Named": {
+          "first": 22.597656,
+          "last": 68.597656,
+          "slopePerCycle": 1.309937
+        },
+        "mainPrivateMappings.partitionAllocNamed": {
+          "first": 22.847656,
+          "last": 26.632812,
+          "slopePerCycle": 0.047003
+        },
+        "mainPrivateMappings.mallocNamed": {
+          "first": 0.0,
+          "last": 0.0,
+          "slopePerCycle": 0.0
+        },
+        "mainPrivateMappings.brk": {
+          "first": 0.0,
+          "last": 0.0,
+          "slopePerCycle": 0.0
+        },
+        "mainPrivateMappings.unnamedAnonymous": {
+          "first": 1.480469,
+          "last": 1.492188,
+          "slopePerCycle": 0.000168
+        },
+        "mainPrivateMappings.otherNamed": {
+          "first": 0.203125,
+          "last": 0.203125,
+          "slopePerCycle": 0.0
+        },
+        "mainPrivateMappings.sharedMemory": {
+          "first": 1.21875,
+          "last": 1.21875,
+          "slopePerCycle": -0.006007
+        },
+        "mainPrivateMappings.files": {
+          "first": 42.472656,
+          "last": 42.152344,
+          "slopePerCycle": 0.000358
+        },
+        "postGc.mainPrivateBytes": {
+          "first": 90.820312,
+          "last": 140.296875,
+          "slopePerCycle": 1.351459
+        },
+        "postGc.rendererPrivateBytes": {
+          "first": 71.933594,
+          "last": 81.464844,
+          "slopePerCycle": 0.141624
+        }
+      }
+    },
+    "after": {
+      "directory": "desktop-soak-yKoTG8",
+      "measurement": "Linux /proc/mainPid/smaps, Private_Clean + Private_Dirty by mapping name; idle after GC. MiB, slopes over cycles 11-40. No heap snapshots.",
+      "trends": {
+        "mainPrivateMappings.v8Named": {
+          "first": 23.035156,
+          "last": 41.703125,
+          "slopePerCycle": 0.523087
+        },
+        "mainPrivateMappings.partitionAllocNamed": {
+          "first": 22.914062,
+          "last": 26.425781,
+          "slopePerCycle": 0.05154
+        },
+        "mainPrivateMappings.mallocNamed": {
+          "first": 0.0,
+          "last": 0.0,
+          "slopePerCycle": 0.0
+        },
+        "mainPrivateMappings.brk": {
+          "first": 0.0,
+          "last": 0.0,
+          "slopePerCycle": 0.0
+        },
+        "mainPrivateMappings.unnamedAnonymous": {
+          "first": 1.519531,
+          "last": 1.53125,
+          "slopePerCycle": 0.000146
+        },
+        "mainPrivateMappings.otherNamed": {
+          "first": 0.203125,
+          "last": 0.203125,
+          "slopePerCycle": 0.0
+        },
+        "mainPrivateMappings.sharedMemory": {
+          "first": 1.171875,
+          "last": 1.171875,
+          "slopePerCycle": 0.0
+        },
+        "mainPrivateMappings.files": {
+          "first": 42.335938,
+          "last": 42.296875,
+          "slopePerCycle": 0.001821
+        },
+        "postGc.mainPrivateBytes": {
+          "first": 91.179688,
+          "last": 113.332031,
+          "slopePerCycle": 0.576595
+        },
+        "postGc.rendererPrivateBytes": {
+          "first": 72.226562,
+          "last": 80.628906,
+          "slopePerCycle": 0.136571
+        }
+      }
+    }
+  }
+}

@@ -714,3 +714,18 @@ main {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Keep disabled labels readable. Shape, fill and cursor distinguish unavailable controls. */
+:is(.synthesis-page, .investigation-page, .workflow, .wechat-workspace, .memory-workspace, .assistant-settings, .modal)
+  :is(button.button, button, input, select, textarea):disabled {
+  opacity: 1;
+  color: var(--text-2);
+  -webkit-text-fill-color: var(--text-2);
+  background-color: var(--pane-2);
+  border-color: var(--line);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+:is(.synthesis-page, .investigation-page, .workflow, .wechat-workspace, .memory-workspace, .assistant-settings) {
+  --fs-xs: 12px;
+}

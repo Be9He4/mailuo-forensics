@@ -6,6 +6,8 @@ export type CorrelationObject = SynthesisLink & {
   path?: string;
   name?: string;
   hashes?: { sha256?: string; md5?: string };
+  /** Algorithm-prefixed strings observed in content, never computed file digests. */
+  hashMentions?: string[];
   accounts?: string[];
   sids?: string[];
   network?: string[];
@@ -147,6 +149,7 @@ export function correlate(
     string,
     { dimension: CorrelationResult['dimension']; key: string; rows: CorrelationObject[] }
   >();
+  const mentions = new Map<string, CorrelationObject[]>();
   const add = (
     dimension: CorrelationResult['dimension'],
     key: string | undefined,
@@ -159,6 +162,11 @@ export function correlate(
     if (bucket.rows.at(-1) !== row) bucket.rows.push(row);
   };
   for (const row of objects) {
+    for (const key of row.hashMentions ?? []) {
+      let hits = mentions.get(key);
+      if (!hits) mentions.set(key, (hits = []));
+      hits.push(row);
+    }
     for (const algorithm of ['sha256', 'md5'] as const) {
       const hash = hashKey(row.hashes?.[algorithm], hashAlgorithms[algorithm]);
       if (hash) add('hash', algorithm + ':' + hash, row);
@@ -263,6 +271,26 @@ export function correlate(
             : dimension === 'path'
               ? 'file'
               : (dimension as 'hash' | 'account'),
+      },
+      rows,
+    );
+  }
+
+  for (const [key, texts] of mentions) {
+    const digests = buckets.get('hash:' + key)?.rows;
+    if (!digests) continue;
+    const rows = [...texts, ...digests];
+    if (!cross(rows)) continue;
+    publish(
+      {
+        dimension: 'hash',
+        key: 'text:' + key,
+        nodeKind: 'hash',
+        basis: '镜像文本中的十六进制串匹配其他来源保存的摘要',
+        confidence: 'weak',
+        ambiguous: true,
+        conflict: false,
+        flags: ['文本命中不是对内存中文件的哈希计算，须回到原字节核对。'],
       },
       rows,
     );

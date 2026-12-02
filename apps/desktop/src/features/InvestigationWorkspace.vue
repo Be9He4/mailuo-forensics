@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiOperationError from '../ui/UiOperationError.vue';
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import { ArrowUpRight, FileText, FolderOutput, Plus } from '@lucide/vue';
 import {
@@ -20,18 +21,18 @@ import {
   type ReportExportRequest,
 } from '@contracts';
 import { bridge, invoke } from '../lib/bridge';
-import UiCallout from '../ui/UiCallout.vue';
+import AssistantWorkspace from './AssistantWorkspace.vue';
 import UiDataTable from '../ui/UiDataTable.vue';
 import UiDialog from '../ui/UiDialog.vue';
 import UiTabs from '../ui/UiTabs.vue';
 import { tabPanel } from '../ui/tab-panel';
 
 const props = defineProps<{ caseId: string; readOnly: boolean; noteId?: string }>();
-const emit = defineEmits<{ locate: [landing: InvestigationLanding]; noteOpened: [] }>();
+const emit = defineEmits<{ locate: [landing: InvestigationLanding]; noteOpened: []; workflows: [] }>();
 const doc = shallowRef<InvestigationDocument>();
 const loading = ref(true);
 const busy = ref(false);
-const error = ref('');
+const error = ref<unknown>('');
 const message = ref('');
 const tab = ref<InvestigationDocument['view']['tab']>('basket');
 const types = {
@@ -50,6 +51,7 @@ const tabs = computed(() => [
   { id: 'notes', label: '调查笔记', count: doc.value?.notes.length },
   { id: 'tags', label: '标签管理', count: doc.value?.tags.length },
   { id: 'reports', label: '报告生成与历史' },
+  { id: 'assistant', label: '智能辅助' },
 ]);
 const sections = Object.keys(investigationReportSectionLabels) as NonNullable<
   ReportExportRequest['sections']
@@ -114,7 +116,7 @@ async function load() {
       if (record) emit('noteOpened');
     }
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason);
+    error.value = reason;
   } finally {
     loading.value = false;
   }
@@ -129,7 +131,7 @@ async function run<T>(action: () => Promise<T>) {
   try {
     return await action();
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason);
+    error.value = reason;
   } finally {
     busy.value = false;
   }
@@ -148,6 +150,11 @@ function chooseTab(value: string) {
   if (busy.value || !investigationTab.safeParse(value).success) return;
   tab.value = value as typeof tab.value;
   if (!props.readOnly) void run(() => mutate({ kind: 'view', view: { tab: tab.value } }));
+}
+async function refreshNotes() {
+  await run(async () => {
+    doc.value = await invoke<InvestigationDocument>({ operation: 'investigation.get', caseId: props.caseId });
+  });
 }
 function editNote(value?: InvestigationNote) {
   error.value = '';
@@ -269,14 +276,14 @@ const dialogTitle = computed(() =>
       <div>
         <p class="investigation-kicker"><FileText :size="15" /> 案件工作区</p>
         <h1>调查与报告</h1>
-        <p class="muted">把原记录串成可追溯的调查笔记，再生成独立离线报告。</p>
+        <p class="muted">原记录只读。将调查篮中的引用写入笔记，再生成离线报告。</p>
       </div>
       <button v-if="doc && !readOnly" class="button primary" :disabled="busy" @click="editNote()">
         <Plus :size="16" />撰写笔记
       </button>
     </header>
 
-    <UiCallout v-if="error && !dialog" tone="error" role="alert">{{ error }}</UiCallout>
+    <UiOperationError v-if="error && !dialog" :cause="error" />
     <p v-if="message" class="investigation-message" role="status">{{ message }}</p>
     <p v-if="!caseId" class="muted">先创建或打开案件，即可收集引用。</p>
     <p v-else-if="loading" class="muted">正在读取调查工作区…</p>
@@ -292,7 +299,15 @@ const dialogTitle = computed(() =>
         @update:model-value="chooseTab"
       />
       <div v-bind="tabPanel('investigation', tab)" class="investigation-content">
-        <template v-if="tab === 'basket'">
+        <AssistantWorkspace
+          v-if="tab === 'assistant'"
+          :case-id="caseId"
+          :read-only="readOnly"
+          @locate="locate"
+          @adopted="refreshNotes"
+          @workflows="emit('workflows')"
+        />
+        <template v-else-if="tab === 'basket'">
           <h2>调查篮</h2>
           <p v-if="!doc.items.length" class="investigation-empty">
             在文件检视器、时间线、内存分析、WI 报告等记录详情中选择「加入调查篮」。
@@ -375,6 +390,7 @@ const dialogTitle = computed(() =>
                 </button>
               </div>
             </div>
+            <small v-if="entry.assistant" class="muted">智能辅助 · 人工已复核 · {{entry.assistant.model}} · {{entry.assistant.reviewedAt}}</small>
             <div v-if="entry.markdown" class="note-body">
               <template v-for="(line, index) in noteLines(entry.markdown)" :key="index">
                 <h4 v-if="line.heading">{{ line.text }}</h4>
@@ -657,11 +673,11 @@ const dialogTitle = computed(() =>
             </div>
           </fieldset>
           <p v-if="dialog === 'remove'">移除「{{ deletion?.title }}」？原记录及报告引用保留。</p>
-          <p v-if="error" class="inline-error" role="alert">{{ error }}</p>
+          <UiOperationError v-if="error" :cause="error" />
           <div class="modal-actions">
             <button class="button" type="button" :disabled="busy" @click="dismiss">取消</button>
             <button
-              class="button primary"
+              class="button" :class="dialog === 'remove' ? 'danger' : 'primary'"
               :disabled="
                 busy ||
                 (dialog === 'note' && !note.title.trim()) ||

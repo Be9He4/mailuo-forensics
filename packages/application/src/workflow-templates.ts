@@ -186,8 +186,8 @@ export function workflowSteps(
     });
     step(
       'w3',
-      '执行 W3 离线派生研判',
-      '安装已锁定并声明 W3 能力的离线 Worker',
+      '生成离线研判结果',
+      '需要安装与当前版本匹配的 Windows 离线研判引擎',
       ['verify'],
       async (_, signal) => {
         const analysis = await p.offlineReports.run(
@@ -196,7 +196,7 @@ export function workflowSteps(
           { kind: 'analyze' },
           signal,
         );
-        invariant(analysis.kind === 'analyze', 'WORKFLOW_W3', 'Worker 没有返回 W3 研判结果');
+        invariant(analysis.kind === 'analyze', 'WORKFLOW_W3', '离线研判引擎未返回分析结果');
         analysisPath = analysis.artifactPath;
         analysisCounts = analysis.analysis.summary;
         return success('wi-analysis', analysisPath);
@@ -205,7 +205,7 @@ export function workflowSteps(
     step(
       'correlate',
       '跨检材关联',
-      '综合研判读取当前案件已保存来源（含 W3）',
+      '已保存原始采集报告与离线研判结果',
       ['w3'],
       async ({ directory }, signal) => {
         const synthesis = p.synthesis(signal);
@@ -248,7 +248,7 @@ export function workflowSteps(
     step(
       'draft',
       '生成调查报告草稿',
-      '已有可复核的报告、W3 与关联结果',
+      '已有可复核的报告、离线研判与关联结果',
       ['w3', 'correlate'],
       async ({ directory }, signal) => {
         signal.throwIfAborted();
@@ -264,10 +264,10 @@ export function workflowSteps(
               `- 案件：${caseId}`,
               `- 原报告：${input.reportId}`,
               `- 原报告 SHA-256：${reportSha}`,
-              `- W3 产物：${analysisPath}`,
+              `- 离线研判结果：${analysisPath}`,
               `- 关联快照：${correlationPath}`,
               '',
-              `W3 发现 ${analysisCounts.findings} 条（高危及以上 ${analysisCounts.highOrCritical} 条），时间线 ${analysisCounts.timeline} 条。`,
+              `离线研判发现 ${analysisCounts.findings} 条（高危及以上 ${analysisCounts.highOrCritical} 条），时间线 ${analysisCounts.timeline} 条。`,
               `日志缺口：${JSON.stringify(analysisCounts.logGaps)}`,
               `关联计数（五分钟窗口）：${JSON.stringify(correlationCounts)}`,
               '',

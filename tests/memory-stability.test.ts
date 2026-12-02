@@ -320,6 +320,13 @@ describe('memory stability and bounded state', () => {
       );
       const writtenHtml = await readFile(join(res.directory, 'summary.html'), 'utf8');
       expect(writtenHtml).toBe(deliveryHtml(captured));
+      const expectedEntry = JSON.stringify(captured.sections.case[0], null, 2)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+      expect(writtenHtml).toContain('<article><pre>' + expectedEntry + '</pre></article>');
       expect(writtenHtml).toContain('&lt;Tag&gt;&amp;&quot;&#39;中文');
 
       const manifest = JSON.parse(await readFile(join(res.directory, 'manifest.json'), 'utf8'));
@@ -588,3 +595,198 @@ it('omits baseline only from the summary projection, preserving exact numeric to
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it('serializes case documents without keeping the last successful result on the queue tail', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mailuo-case-queue-'));
+  try {
+    const id = randomUUID();
+    const stores = [
+      new (await import('@adapters/investigation-store')).WorkspaceInvestigationStore(root),
+      new (await import('@adapters/assistant-store')).WorkspaceAssistantStore(root),
+      new (await import('@adapters/memory-store')).WorkspaceMemoryStore(root),
+    ];
+    for (const store of stores) {
+      await expect(
+        store.update(id, () => {
+          throw Error('failed write');
+        }),
+      ).rejects.toThrow('failed write');
+      expect((await store.read(id)).caseId).toBe(id);
+      // Deterministic: a fulfilled promise retains its value even after GC and case close.
+      await expect(Reflect.get(store, 'pending')).resolves.toBeUndefined();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('preserves risky numeric tokens in delivery JSON, including fractions with exponents', async () => {
+  const { parseLosslessJson } = await import('@domain/json');
+  expect(parseLosslessJson('  -18446744073709551615')).toBe('-18446744073709551615');
+  expect(parseLosslessJson('{"a":[1.234e20, -1E999, 9007199254740992.5],"b":42}')).toEqual({
+    a: ['1.234e20', '-1E999', '9007199254740992.5'],
+    b: 42,
+  });
+  expect(parseLosslessJson('[0.025,999999999999999]')).toEqual([0.025, 999999999999999]);
+  expect(() => parseLosslessJson('[1.0]', true)).toThrow();
+});
+
+it('invalidates only the closed case’s populated synthesis, assistant and WeChat snapshots', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mailuo-close-snapshots-'));
+  const app = await createApplication({
+    dataRoot: join(root, 'workspace'),
+    repoRoot: resolve('.'),
+  });
+  const call = async <T>(request: import('@contracts').AppRequest) =>
+    unwrap<T>(await app.invoke(request));
+  try {
+    async function setup(name: string) {
+      const path = join(root, name);
+      await mkdir(path);
+      const file = 'MicroMsg.db';
+      const db = new DatabaseSync(join(path, file));
+      try {
+        db.exec('CREATE TABLE Contact(UserName TEXT)');
+      } finally {
+        db.close();
+      }
+      const { id: caseId } = await call<CaseRecord>({ operation: 'cases.create', name });
+      const { id: evidenceId } = await call<EvidenceRecord>({
+        operation: 'evidence.addDirectory',
+        caseId,
+        path,
+      });
+      await call({
+        operation: 'investigation.change',
+        caseId,
+        change: { kind: 'add', target: { kind: 'file', evidenceId, nodeId: file } },
+      });
+      const { items } = await call<import('@contracts').InvestigationDocument>({
+        operation: 'investigation.get',
+        caseId,
+      });
+      const preview = await call<import('@contracts').AssistantPreview>({
+        operation: 'assistant.preview',
+        caseId,
+        kind: 'report',
+        keys: ['item:' + items[0].id],
+        redact: false,
+      });
+      const scan = await call<import('@contracts').WechatScan>({
+        operation: 'wechat.scan',
+        evidenceId,
+      });
+      expect(scan.candidates).toHaveLength(1);
+      const { snapshotId } = await call<{ snapshotId: string }>({
+        operation: 'synthesis.capture',
+        caseId,
+      });
+      return {
+        caseId,
+        generate: () => call({ operation: 'assistant.generate', caseId, previewId: preview.id }),
+        correlate: () =>
+          call({
+            operation: 'synthesis.correlate',
+            caseId,
+            snapshotId,
+            windowSeconds: 30,
+            includeNotes: false,
+          }),
+        prepare: () =>
+          call({
+            operation: 'wechat.prepare',
+            evidenceId,
+            scanId: scan.id,
+            nodeId: scan.candidates[0].nodeId,
+          }),
+      };
+    }
+    const first = await setup('first'),
+      other = await setup('other');
+    const close = await call<TaskRecord>({ operation: 'cases.close', caseId: first.caseId });
+    await expect
+      .poll(
+        async () => (await call<TaskRecord>({ operation: 'tasks.get', taskId: close.id })).state,
+      )
+      .toBe('succeeded');
+    await call({ operation: 'cases.open', caseId: first.caseId });
+    await expect(first.correlate()).rejects.toThrow('SYNTHESIS_STALE');
+    await expect(first.generate()).rejects.toThrow('ASSISTANT_CONFIRMATION');
+    await expect(first.prepare()).rejects.toThrow('WECHAT_STALE');
+    await expect(other.correlate()).resolves.toHaveProperty('runId');
+    await expect(other.generate()).resolves.toHaveProperty('items');
+    expect(
+      (
+        await call<import('@contracts').InvestigationDocument>({
+          operation: 'investigation.get',
+          caseId: first.caseId,
+        })
+      ).items,
+    ).toHaveLength(1);
+  } finally {
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each(['UTF-8', 'UTF-16le'] as const)(
+  'keeps the legacy TEXT and digest contract when projecting a %s database',
+  async (encoding) => {
+    const dir = await mkdtemp(join(tmpdir(), 'mailuo-delivery-encoding-'));
+    const path = join(dir, 'workspace.sqlite');
+    const setup = new DatabaseSync(path);
+    try {
+      setup.exec(encoding === 'UTF-8' ? 'PRAGMA encoding="UTF-8"' : 'PRAGMA encoding="UTF-16le"');
+      setup.exec('CREATE TABLE fixture_metadata (value TEXT)');
+    } finally {
+      setup.close();
+    }
+    const repo = new SqliteWorkspaceRepository(dir);
+    const caseId = randomUUID(),
+      evidenceId = randomUUID(),
+      id = randomUUID();
+    const createdAt = '2026-12-01T00:00:00.000Z';
+    const record = ' {"name":"证物📁", "baseline":{"bytes":18446744073709551615}} ';
+    try {
+      repo.insertCase({ id: caseId, name: '合成案件', createdAt });
+      repo.insertEvidence({
+        id: evidenceId,
+        caseId,
+        sourcePath: join(dir, 'sample'),
+        kind: 'native',
+        name: '源',
+        createdAt,
+      });
+      const db = new DatabaseSync(path);
+      try {
+        expect(db.prepare('PRAGMA encoding').get()?.encoding).toBe(encoding);
+        db.prepare('INSERT INTO search_runs VALUES (?,?,?)').run(id, evidenceId, record);
+        if (encoding === 'UTF-8') {
+          // TEXT can contain malformed UTF-8 in an inherited database. Preserve
+          // the legacy SQLite reader's replacement character when computing the digest.
+          db.prepare("INSERT INTO search_runs VALUES (?, ?, CAST(x'FF' AS TEXT))").run(
+            randomUUID(),
+            evidenceId,
+          );
+        }
+      } finally {
+        db.close();
+      }
+      const seen: string[] = [];
+      repo.visitDeliveryRows(caseId, (row) => {
+        if (row.table !== 'search_runs') return;
+        const valid = row.id === id;
+        const original = valid ? record : '\uFFFD';
+        expect(row.text).toBe(original);
+        expect(row.recordSha256 ?? sha(row.text)).toBe(sha(original));
+        if (valid) expect(row.projectedText).not.toContain('baseline');
+        if (!valid || encoding !== 'UTF-8') expect(row.recordSha256).toBeUndefined();
+        seen.push(row.text);
+      });
+      expect(seen.sort()).toEqual(encoding === 'UTF-8' ? [record, '\uFFFD'] : [record]);
+    } finally {
+      repo.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

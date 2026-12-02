@@ -1,3 +1,7 @@
+import { AssistantService } from '@modules/assistant/src/service';
+import { LocalAssistant } from '@adapters/assistant-local';
+import { OpenAIAssistant } from '@adapters/assistant-openai';
+import { WorkspaceAssistantStore } from '@adapters/assistant-store';
 import { MemoryService } from '@modules/memory/src/service';
 import { OfflineMemoryAdapter } from '@adapters/memory-analysis';
 import { memoryVmkAdapter } from '@adapters/memory-vmk';
@@ -32,7 +36,7 @@ import { pluginSessionEnv } from '@adapters/native-plugins-analysis';
 import { csvOutputCheck } from '@adapters/csv-output-check';
 import { checkedStreamTarget, verifiedStreamOutput } from '@adapters/stream-output';
 import { mkdir, readFile, access, lstat, realpath } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { DeliveryService } from '@modules/delivery/src/service';
@@ -106,6 +110,8 @@ import { SearchService } from '@modules/search/src/service';
 
 const savedReads = new Set([
   'bookmarks.list',
+  'assistant.get',
+  'assistant.cancel',
   'investigation.get',
   'memory.engines',
   'memory.list',
@@ -245,9 +251,12 @@ export async function createApplication(options: {
   );
   const now = () => new Date().toISOString();
   const cases = new CaseService(repository, randomUUID, now);
+  const packagedNative = process.platform === 'win32' && basename(options.repoRoot) === 'app.asar'
+    ? join(options.repoRoot + '.unpacked', 'dist/native/win32-x64') : undefined;
   const cliPath =
     options.cliPath ??
     process.env.MAILUO_LC_CLI ??
+    (packagedNative ? join(packagedNative, 'lovelycarve-cli.exe') : undefined) ??
     join(
       options.repoRoot,
       'third-party/LovelyCarve/src-tauri/target/debug',
@@ -271,7 +280,7 @@ export async function createApplication(options: {
   );
   const wechatCopies = new WechatCopyAdapter(
     dataRoot,
-    process.env.MAILUO_WECHAT_COPY ?? join(options.repoRoot, 'dist/native',
+    process.env.MAILUO_WECHAT_COPY ?? (packagedNative ? join(packagedNative, 'wechat-copy.exe') : undefined) ?? join(options.repoRoot, 'dist/native',
       process.platform === 'win32' ? 'mailuo-wechat-copy.exe' : 'mailuo-wechat-copy'),
     () => repository.listEvidence(), randomUUID, now,
   );
@@ -437,6 +446,7 @@ export async function createApplication(options: {
     (id) => {
       delivery.invalidateCase(id);
       synthesis.clear(id);
+      assistant.clear(id);
       wechat.clear(repository.listEvidence().filter((e) => e.caseId === id).map((e) => e.id));
     },
   );
@@ -547,6 +557,14 @@ export async function createApplication(options: {
     randomUUID,
     now,
   );
+  const assistant = new AssistantService({
+    read: (id) => investigation.get(id),
+    note: async (id, input) => { await investigation.addReviewedNote(id, input); },
+    store: new WorkspaceAssistantStore(dataRoot),
+    provider: (config, key) => config.provider === 'offline-deterministic'
+      ? new LocalAssistant() : new OpenAIAssistant(config, key),
+    now, id: randomUUID, digest: (value) => createHash('sha256').update(value).digest('hex'),
+  });
   const reportOutput = new ReportOutputAdapter(
     () => repository.listEvidence(),
     () => [
@@ -565,7 +583,7 @@ export async function createApplication(options: {
       (id) => tasks.assertEvidenceIdle(id),
       (owner, reportId) => marks.run(owner, reportId, { kind: 'list' }),
       signal,
-      memory.savedVolatility(caseId, signal),
+      memory.synthesisResults(caseId, signal),
     );
   const synthesis = new SynthesisService({
     read: readSynthesis,
@@ -1088,6 +1106,16 @@ export async function createApplication(options: {
           break;
         case 'memory.page':
           data = await memory.page(request.caseId, request.runId, request.page, request.pageSize);
+          break;
+        case 'assistant.settings':
+        case 'assistant.configure':
+        case 'assistant.get':
+        case 'assistant.preview':
+        case 'assistant.confirm':
+        case 'assistant.generate':
+        case 'assistant.cancel':
+        case 'assistant.review':
+          data = await assistant.invoke(request);
           break;
         case 'investigation.get':
           data = await investigation.get(request.caseId);
@@ -2100,6 +2128,7 @@ export async function createApplication(options: {
       if (closed) return;
       closed = true;
       try {
+        await assistant.close();
         await response.close();
         await memory.close();
         await tasks.close();
