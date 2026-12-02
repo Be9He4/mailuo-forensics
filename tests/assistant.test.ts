@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as tls from 'node:tls';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -325,7 +325,12 @@ describe('EX06 固定输入、外发确认和复核', () => {
       }),
     ).rejects.toThrow('ASSISTANT_SCOPE');
     const path = join(workspace, 'assistant-' + other.id + '.json');
-    await symlink(f.file, path);
+    if (process.platform === 'win32') {
+      // A directory junction is a reparse fixture and needs neither elevation nor Developer Mode.
+      await symlink(dirname(f.file), path, 'junction');
+    } else {
+      await symlink(f.file, path);
+    }
     await expect(call({ operation: 'assistant.get', caseId: other.id })).rejects.toThrow(
       'ASSISTANT_PATH',
     );

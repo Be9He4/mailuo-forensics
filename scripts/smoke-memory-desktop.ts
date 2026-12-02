@@ -1,5 +1,6 @@
-/** Production Electron 45 on WSLg, with generated fixtures and a test-only CLI peer. Run after pnpm build. */
+/** Production Electron 45 with generated fixtures and a test-only CLI peer. Run after pnpm build. */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { _electron as electron, expect } from 'playwright/test';
 import type { AppRequest, CaseRecord, MemoryIndex } from '@contracts';
 import { syntheticReport } from '../tests/report-fixture';
 import { elfCore, ex05Sha, highAddress, memoryPeerPath } from '../tests/fixtures/memory-images';
+import { fixturePython } from './fixture-python';
 
 const root = await mkdtemp(join(tmpdir(), 'mailuo-ex05-desktop-'));
 const offline = join(root, 'offline');
@@ -52,6 +54,15 @@ const env = {
   MAILUO_DATA_ROOT: join(root, 'workspace'),
   MAILUO_VOL3_CMD: resolve(memoryPeerPath),
 } as Record<string, string>;
+if (process.platform === 'win32') {
+  env.MAILUO_VOL3_CMD = execFileSync(fixturePython(), ['-c', 'import sys; print(sys.executable)'], {
+    encoding: 'utf8',
+  }).trim();
+  env.PYTHONPATH = resolve('tests/fixtures/memory-windows-peer');
+  env.PYTHONDONTWRITEBYTECODE = '1';
+  env.MAILUO_TEST_MEMORY_NODE = process.execPath;
+  env.MAILUO_TEST_MEMORY_ROOT = offline;
+}
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.MAILUO_DEV_URL;
 const launch = () =>

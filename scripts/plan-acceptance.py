@@ -282,7 +282,8 @@ def generate():
     require(all(set(row['recipes']) <= recipe_index.keys() for row in callbacks), 'callback recipe mismatch')
     gates = [dict(id=gate, recipes=[row['id'] for row in recipes if gate in row['gates']]) for gate in sorted(GATE_IDS)]
     inputs = sorted({ROOT / row['sourceFile'] for row in entries}
-                    | {RECIPES, ROOT / 'baseline.lock.json', ROOT / 'docs/PLAN.md', ROOT / 'docs/ACCEPTANCE-GATES-0.9.5.md'})
+                    | {RECIPES, ROOT / 'baseline.lock.json', ROOT / 'docs/PLAN.md', ROOT / 'docs/ACCEPTANCE-GATES-0.9.5.md'},
+                    key=lambda path: path.relative_to(ROOT).as_posix())
     return dict(formatVersion=1, kind='acceptance-execution-plan',
                 sources={name: sources[name]['commit'] for name in (LC, WI)},
                 inputs=[dict(path=path.relative_to(ROOT).as_posix(), sha256=digest(path)) for path in inputs],

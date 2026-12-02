@@ -3,13 +3,13 @@
 0／22项整项门槛通过。
 已登记的父项场景覆盖为 0／77，按父项分别计数。22 项父项中有 19 项的完整定义待完成，分母仅覆盖已登记场景。
 登记条目中 36 项有已接入记录，3 项单列独立CLI或传输证据，143 项已登记补充盘点或限定证据，418 项尚无以上登记。
-历史保留：60 份回执、3 份候选构建记录；不计当前覆盖。 [口径与恢复条件](README.md) · [复现与外部阻断](../PARITY-REPORT.md)
+历史保留：61 份回执、3 份候选构建记录；不计当前覆盖。 [口径与恢复条件](README.md) · [复现与外部阻断](../PARITY-REPORT.md)
 
 已核对并编排22个父项、600条固定条目及129处UI引用，形成61个可执行子场景。通过覆盖仅依据下表实际回执。[执行计划](SCENARIO-PLAN.md)
 
 | 门槛 | 状态 | 已登记场景覆盖 | 定义 | 证据 | 剩余工作 |
 | --- | --- | --- | --- | --- | --- |
-| P0-01 固定来源／许可／子模块 | unaccepted | 0/3 | complete | p0-01-source-baseline（历史）、p0-01-patch-replay-linux-20261130 | 历史通过；当前 30 份补丁已在 Linux 重放。需用当前来源锁和完整原程序／候选产物，复验原三场景并重绑。 |
+| P0-01 固定来源／许可／子模块 | unaccepted | 0/3 | complete | p0-01-source-baseline（历史）、p0-01-patch-replay-linux-20261130（历史）、p0-01-patch-replay-windows-20261202 | 历史通过；当前 30 份补丁已在 Linux 重放。需用当前来源锁和完整原程序／候选产物，复验原三场景并重绑。 |
 | P0-02 LC映射 | unaccepted | 0/11 | pending | p0-02-lc-mapping（历史）、p0-02-lc-core（历史）、native-app-0.9.2-verification（历史）、search-0.10.0-verification（历史）、source-hash-0.10.0-native（历史）、logical-hash-0.10.0-native（历史）、batch-0.10.0-native（历史）、directory-0.10.0-native（历史）、p0-02-lc-superseded（历史）、p0-02-lc-automatic-index-cancel（历史）、search-0.10.0-index-cancel-regression（历史）、p0-02-lc-protocol（历史）、p0-02-lc-entry-evidence（历史）、p0-02-lc-untraced-cli（历史）、p0-02-lc-residual-audit（历史）、p0-02-lc-forensic-fixtures（历史）、p0-02-lc-usn-window（历史）、lc-usn-candidate-verification（历史） | 143行补充盘点中仍有78行缺运行或替代证据。固定CLI大USN窗口漏标截断；隔离候选修复实测通过。完整契约、桌面接入和环境矩阵待验收。 |
 | P0-03 WI子项 | unaccepted | 0/3 | pending | wi-offline-evtx（历史）、wi-offline-report（历史）、wi-offline-desktop（历史） | 三个保存EVTX的文件读取与应用诊断已验证。辅助函数／回调不是独立功能数；其他数据源、循环分支和失败传播仍未完整差分；合成投影不是Windows源查询验收 |
 | P0-04 构建／原程序 | unaccepted | 0/2 | pending | p0-04-wi-release（历史）、p0-04-lc-release（历史） | 本机LovelyWinInspect及LovelyCarve轻量CLI的x64锁定Release通过。完整可选构建、原GUI、依赖分发及干净机器待验。 |

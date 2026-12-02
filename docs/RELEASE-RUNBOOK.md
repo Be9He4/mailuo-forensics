@@ -89,10 +89,12 @@ Get-FileHash third-party/LovelyCarve/plugins/target/release/lc-plugin-host.exe,t
 
 ## 3. 跑 Windows 回归并封包
 
-在隔离工作区以合成检材执行以下回归；`MAILUO_LC_CLI` 指向本轮 Release。锁定 Worker／wx helper 与应用匹配后再跑桌面功能回归。W4 提权处置和真实采集只在另行授权的专用 VM 执行。
+在隔离工作区以合成检材执行以下回归；`MAILUO_LC_CLI` 指向本轮 Release。`MAILUO_SYNTHETIC_ONLY=1` 同样作用于封包入口的回归，跳过会读取宿主进程及防火墙的 WI14 探针。锁定 Worker／wx helper 与应用匹配后再跑桌面功能回归。W4 提权处置和真实采集只在另行授权的专用 VM 执行。
 
 ```powershell
 $env:MAILUO_LC_CLI = "$root/.work/windows-native/standard/release/lovelycarve-cli.exe"
+$env:MAILUO_WI_REQUIRE_NATIVE = '1'
+$env:MAILUO_SYNTHETIC_ONLY = '1'
 pnpm check
 pnpm test:acceptance
 pnpm test:native
@@ -101,10 +103,10 @@ pnpm test:desktop
 pnpm test:wechat:desktop
 pnpm test:memory:desktop
 pnpm test:assistant:desktop
-Remove-Item Env:MAILUO_LC_CLI
 python scripts/verify-release-readiness.py
 # 在当前 PowerShell 会话中调用，传入两个或三个档位。省略 -ISCC 只生成 .iss。
 ./scripts/build-release-windows.ps1 -Profile portable-win-x64,full-win-x64,collector-win-x64 -ISCC (Get-Command ISCC.exe).Source
+Remove-Item Env:MAILUO_LC_CLI,Env:MAILUO_WI_REQUIRE_NATIVE,Env:MAILUO_SYNTHETIC_ONLY
 ```
 
 一键入口会从本次源码重建 dist 并运行自有检查和登记校验。装配器不执行待分发 EXE，独立采集端复用已有 Go 构建入口。安装模板按实装文件展开，不用递归通配符，也不装驱动。安装包、ZIP 和 .iss 的 SHA 在交付目录根；如在封包后为安装程序签名，须对**已签的最终文件**重新生成外层校验行并验证签名，保存签名身份和带时间戳的回执。

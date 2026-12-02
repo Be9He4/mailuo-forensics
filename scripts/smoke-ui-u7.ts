@@ -50,7 +50,11 @@ try {
       .getByRole('navigation', { name: '主导航' })
       .getByRole('button', { name, exact: true })
       .click();
-  const tab = (name: RegExp) => page.getByRole('tab', { name }).click();
+  const tab = async (name: RegExp) => {
+    const target = page.getByRole('tab', { name });
+    await target.press('Enter');
+    await expect(target).toHaveAttribute('aria-selected', 'true');
+  };
   const { id: caseId } = await call<CaseRecord>({
     operation: 'cases.create',
     name: '双源对照 · 无障碍验收',
@@ -168,8 +172,8 @@ try {
     }
   }
   async function modal(trigger: Locator, title: string, inspect?: () => Promise<void>) {
-    await trigger.focus();
-    await page.keyboard.press('Enter');
+    await expect(trigger).toBeEnabled();
+    await trigger.press('Enter');
     const modal = page.getByRole('dialog', { name: title });
     await expect(modal).toBeVisible();
     await inspect?.();
@@ -260,7 +264,6 @@ try {
       remoteEnabled: true,
     },
   });
-  await tab(/^调查篮/);
   await tab(/^智能辅助/);
   await assistant.getByRole('checkbox', { name: /调查篮.*记录.txt/ }).check();
   await assistant.getByRole('button', { name: /预览所选摘要/ }).click();

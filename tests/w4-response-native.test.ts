@@ -7,7 +7,12 @@ import { WinInspectResponseAdapter } from '@adapters/wininspect-response';
 import { readWinInspectArtifact } from '@adapters/wininspect-installation';
 import { wiResponseConfirmedActionSchema } from '@contracts';
 
-it.skipIf(process.platform !== 'win32' || process.arch !== 'x64')(
+// This probe also reads the host process and firewall inventory, not just file fixtures.
+it.skipIf(
+  process.platform !== 'win32' ||
+    process.arch !== 'x64' ||
+    process.env.MAILUO_SYNTHETIC_ONLY === '1',
+)(
   'checks the locked native response contract using only live reads and file fixtures',
   async ({ skip }) => {
     const root = resolve('.');

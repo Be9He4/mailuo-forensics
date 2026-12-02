@@ -10,7 +10,8 @@
       "requiredChildren": [],
       "evidence": [
         "p0-01-source-baseline",
-        "p0-01-patch-replay-linux-20261130"
+        "p0-01-patch-replay-linux-20261130",
+        "p0-01-patch-replay-windows-20261202"
       ],
       "batch": "review",
       "historicalStatus": "accepted"
@@ -15860,7 +15861,8 @@
       "sha256": "e5176dedec708a914344e4e7e9cb128499529728f98c06a12eb8259fb16c8fdf",
       "artifact": "baseline",
       "passed": true,
-      "level": "linux-source-patch-replay"
+      "level": "linux-source-patch-replay",
+      "archivedReason": "stale-inputs"
     },
     {
       "id": "p0-09-soak-linux-20261130",
@@ -15877,6 +15879,14 @@
       "artifact": "baseline",
       "passed": true,
       "level": "linux-synthetic-collector-import"
+    },
+    {
+      "id": "p0-01-patch-replay-windows-20261202",
+      "path": "docs/acceptance/receipts/p0-01-patch-replay-windows-20261202.json",
+      "sha256": "05905eeb92753d4605f60ace80e6f98a7cea68c62ab616285fb121ad9c12d5e4",
+      "artifact": "baseline",
+      "passed": true,
+      "level": "windows-source-patch-replay"
     }
   ],
   "batches": [

@@ -1,8 +1,8 @@
 /** Electron + real bridge + synthetic live port and report. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { _electron as electron } from 'playwright';
 import type { AppRequest } from '@contracts';
@@ -14,6 +14,12 @@ const original = join(run, 'report.json');
 const raw = JSON.stringify(syntheticReport());
 const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 await writeFile(original, raw);
+if (process.platform === 'win32') {
+  const asset = 'native/win32-x64/file-attributes.exe';
+  const destination = join(run, asset);
+  await mkdir(dirname(destination), { recursive: true });
+  await copyFile(join(root, 'dist', asset), destination);
+}
 await build({
   entryPoints: ['tests/fixtures/wi-interactive-desktop.ts'],
   outfile: join(run, 'main.cjs'),

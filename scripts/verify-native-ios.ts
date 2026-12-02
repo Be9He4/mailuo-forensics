@@ -161,6 +161,8 @@ export async function verifyNativeIos(cliPath: string, temporaryRoot: string) {
         /SOURCE_OUTSIDE_ROOT/,
       );
       if (name === 'no-size-backup') {
+        // Force a fresh native open; the preceding failures need not discard every cached session.
+        data(await app.invoke({ operation: 'evidence.closeNative', evidenceId: evidence.id }));
         const reopened = await app.invoke({
           operation: 'files.list',
           evidenceId: evidence.id,

@@ -7,6 +7,7 @@ import ctypes.util
 import hashlib
 import hmac
 import sqlite3
+import sys
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -31,7 +32,11 @@ INSERT INTO MSG SELECT x, 9007199254741000+x, 'synthetic_lab', '合成发送者'
 """
 
 def create_reserved(path: Path):
-    name = ctypes.util.find_library("sqlite3")
+    if sys.platform == "win32":
+        bundled = Path(sys.base_prefix) / "DLLs" / "sqlite3.dll"
+        name = str(bundled) if bundled.is_file() else None
+    else:
+        name = ctypes.util.find_library("sqlite3")
     if not name:
         raise RuntimeError("SQLite shared library not found for synthetic reserve bytes")
     lib = c.CDLL(name)
@@ -40,7 +45,7 @@ def create_reserved(path: Path):
     lib.sqlite3_file_control.argtypes = [c.c_void_p, c.c_char_p, c.c_int, c.c_void_p]
     lib.sqlite3_close.argtypes = [c.c_void_p]
     db = c.c_void_p()
-    if lib.sqlite3_open(bytes(path), c.byref(db)):
+    if lib.sqlite3_open(str(path).encode("utf-8"), c.byref(db)):
         raise RuntimeError("could not create synthetic SQLite")
     try:
         reserve = c.c_int(RESERVE)

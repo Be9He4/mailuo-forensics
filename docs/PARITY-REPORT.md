@@ -1,6 +1,6 @@
 # 复现验收与发布限制
 
-**0.10.0 开发构建 · 2026-11-30。当前不放行正式 Windows 发布。** [验收总表](acceptance/REPORT.md)计算当前可核验的正式场景；下文另列平台限定实测、历史回执和源码接入。三种证据不能互换。
+**0.10.0 开发构建 · 2026-12-02。当前不放行正式 Windows 发布。** [验收总表](acceptance/REPORT.md)计算当前可核验的正式场景；下文另列平台限定实测、历史回执和源码接入。三种证据不能互换。
 
 ## LovelyCarve：逐项入口已映射，完整环境矩阵仍开放
 
@@ -20,12 +20,16 @@
 | WI07 文件、WI08 注册表、WI09 基线 | 保存记录可浏览；W2 第 2 批已接实际诊断生产者，尚待新版 Release 与普通／管理员矩阵。仅已加载 hive；不运行会写外部目录的 `secedit`，显式保留未知。 |
 | WI10 研判 | W3 对保存快照用原始参考时钟生成独立研判与时间线；Windows x64 合成闭环具历史证据，原报告不变。不是重新扫描或重新跑基线。 |
 | WI11 文件管理、WI12 导出与标注 | WI11 按需目录、限额搜索、文本／十六进制／PE 在 Linux 合成验证；Windows 实机待验。W3 JSON／HTML／CSV 重导出在旧锁定 Worker 上实测；独立标注已接入且原报告不变，含标注的新版 Windows 原生导出待验。 |
-| WI13 无界面 | W1 Worker 在 VM-1B Windows x64 普通令牌切换为生产默认，旧版显式回滚验证过；不自动退回。后续 W2／按需检视源码并未切换当前锁定 Worker 产物，仍需构建及复验。 |
+| WI13 无界面 | W1 Worker 在 VM-1B Windows x64 普通令牌切换为生产默认，旧版显式回滚验证过；不自动退回。本轮重新锁定含 W2 第 2 批和 WI02／WI11／WI12 的 Worker。Windows x64 已核对能力声明并用合成报告通过真实 W3 离线研判；按需检视用合成端口，实际数据源仍待专用环境复验。 |
 | WI14 处置 | W4 默认拒绝，独立 Response 程序与生产端口已有只读探针和合成闭环；VM-3B 管理员真机矩阵 **0／19 未运行**。离线报告、普通采集 Worker 和独立采集端都不能发出处置。 |
 
 **W1–W4 证据入口**：[W1 Worker 与 W2／W3 协议](acceptance/WI-W1-WORKER-PROTOCOL.md) · [W4 授权与审计](acceptance/WI-W4-RESPONSE-PROTOCOL.md) · [版本与环境记录](STATUS.md)。**独立采集端**已有 Windows x64 Console PE 交叉构建及 [Linux Electron 合成包导入回执](acceptance/receipts/p0-10-collector-import-linux-20261130.json)；未组装完整发布 ZIP，未在目标 Windows 执行便携采集。需用新版锁定 Worker 组包并实测通过、部分完成、取消和缺件拒绝。包结构见[采集端说明](../apps/collector/README.md)。
 
-## 自主扩展：Linux 已有闭环，Windows 待配对复验
+<a id="自主扩展linux-已有闭环windows-待配对复验"></a>
+
+## 自主扩展：Linux 与 Windows 合成证据
+
+2026-12-02 Windows x64 的桌面复验范围与跳过项见[本轮状态](STATUS.md#2026-12-02--windows-x64-标准版与独立采集端候选)。下表保留 Linux 证据范围。Windows 自动工作流用新版固定 Worker 对合成 ScanReport 执行 W3，关联因只有一份独立报告来源标为部分完成，调查草稿仍生成；原报告字节不变。
 
 | 模块 | 实测与下一步 |
 | --- | --- |
@@ -42,7 +46,7 @@ EX05 复验：运行 `pnpm check`，再运行 `pnpm test:memory:desktop`。要�
 
 ## Windows 装配配置与正式验收
 
-[发布操作手册](RELEASE-RUNBOOK.md)区分标准、完整、独立采集端三档。Linux 可验证实际 ASAR 解包、合成 ZIP、安装文件清单与拒错逻辑。目标机仍须构建并批准新版原生程序，以最终签名包验收，以下门槛不变。
+[发布操作手册](RELEASE-RUNBOOK.md)区分标准、完整、独立采集端三档。[Windows x64 构建回执](acceptance/receipts/windows-x64-distribution-build-20261202.json)记录标准档原生程序、Electron 原始包和全部标准输入的 SHA-256，以及导入 DLL 审计。独立采集端桌面闭环使用合成 Worker 和报告验证，未运行真实现场采集。以下正式门槛不变。
 
 ## 正式 Windows 发布前的外部清零清单
 

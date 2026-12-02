@@ -54,7 +54,7 @@
     "lovelycarve-cli.exe": {
       "tier": "desktop",
       "source": ".work/windows-native/standard/release/lovelycarve-cli.exe",
-      "sha256": "ca79b9540f1f5ff6bb9eed28b8f0c8a89a9349acbf5b377870c948a98b56dc7b"
+      "sha256": "21945db197d8262f086d5669db5af569fac1d42c54ba53b3afe0d3d07a0cac88"
     },
     "wechat-copy.exe": {
       "tier": "desktop",

@@ -21,7 +21,7 @@ import type {
 } from '@contracts';
 import { resizeSmokeViewport } from './electron-smoke-viewport';
 import { fixturePython } from './fixture-python';
-import { syntheticReport } from '../tests/report-fixture';
+import { wiW3Fixture } from '../tests/wi-w3-fixture';
 
 const run = await mkdtemp(join(resolve('.work'), 'wechat-desktop-'));
 console.log('EX01/EX04 receipt directory:', run);
@@ -271,15 +271,20 @@ try {
   await expect(dialog.getByText('微信专项分析 · 已取消', { exact: true })).toBeVisible();
   const cancelled = (await targetRun())!;
   assert.equal(cancelled.state, 'cancelled');
-  assert(cancelled.steps.slice(1).every((entry) => ['skipped', 'cancelled'].includes(entry.state)));
+  // The scan may finish between showing the confirmation and accepting it.
+  const stopped = cancelled.steps.findIndex((step) => step.state === 'cancelled');
+  assert(stopped >= 0);
+  assert(cancelled.steps.slice(stopped + 1).every((step) => ['skipped', 'cancelled'].includes(step.state)));
   assert.equal(
     (await call<TaskRecord>({ operation: 'tasks.get', taskId: cancelled.taskId })).state,
     'cancelled',
   );
-  assert.equal(
-    (await call<WechatRun[]>({ operation: 'wechat.runs', evidenceId: cancelId })).length,
-    0,
-  );
+  // A database copy published before cancellation is retained, but no encrypted
+  // candidate or downstream basket output for this keyless run may be published.
+  const copiesAtCancel = await call<WechatRun[]>({ operation: 'wechat.runs', evidenceId: cancelId });
+  if (cancelled.steps[stopped].id === 'scan') assert.equal(copiesAtCancel.length, 0);
+  assert(copiesAtCancel.every((copy) => ['MicroMsg.db', 'message_0.db', 'session.db'].includes(copy.database.name)));
+  assert.equal(cancelled.steps.find((step) => step.id === 'basket')?.artifacts.length, 0);
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   if (await page.getByTitle('切换深色主题').count()) await page.getByTitle('切换深色主题').click();
   const workflowButton = card.getByRole('button', { name: /微信专项分析.*已取消/ });
@@ -292,6 +297,10 @@ try {
   watch();
   const restored = await workflowList();
   assert.deepEqual(restored.map((entry) => entry.state).sort(), ['cancelled', 'succeeded']);
+  assert.deepEqual(
+    (await call<WechatRun[]>({ operation: 'wechat.runs', evidenceId: cancelId })).map((copy) => copy.id).sort(),
+    copiesAtCancel.map((copy) => copy.id).sort(),
+  );
   assert.equal(
     (await call<InvestigationDocument>({ operation: 'investigation.get', caseId })).items.length,
     3,
@@ -352,21 +361,30 @@ try {
     const hashPath = triage.steps.find((step) => step.id === 'hash')!.artifacts[0]!.ref;
     assert.equal(JSON.parse(await readFile(hashPath, 'utf8')).sha256, sourceHash);
     assert.equal(await digest(ntfs), sourceHash);
+    extraRuns.push(triage);
+  }
+  if (useImage || process.platform === 'win32') {
     const reportPath = join(root, 'synthetic-wi.json');
-    await writeFile(reportPath, JSON.stringify(syntheticReport()));
+    const originalReport = JSON.stringify(wiW3Fixture());
+    await writeFile(reportPath, originalReport);
     const report = await call<{ id: string }>({
       operation: 'acquisition.import',
       caseId,
       path: reportPath,
     });
     const windows = await runTemplate({ template: 'windows-report', reportId: report.id });
-    assert.equal(windows.state, 'partial');
-    assert.deepEqual(
-      windows.steps.map((step) => step.state),
-      ['succeeded', 'failed', 'skipped', 'skipped'],
-    );
-    assert.match(windows.steps[1]!.reason ?? '', /Windows x64/);
-    extraRuns.push(triage, windows);
+    const states = windows.steps.map((step) => step.state);
+    if (process.platform === 'win32') {
+      assert.deepEqual(states.slice(0, 2), ['succeeded', 'succeeded'], JSON.stringify(windows));
+      assert(['succeeded', 'partial'].includes(states[2]!), JSON.stringify(windows));
+      assert.equal(states[3], 'succeeded', JSON.stringify(windows));
+      assert.equal(await readFile(reportPath, 'utf8'), originalReport);
+    } else {
+      assert.equal(windows.state, 'partial');
+      assert.deepEqual(states, ['succeeded', 'failed', 'skipped', 'skipped']);
+      assert.match(windows.steps[1]!.reason ?? '', /Windows x64/);
+    }
+    extraRuns.push(windows);
   }
   const dirs = await readdir(join(dataRoot, 'derived', 'wechat'));
   assert(dirs.length > 1);

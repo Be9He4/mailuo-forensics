@@ -1,5 +1,15 @@
 # 开发状态
 
+## 2026-12-02 · Windows x64 标准版与独立采集端候选
+
+以 `625bb24` 为上游应用起点，两个原生提交及 30 份锁定补丁不变，SQLite schema v10 不变。[Windows 构建与依赖回执](acceptance/receipts/windows-x64-distribution-build-20261202.json)记录各产物的 SHA-256、`dumpbin /DEPENDENTS` 导入表及 CLI／Worker／Response 身份。标准 CLI 为 JSONL v3，支持工作区隔离，QR／OCR／CUDA OCR 均禁用。Worker 为 Wire 1.0.0，声明离线研判、标注与按需检视，`responseActions: false`。Response 仅运行 `--describe`。依赖审计未发现宿主 Windows 系统 DLL 和清单所列运行库之外的依赖。Dokan DLL 来自本轮锁定 `dokan-sys` 源码构建，随同 CLI 锁定并分发，未借用旧 DLL。
+
+[Windows 补丁重放回执](acceptance/receipts/p0-01-patch-replay-windows-20261202.json)绑定当前原生产物锁，30 份补丁、128 个文件逐阶段及 CRLF 重放通过。保留历史 Linux 回执和原门槛；正式发布判定仍为 `releaseAccepted: false`。
+
+**合成回归：** `pnpm check` 657 通过、12 跳过；`pnpm test:acceptance` 30 通过；`pnpm test:release-assembly` 7 通过、1 跳过（无文件符号链接权限）。`test:native`、`test:native-app`、`test:desktop` 及独立采集端导入、WI 合成检视／标注、调查报告、综合研判、微信／工作流、内存分析、智能辅助和 U7 均通过。U7 共 120 个状态、0 页面异常。Windows W3 使用锁定 Worker 与原生形状的合成报告，研判和草稿成功；只有一份独立来源，关联为部分成功，原报告不变。
+
+**12 项跳过：** 3 项 Linux 专用场景（POSIX 权限、Linux 时间线、Linux 搜索恢复）、4 项以 Unix shebang 启动的 Volatility 单测（Windows 桌面另用测试专用 Python 模块验证合成启动、结果及取消）、3 项未配置真实 EX05 引擎的选跑场景、1 项旧 W1-2A Worker、1 项会读取宿主进程及防火墙的 WI14 原生探针（`MAILUO_SYNTHETIC_ONLY=1`）。微信的 ext4 支路仍限 Linux。未访问真实检材、未采集宿主、未执行 WI14、未构建完整 QR／OCR 档，未做干净机或长时验收。
+
 ## 2026-12-02 · Windows x64 标准便携试用候选
 
 本候选沿用固定上游提交和补丁，分发范围为 `portable-win-x64`。本次 Windows 原生二进制按试用产物重新锁定；完整档、安装器及正式验收记录不变。见[试用说明](PORTABLE-TRIAL.md)。

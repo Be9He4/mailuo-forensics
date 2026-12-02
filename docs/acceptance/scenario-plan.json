@@ -8,7 +8,7 @@
   "inputs": [
     {
       "path": "baseline.lock.json",
-      "sha256": "c3fb9b8dc6c5ce68a48e8e0f0a8a382b2f06973d9cb3062b591f1e4e0e2081a8"
+      "sha256": "5f92a8ee53fe409b67ddb7e372df4d9d677b407e9fe05719b8f088aca2fea98b"
     },
     {
       "path": "docs/ACCEPTANCE-GATES-0.9.5.md",
@@ -1202,9 +1202,10 @@
       "applicationRoute": null,
       "adapterLocations": {
         "images open": [
+          "packages/adapters/src/memory-vmk.ts:102",
           "packages/adapters/src/native-evidence.ts:746",
           "packages/adapters/src/native-evidence.ts:1467",
-          "packages/adapters/src/native-raid-crypto.ts:144"
+          "packages/adapters/src/native-raid-crypto.ts:155"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -1242,7 +1243,7 @@
       "adapterLocations": {
         "images get": [
           "packages/adapters/src/native-inspect-tools.ts:23",
-          "packages/adapters/src/native-raid-crypto.ts:303"
+          "packages/adapters/src/native-raid-crypto.ts:307"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -1429,7 +1430,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "raid detect": [
-          "packages/adapters/src/native-raid-crypto.ts:340"
+          "packages/adapters/src/native-raid-crypto.ts:344"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -1466,7 +1467,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "raid assemble": [
-          "packages/adapters/src/native-raid-crypto.ts:311"
+          "packages/adapters/src/native-raid-crypto.ts:315"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -4807,7 +4808,7 @@
       "adapterLocations": {
         "bitlocker metadata get": [
           "packages/adapters/src/native-bitlocker.ts:99",
-          "packages/adapters/src/native-raid-crypto.ts:250"
+          "packages/adapters/src/native-raid-crypto.ts:254"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -4883,7 +4884,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "encrypted-volumes unlock": [
-          "packages/adapters/src/native-raid-crypto.ts:184"
+          "packages/adapters/src/native-raid-crypto.ts:188"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -4920,7 +4921,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "filevault get": [
-          "packages/adapters/src/native-raid-crypto.ts:159"
+          "packages/adapters/src/native-raid-crypto.ts:170"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -5023,7 +5024,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "shadow-copies list": [
-          "packages/adapters/src/native-raid-crypto.ts:215"
+          "packages/adapters/src/native-raid-crypto.ts:219"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -5062,7 +5063,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "shadow-copies open": [
-          "packages/adapters/src/native-raid-crypto.ts:223"
+          "packages/adapters/src/native-raid-crypto.ts:227"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -5101,7 +5102,10 @@
       "applicationRoute": null,
       "adapterLocations": {
         "bitlocker vmks scan": [
-          "packages/adapters/src/native-raid-crypto.ts:166"
+          "packages/adapters/src/memory-analysis.ts:80",
+          "packages/adapters/src/memory-vmk.ts:29",
+          "packages/adapters/src/memory-vmk.ts:114",
+          "packages/adapters/src/native-raid-crypto.ts:176"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -5140,7 +5144,7 @@
       "applicationRoute": null,
       "adapterLocations": {
         "bitlocker vmks unlock": [
-          "packages/adapters/src/native-raid-crypto.ts:258"
+          "packages/adapters/src/native-raid-crypto.ts:262"
         ]
       },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
@@ -7067,7 +7071,11 @@
         }
       ],
       "applicationRoute": null,
-      "adapterLocations": {},
+      "adapterLocations": {
+        "cli search": [
+          "packages/adapters/src/memory-vmk.ts:29"
+        ]
+      },
       "scope": "按该行命令的默认值与参数分别记录，保留旧入口、固定CLI与产品行为的差异。"
     },
     {
@@ -7806,6 +7814,7 @@
         "system get": [
           "packages/adapters/src/lovelycarve.ts:65",
           "packages/adapters/src/lovelycarve.ts:83",
+          "packages/adapters/src/memory-vmk.ts:24",
           "packages/adapters/src/native-evidence.ts:740",
           "packages/adapters/src/native-inspect-tools.ts:59"
         ]

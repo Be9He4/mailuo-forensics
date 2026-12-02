@@ -1,6 +1,6 @@
 {
-  "policyVersion": 31,
-  "sha256": "9b9493e5395b346faaa02882f10718edaf8c829bd243f7227f1070f489a4ad12",
+  "policyVersion": 32,
+  "sha256": "021516eb2fcc64318fab4bb8e5627f07f4ebc169c5750f2c77b1d55bef32d7d0",
   "history": [
     {
       "version": 1,
@@ -125,6 +125,10 @@
     {
       "version": 31,
       "change": "重绑含 30 份补丁的执行计划；从固定目录和当前源码重建 LC 映射，按对应历史补丁阶段校验 WI 锚点。保留全部场景定义及目标身份；缺失或换版回执停止计入当前覆盖。"
+    },
+    {
+      "version": 32,
+      "change": "重绑 Windows 标准版原生产物更新后的执行计划；以本轮 Windows 30 份补丁重放作限定补充，保留旧回执、全部场景与发布门槛。"
     }
   ]
 }
