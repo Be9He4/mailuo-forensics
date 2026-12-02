@@ -921,15 +921,15 @@
   ],
   "collectorArtifact": {
     "path": "third-party/LovelyWinInspect/target/release/LovelyWinInspect.exe",
-    "sha256": "79f55ea3339afbb23d909f4fb9e8d4e17e377812e403b112583c037e47b48c2f"
+    "sha256": "1fffa40892e0a4b8d03e2db820b0815345d8359b58e997f1192d696c771ca81a"
   },
   "offlineWorkerArtifact": {
-    "path": ".work/vm-wi-w1b-switch-20261127/target/release/LovelyWinInspectWorker.exe",
-    "sha256": "a90273472c6865937e83e1bdd01aa9d1f48c8fc59743b7e83b785531608d2553"
+    "path": "third-party/LovelyWinInspect/target/release/LovelyWinInspectWorker.exe",
+    "sha256": "3e2420c5de1ab97559a0d92dc409f1ab709741db1d9e3a994f219be57db5c9c6"
   },
   "responseArtifact": {
-    "path": ".work/w4-2b-20261128/LovelyWinInspectResponse.exe",
-    "sha256": "40b319d4f9376b644ac45864a1739172d01bf31ccc9f560f3c79de37233b0a91"
+    "path": "third-party/LovelyWinInspect/target/release/LovelyWinInspectResponse.exe",
+    "sha256": "da6799f7ebddc707f34464fa69ef775c06745e081620022d8ad76b7292fd6c12"
   },
   "fileAttributesArtifact": {
     "path": "packages/adapters/native/win32-x64/file-attributes.exe",

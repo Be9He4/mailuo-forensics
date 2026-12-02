@@ -29,6 +29,8 @@
 
 ## 应用依赖
 
+Windows x64 标准便携试用版的 LovelyCarve CLI 静态链接 OpenSSL 3.6.3（Cargo 锁定的 `openssl-src`），随包附 OpenSSL 许可。随 CLI 分发的 `dokan2.dll` 从锁定的 `dokan-sys 0.3.1+dokan206` 所含 Dokany 源码构建，随包保留 Dokany 的 LGPL 与 MIT 许可。
+
 应用内附 Noto Sans CJK SC 字体，由 Noto 项目提供，采用 SIL Open Font License 1.1。来源 https://github.com/notofonts/noto-cjk ，完整许可证位于 `apps/desktop/src/assets/fonts/OFL.txt`。字体用于离线中文界面显示，不依赖远程字体服务。
 
 Vue、Pinia、Electron、Vite、TypeScript、Zod、Lucide 等依赖按各自许可证使用。精确版本及间接依赖由 pnpm-lock.yaml 固定；后续分发安装包时应生成完整依赖许可及运行库清单。

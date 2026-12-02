@@ -54,27 +54,27 @@
     "lovelycarve-cli.exe": {
       "tier": "desktop",
       "source": ".work/windows-native/standard/release/lovelycarve-cli.exe",
-      "sha256": null
+      "sha256": "ca79b9540f1f5ff6bb9eed28b8f0c8a89a9349acbf5b377870c948a98b56dc7b"
     },
     "wechat-copy.exe": {
       "tier": "desktop",
       "source": ".work/wechat-copy/release/mailuo-wechat-copy.exe",
-      "sha256": null
+      "sha256": "53b665b455faaa2f487b5daaceab0f78604646962abe36ba701ab4479def7cdc"
     },
     "lc-plugin-host.exe": {
       "tier": "desktop",
       "source": "third-party/LovelyCarve/plugins/target/release/lc-plugin-host.exe",
-      "sha256": null
+      "sha256": "f6e45e32be1a20c285d400460f614e9b470c09f3b0aa666e3c02f9776932e4fe"
     },
     "plugins/linuxinfo/linuxinfo.dll": {
       "tier": "desktop",
       "source": "third-party/LovelyCarve/plugins/linuxinfo/linuxinfo.dll",
-      "sha256": null
+      "sha256": "ca12eb599d36b4027ecaea9f44aea8843c530d6f2cf62ecf498737066032b025"
     },
     "plugins/linuxinfo/schema.json": {
       "tier": "desktop",
       "source": "third-party/LovelyCarve/plugins/linuxinfo/schema.json",
-      "sha256": null
+      "sha256": "a3957a714a776690f903afe6ac4d59236c54aa41551f2d2f725289bbd287358b"
     },
     "plugins/linuxinfo/plugin.toml": {
       "tier": "desktop",
@@ -88,8 +88,8 @@
     },
     "dokan2.dll": {
       "tier": "desktop",
-      "source": "third-party/LovelyCarve/src-tauri/binaries/dokan2.dll",
-      "sha256": "6eb4a1e75a0869f97027304ea4d17eb3e27fb73cd0e11221924d115fbb224b51"
+      "source": ".work/windows-native/standard/release/dokan2.dll",
+      "sha256": "4432ff5a5261f5d402e2485b823e6f821a0b9a751d5f94ac063ce9a763bf76f7"
     },
     "msvcp140.dll": {
       "tier": "desktop",
@@ -201,6 +201,10 @@
     "licenses/LovelyWinInspect-LICENSE": "third-party/LovelyWinInspect/LICENSE",
     "licenses/plugins-LICENSE": "third-party/LovelyCarve/plugins/LICENSE",
     "licenses/wechat-copy-NOTICE.md": "packages/adapters/native/wechat-copy/NOTICE.md",
-    "licenses/wechat-copy-sqlite-core-LICENSE": "third-party/LovelyCarve/src-tauri/vendor/sqlite-core/LICENSE"
+    "licenses/wechat-copy-sqlite-core-LICENSE": "third-party/LovelyCarve/src-tauri/vendor/sqlite-core/LICENSE",
+    "licenses/OpenSSL-LICENSE.txt": "docs/release-licenses/OpenSSL-LICENSE.txt",
+    "licenses/Dokan-LGPL.txt": "docs/release-licenses/Dokan-LGPL.txt",
+    "licenses/Dokan-MIT.txt": "docs/release-licenses/Dokan-MIT.txt",
+    "docs/PORTABLE-TRIAL.md": "docs/PORTABLE-TRIAL.md"
   }
 }
