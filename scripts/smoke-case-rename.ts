@@ -57,7 +57,10 @@ function rows() {
   try {
     assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 10);
     return {
-      cases: db.prepare('SELECT * FROM cases ORDER BY id').all().map((row) => ({ ...row })),
+      cases: db
+        .prepare('SELECT * FROM cases ORDER BY id')
+        .all()
+        .map((row) => ({ ...row })),
       evidence: db.prepare('SELECT * FROM evidence ORDER BY id').all(),
       history: db.prepare('SELECT * FROM file_operations ORDER BY id').all(),
     };

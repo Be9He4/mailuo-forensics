@@ -69,9 +69,10 @@ export async function externalInput() {
   if (values.source)
     assert.equal(await fileSha(source.path), source.sha256, 'Original container SHA256');
   assert(!values.label || /^-[a-z0-9-]+$/.test(values.label), 'Invalid report label');
-  const suffix = values.label ??
+  const suffix =
+    values.label ??
     (oracle.sampleId === 'mailuo-synthetic-4kn' ? '-4kn' : '') +
-    (source.format === 'vhdx' ? '-vhdx' : '');
+      (source.format === 'vhdx' ? '-vhdx' : '');
   const version = JSON.parse(await readFile(resolve('package.json'), 'utf8')).version as string;
   return { oracle, credential, version, source, suffix };
 }

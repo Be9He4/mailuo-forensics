@@ -61,7 +61,7 @@ async function load() {
   loaded.value = false;
   switch (props.section) {
     case 'digests': {
-      const data = await invoke<Record<string, StoredDigest>>(
+      const data = await invoke(
         id
           ? { operation: 'evidence.digestsGet', ...byNode }
           : { operation: 'evidence.digestsList', evidenceId },
@@ -70,7 +70,7 @@ async function load() {
       break;
     }
     case 'types': {
-      const data = await invoke<Record<string, FileIdentification>>(
+      const data = await invoke(
         id
           ? { operation: 'evidence.fileTypesGet', ...byNode }
           : { operation: 'evidence.fileTypesList', evidenceId },
@@ -79,7 +79,7 @@ async function load() {
       break;
     }
     case 'tags': {
-      const data = await invoke<Record<string, string>>({
+      const data = await invoke({
         operation: 'evidence.tagsList',
         evidenceId,
       });
@@ -87,7 +87,7 @@ async function load() {
       break;
     }
     case 'options': {
-      const data = await invoke<NativeOption[]>({
+      const data = await invoke({
         operation: 'cases.nativeOptionsList',
         evidenceId,
         prefix: prefix.value,

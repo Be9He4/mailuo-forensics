@@ -36,7 +36,7 @@ const { act, pending, error: moduleError, isActive } = useScopedAction();
 function refreshModules() {
   return act(async () => {
     modules.value = undefined;
-    const result = await invoke<EngineModules>({ operation: 'engines.modules' });
+    const result = await invoke({ operation: 'engines.modules' });
     if (!isActive()) return;
     modules.value = result;
     await store.refresh();

@@ -1,3 +1,6 @@
+import { SynthesisService } from '@modules/timeline/src/service';
+import { ReportOutputAdapter } from '@adapters/report-output';
+import { runCorrelation } from '@adapters/correlation-runner';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -129,7 +132,7 @@ describe('unified timeline', () => {
     expect(rows[2].sortEpochNs).toBe('1793145600123456789');
     expect(rows[2].sortEpochNs).toBe(rows[3].sortEpochNs);
     expect(rows[0].sortEpochNs).toBe('-1000000000');
-    expect(timelineCsv(rows)).toContain('"-1000000000"');
+    expect([...timelineCsv(rows)].join('')).toContain('"-1000000000"');
     const unknown = selectEvents(rows, { ...filter, group: 'unmerged', start: '2090-01-01' }).items;
     expect(unknown.map((x) => [x.id, x.timezoneBasis, x.sortEpochNs])).toEqual([
       ['local', 'unknown-local', null],
@@ -139,7 +142,7 @@ describe('unified timeline', () => {
     expect(projectTime('2025-02-29T00:00:00Z').convertible).toBe(false);
     expect(projectTime('1969-12-31T23:59:59.999999999Z').sortEpochNs).toBe('-1');
     expect(projectTime('2025-01-01T00:00:00.0000000001Z').convertible).toBe(false);
-    expect(timelineCsv([event('WI', '=SOURCE', '=CMD')])).toContain(`"'=CMD"`);
+    expect([...timelineCsv([event('WI', '=SOURCE', '=CMD')])].join('')).toContain(`"'=CMD"`);
   });
 });
 
@@ -427,5 +430,96 @@ it('connects persisted WI/W3 and notes to IPC, enforces case ownership and guard
   } finally {
     await application.close();
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('streams multiblock CSV and JSON artifacts with exact byte receipts and manifest lines', async () => {
+  const destination = await mkdtemp(join(tmpdir(), 'mailuo-synthesis-bytes-'));
+  const output = new ReportOutputAdapter(
+    () => [],
+    () => [],
+  );
+  const events = Array.from({ length: 600 }, (_, i) =>
+    event(i % 2 ? 'A' : 'B', undefined, '记录,"🙂"' + i, i),
+  );
+  const objects = events.map((e) => ({ ...e, name: 'same' }));
+  const input = { events, objects, sources: [], warnings: [] };
+  const service = new SynthesisService({
+    read: async () => input,
+    write: output.writeSynthesis.bind(output),
+    correlate: runCorrelation,
+    id: randomUUID,
+    now: () => 'now',
+  });
+  try {
+    const snapshot = await service.capture('case');
+    const base = { caseId: 'case', snapshotId: snapshot.snapshotId };
+    const run = await service.correlate({
+      ...base,
+      operation: 'synthesis.correlate',
+      windowSeconds: 1,
+      includeNotes: false,
+    });
+    const selected = selectEvents(events, filter);
+    const cases = [
+      [
+        await service.export({
+          ...base,
+          operation: 'synthesis.export',
+          destination,
+          format: 'csv',
+          filter,
+        }),
+        [...timelineCsv(selected.items)].join(''),
+      ],
+      [
+        await service.export({
+          ...base,
+          operation: 'synthesis.export',
+          destination,
+          format: 'json',
+          filter,
+        }),
+        JSON.stringify({
+          version: 1,
+          snapshot,
+          filter,
+          unmerged: selected.unmerged,
+          events: selected.items,
+        }) + '\n',
+      ],
+      [
+        await service.save({ ...base, operation: 'synthesis.save', destination, runId: run.runId }),
+        JSON.stringify({
+          version: 1,
+          engine: 'ex02/1',
+          snapshot,
+          run,
+          includeNotes: false,
+          input: { objects, events },
+          results: correlate(objects, events, 1),
+        }) + '\n',
+      ],
+    ] as const;
+    for (const [receipt, expected] of cases) {
+      const { name } = receipt.files[0];
+      const bytes = await readFile(join(receipt.directory, name));
+      expect(bytes.byteLength).toBeGreaterThan(65536);
+      expect(bytes.equals(Buffer.from(expected))).toBe(true);
+      const manifest = sha(bytes) + '  ' + name + '\n';
+      expect(receipt.files[0]).toMatchObject({ bytes: String(bytes.length), sha256: sha(bytes) });
+      expect(await readFile(join(receipt.directory, 'manifest_sha256.txt'), 'utf8')).toBe(manifest);
+      expect(receipt.manifest.sha256).toBe(sha(manifest));
+    }
+    const interrupted = service.correlate({
+      ...base,
+      operation: 'synthesis.correlate',
+      windowSeconds: 1,
+      includeNotes: true,
+    });
+    service.clear('case');
+    await expect(interrupted).rejects.toMatchObject({ code: 'TASK_CANCELLED' });
+  } finally {
+    await rm(destination, { recursive: true, force: true });
   }
 });

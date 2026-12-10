@@ -1,7 +1,7 @@
 import type { NativeUnlockPort } from '@domain/ports';
 import { invariant } from '@domain/errors';
 import type { EvidenceService } from './service';
-import type { TaskService } from '@modules/tasks/src/service';
+import type { TaskService } from '@modules/tasks';
 export class IosUnlockService {
   constructor(
     private evidence: EvidenceService,

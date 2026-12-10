@@ -164,3 +164,13 @@ describe('structured report projection', () => {
     expect(requestSchema.safeParse({ ...base, section: 'actions' }).success).toBe(false);
   });
 });
+it('drops the matching report text and tree on close, without evicting an unrelated case', () => {
+  const { reader, repo } = fixture();
+  for (const id of ['other', 'case', undefined]) {
+    page(reader);
+    reader.clear(id);
+    expect(Boolean(Reflect.get(reader, 'cache'))).toBe(id === 'other');
+  }
+  page(reader);
+  expect(repo.getAcquisition).toHaveBeenCalledTimes(3);
+});

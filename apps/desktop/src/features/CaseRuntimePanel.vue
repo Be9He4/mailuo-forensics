@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount } from 'vue';
 import type { CaseRuntime, AppRequest, NativeCaseRuntime } from '@contracts';
-import { invoke } from '../lib/bridge';
+import { activityRefresh } from '../lib/activity-refresh';
+import { onEvent, invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import UiPresentedError from '../ui/UiPresentedError.vue';
 import UiDisclosure from '../ui/UiDisclosure.vue';
@@ -30,20 +31,15 @@ const labels = {
 };
 
 let generation = 0;
-let loading = false;
 
 async function refresh() {
-  if (loading) return;
-  loading = true;
   const g = generation;
   const id = props.caseId;
   try {
-    const r = await invoke<CaseRuntime>({ operation: 'cases.runtime', caseId: id });
+    const r = await invoke({ operation: 'cases.runtime', caseId: id });
     if (g === generation && id === props.caseId) runtime.value = r;
   } catch (e) {
     if (g === generation) error.value = String(e);
-  } finally {
-    loading = false;
   }
 }
 
@@ -55,7 +51,7 @@ async function run(request: AppRequest) {
     await invoke(request);
     if (g === generation) {
       await store.refresh();
-      await refresh();
+      updates.invalidate();
     }
   } catch (e) {
     if (g === generation) error.value = String(e);
@@ -64,21 +60,29 @@ async function run(request: AppRequest) {
   }
 }
 
+const updates = activityRefresh(refresh, () => runtime.value?.state === 'closing', 700);
+const unsubscribe = onEvent((kind) => {
+  if (kind !== 'workflow.updated') updates.invalidate();
+});
+watch(
+  () => store.workspace?.caseStates?.[props.caseId]?.state,
+  () => updates.invalidate(),
+);
 watch(
   () => props.caseId,
   () => {
     generation++;
     runtime.value = undefined;
     error.value = '';
-    void refresh();
+    updates.invalidate();
   },
   { immediate: true },
 );
 
-const timer = setInterval(() => void refresh(), 700);
 onBeforeUnmount(() => {
   generation++;
-  clearInterval(timer);
+  updates.stop();
+  unsubscribe();
 });
 </script>
 
@@ -196,7 +200,7 @@ onBeforeUnmount(() => {
         v-if="runtime.state === 'open'"
         :key="runtime.caseId"
         :runtime="runtime"
-        @changed="refresh"
+        @changed="updates.invalidate"
       />
     </template>
 

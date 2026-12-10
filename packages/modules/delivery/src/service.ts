@@ -10,7 +10,7 @@ import {
 import type { DeliveryRepository, DeliveryOutputPort } from '@domain/ports';
 import { AppError } from '@domain/errors';
 import { parseLosslessJson } from '@domain/json';
-import type { TaskService } from '@modules/tasks/src/service';
+import type { TaskService } from '@modules/tasks';
 
 const fields: Record<string, string[]> = {
   cases: ['id', 'name', 'createdAt'],
@@ -491,9 +491,12 @@ export class DeliveryService {
   }
   reportSummary(caseId: string) {
     const snapshot = this.snapshot(caseId);
-    return { summary: this.info(snapshot), gaps: snapshot.sections.gaps.map((entry) =>
-      `${entry.reference.table}/${entry.reference.id}：${String(entry.data.message)}`,
-    ) };
+    return {
+      summary: this.info(snapshot),
+      gaps: snapshot.sections.gaps.map(
+        (entry) => `${entry.reference.table}/${entry.reference.id}：${String(entry.data.message)}`,
+      ),
+    };
   }
   private info(s: DeliverySnapshot): DeliveryInfo {
     return {

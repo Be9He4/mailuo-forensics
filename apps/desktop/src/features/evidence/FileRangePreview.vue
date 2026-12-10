@@ -30,7 +30,7 @@ function read(at = offset.value) {
   return act(async () => {
     result.value = undefined;
     offset.value = at;
-    const value = await invoke<Preview>({
+    const value = await invoke({
       operation: 'files.preview',
       evidenceId: props.evidenceId,
       path: props.nodeId,

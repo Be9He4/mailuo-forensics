@@ -95,3 +95,20 @@ describe('CLI v3 adapter using an explicitly synthetic test peer', () => {
     await expect(peer.request('history')).rejects.toMatchObject({ code: 'ENGINE_SESSION_CLOSED' });
   });
 });
+it('rejects a line on the first excess byte even if no delimiter has arrived', async () => {
+  const peer = session();
+  const pending = new Promise<void>((resolve, reject) => {
+    Reflect.get(peer, 'pending').set('test', {
+      resolve,
+      reject,
+      timer: setTimeout(() => reject(new Error('no rejection')), 500),
+    });
+  });
+  const push = (b: Buffer) => Reflect.get(peer, 'consume').call(peer, b);
+  const block = Buffer.alloc(65536, 97);
+  for (let i = 0; i < 256; i++) push(block);
+  expect(Reflect.get(peer, 'invalid')).toBe(false);
+  push(Buffer.from([0xe4])); // incomplete UTF-8 still counts as a wire byte
+  await expect(pending).rejects.toMatchObject({ code: 'ENGINE_PROTOCOL' });
+  expect(Reflect.get(peer, 'fragments')).toEqual([]);
+});

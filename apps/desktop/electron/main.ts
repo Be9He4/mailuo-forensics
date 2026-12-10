@@ -1,6 +1,8 @@
+import { previewHandler, allowedOfflineRequest } from './preview-protocol';
 import { app, BrowserWindow, dialog, ipcMain, protocol, net, session } from 'electron';
-import { dirname, join, resolve, relative, isAbsolute, extname } from 'node:path';
-import { realpath } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { readFile, realpath } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createApplication, type Application } from '@application';
 
@@ -9,7 +11,8 @@ let window: BrowserWindow | undefined;
 let quitting = false;
 const root = resolve(process.env.MAILUO_REPO_ROOT ?? app.getAppPath());
 const entryUrl = new URL(
-  process.env.MAILUO_DEV_URL ?? pathToFileURL(join(root, 'dist/renderer/index.html')).href,
+  ((!app.isPackaged && process.env.MAILUO_DEV_URL) || undefined) ??
+    pathToFileURL(join(root, 'dist/renderer/index.html')).href,
 );
 const entryDocument = entryUrl.href.split('#', 1)[0];
 protocol.registerSchemesAsPrivileged([
@@ -47,6 +50,11 @@ export async function startDesktop(
   await app.whenReady();
   application = await createApplication({
     ...responseOptions,
+    onEvent(kind) {
+      if (!window || window.isDestroyed()) return;
+      const frame = window.webContents.mainFrame;
+      if (frame.url.split('#', 1)[0] === entryDocument) frame.send('mailuo:event', kind);
+    },
     dataRoot: process.env.MAILUO_DATA_ROOT ?? join(app.getPath('userData'), 'workspace'),
     desktopProfileRoot: app.getPath('userData'),
     desktopProgramRoot: dirname(app.getPath('exe')),
@@ -63,51 +71,22 @@ export async function startDesktop(
   });
   const assetRoot = await realpath(join(root, 'dist/renderer'));
   const runtimeSession = session.fromPartition(`mailuo-runtime-${process.pid}`, { cache: false });
-  runtimeSession.protocol.handle('mailuo-preview', async (request) => {
-    try {
-      const url = new URL(request.url);
-      if (url.hostname === 'content') {
-        const id = url.pathname.split('/')[1];
-        if (!/^[a-f0-9-]{36}$/i.test(id)) return new Response(null, { status: 404 });
-        const asset = await application.richAsset(id, request.headers.get('range'), request.method);
-        return new Response(asset.body as BodyInit | null, {
-          status: asset.status,
-          headers: asset.headers,
-        });
-      }
-      if (url.hostname !== 'app' || (request.method !== 'GET' && request.method !== 'HEAD'))
-        return new Response(null, { status: 404 });
-      const path = await realpath(resolve(assetRoot, '.' + decodeURIComponent(url.pathname))),
-        rel = relative(assetRoot, path);
-      if (isAbsolute(rel) || rel === '..' || rel.startsWith('..\\') || rel.startsWith('../'))
-        return new Response(null, { status: 404 });
-      const file = await net.fetch(pathToFileURL(path).href),
-        headers = new Headers(file.headers);
-      headers.set('Access-Control-Allow-Origin', '*');
-      const types: Record<string, string> = {
-        '.js': 'text/javascript',
-        '.mjs': 'text/javascript',
-        '.html': 'text/html',
-        '.css': 'text/css',
-        '.wasm': 'application/wasm',
-        '.json': 'application/json',
-        '.svg': 'image/svg+xml',
-        '.woff': 'font/woff',
-        '.woff2': 'font/woff2',
-        '.ttf': 'font/ttf',
-      };
-      if (types[extname(path)]) headers.set('Content-Type', types[extname(path)]);
-      return new Response(request.method === 'HEAD' ? null : file.body, {
-        status: file.status,
-        headers,
-      });
-    } catch (error) {
-      return new Response('预览资源不可用', {
-        status: 500,
-        headers: { 'content-type': 'text/plain', 'access-control-allow-origin': '*' },
-      });
-    }
-  });
+  runtimeSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
+  runtimeSession.setPermissionCheckHandler(() => false);
+  if (entryUrl.protocol === 'file:') {
+    runtimeSession.webRequest.onBeforeRequest((request, done) => {
+      done({ cancel: !allowedOfflineRequest(request.url) });
+    });
+  }
+  runtimeSession.protocol.handle(
+    'mailuo-preview',
+    previewHandler(
+      assetRoot,
+      application.richAsset,
+      (url) => net.fetch(url),
+      entryUrl.protocol === 'file:' ? 'file:' : entryUrl.origin,
+    ),
+  );
   ipcMain.handle('mailuo:invoke', (event, request: unknown) => {
     guard(event);
     return (
@@ -118,13 +97,15 @@ export async function startDesktop(
   });
   ipcMain.handle('mailuo:choose-directory', async (event) => {
     guard(event);
-    const result = await dialog.showOpenDialog(window!, { properties: ['openDirectory'] });
+    const result = await dialog.showOpenDialog(window!, {
+      properties: ['openDirectory', 'dontAddToRecent'],
+    });
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
   ipcMain.handle('mailuo:choose-report', async (event) => {
     guard(event);
     const result = await dialog.showOpenDialog(window!, {
-      properties: ['openFile'],
+      properties: ['openFile', 'dontAddToRecent'],
       filters: [{ name: 'ScanReport JSON', extensions: ['json'] }],
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
@@ -132,22 +113,36 @@ export async function startDesktop(
   ipcMain.handle('mailuo:choose-plugin-archive', async (event) => {
     guard(event);
     const result = await dialog.showOpenDialog(window!, {
-      properties: ['openFile'],
+      properties: ['openFile', 'dontAddToRecent'],
       filters: [{ name: 'LovelyCarve 插件包', extensions: ['lcpkg'] }],
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
   ipcMain.handle('mailuo:choose-evidence-file', async (event) => {
     guard(event);
-    const result = await dialog.showOpenDialog(window!, { properties: ['openFile'] });
+    const result = await dialog.showOpenDialog(window!, {
+      properties: ['openFile', 'dontAddToRecent'],
+    });
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
   ipcMain.handle('mailuo:choose-export-file', async (event, name: unknown) => {
     guard(event);
     const result = await dialog.showSaveDialog(window!, {
+      properties: ['dontAddToRecent'],
       defaultPath: typeof name === 'string' ? name : 'export.bin',
     });
     return result.canceled ? null : (result.filePath ?? null);
+  });
+  // Keep the forensic renderer's session ephemeral. Only the shell colour preference survives exit.
+  const themePath = join(app.getPath('userData'), 'workspace-theme');
+  const light = await readFile(themePath, 'utf8').then(
+    (value) => value === 'light',
+    () => false,
+  );
+  ipcMain.handle('mailuo:save-theme', (event, value: unknown) => {
+    guard(event);
+    if (value !== 'dark' && value !== 'light') throw new Error('未知主题');
+    writeFileSync(themePath, value, { mode: 0o600 });
   });
   window = new BrowserWindow({
     width: 1520,
@@ -158,6 +153,7 @@ export async function startDesktop(
     title: '脉络智证',
     webPreferences: {
       session: runtimeSession,
+      additionalArguments: light ? ['--mailuo-light-theme'] : [],
       preload: join(root, 'dist/preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -165,6 +161,27 @@ export async function startDesktop(
     },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  window.webContents.on('will-frame-navigate', (event) => {
+    const top = window!.webContents.mainFrame;
+    const parent = event.frame?.parent;
+    const url = new URL(event.url);
+    const richEntry =
+      url.protocol === 'mailuo-preview:' &&
+      url.host === 'app' &&
+      url.pathname === '/rich-preview.html';
+    const viewerChild =
+      parent?.url.startsWith('mailuo-preview://app/') &&
+      (url.protocol === 'blob:' ||
+        url.protocol === 'data:' ||
+        url.href === 'about:blank' ||
+        (url.protocol === 'mailuo-preview:' && url.host === 'app'));
+    if (
+      event.isMainFrame ||
+      !((parent === top && top.url.split('#', 1)[0] === entryDocument && richEntry) || viewerChild)
+    )
+      event.preventDefault();
+  });
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   await window.loadURL(entryUrl.href);
   app.on('window-all-closed', () => app.quit());

@@ -200,13 +200,23 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       `);
       this.database.exec(this.bundleTables());
       this.database.exec(this.collectionTables());
+      this.database.exec(`
+        CREATE INDEX IF NOT EXISTS acquisitions_case ON acquisitions(caseId);
+        CREATE INDEX IF NOT EXISTS collection_jobs_case_bundle ON collection_jobs(caseId,bundleId);
+        CREATE INDEX IF NOT EXISTS file_operations_case_evidence_time ON file_operations(caseId,evidenceId,finishedAt DESC,id DESC);
+        CREATE INDEX IF NOT EXISTS acquisition_attachments_status ON acquisition_attachments(bundleId,status,rowIndex);
+      `);
       if (version === 0) {
         const current = this.database.prepare('PRAGMA user_version').get()?.user_version;
         if (current === 0) this.database.exec(taskRunTables + 'PRAGMA user_version=10;');
         else if (current !== 10) throw new Error('初始化期间数据库版本发生变化，请重新打开');
         this.database.exec('COMMIT');
       }
-      for (const row of this.database.prepare('SELECT record FROM collection_jobs').all()) {
+      for (const row of this.database
+        .prepare(
+          "SELECT record FROM collection_jobs WHERE json_valid(record) AND json_extract(record,'$.state') IN ('running','importing')",
+        )
+        .all()) {
         const job = JSON.parse(String(row.record)) as CollectionJob;
         if (['running', 'importing'].includes(job.state))
           this.saveCollectionJob({
@@ -216,7 +226,11 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
             issues: [...job.issues, '应用重启，采集已中断；未自动导入或续跑'],
           });
       }
-      for (const row of this.database.prepare('SELECT record FROM acquisition_bundles').all()) {
+      for (const row of this.database
+        .prepare(
+          "SELECT record FROM acquisition_bundles WHERE json_valid(record) AND json_extract(record,'$.state') IN ('running')",
+        )
+        .all()) {
         const record = JSON.parse(String(row.record)) as BundleRecord;
         if (record.state === 'running')
           this.saveBundle({
@@ -227,7 +241,11 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
           });
       }
       // Running tasks are process-local; a previous process cannot still own these rows.
-      for (const row of this.database.prepare('SELECT record FROM search_runs').all()) {
+      for (const row of this.database
+        .prepare(
+          "SELECT record FROM search_runs WHERE json_valid(record) AND json_extract(record,'$.state') IN ('running')",
+        )
+        .all()) {
         const run = JSON.parse(String(row.record)) as SearchRun;
         if (run.state === 'running')
           this.saveSearch({
@@ -265,34 +283,40 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       throw error;
     }
   }
+  // Keys below are fixed SQL shapes; all request values are bound parameters.
+  private readonly statements = new Map<string, ReturnType<DatabaseSync['prepare']>>();
+  private statement(sql: string) {
+    let statement = this.statements.get(sql);
+    if (!statement) {
+      statement = this.database.prepare(sql);
+      this.statements.set(sql, statement);
+    }
+    return statement;
+  }
   private collectionTables() {
     return `CREATE TABLE IF NOT EXISTS collection_jobs(id TEXT PRIMARY KEY,caseId TEXT NOT NULL REFERENCES cases(id),bundleId TEXT,record TEXT NOT NULL);CREATE INDEX IF NOT EXISTS collection_jobs_case ON collection_jobs(caseId);`;
   }
   saveCollectionJob(job: CollectionJob) {
-    this.database
-      .prepare(
-        'INSERT INTO collection_jobs VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET bundleId=excluded.bundleId,record=excluded.record',
-      )
-      .run(job.id, job.caseId, job.bundleId ?? null, JSON.stringify(job));
+    this.statement(
+      'INSERT INTO collection_jobs VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET bundleId=excluded.bundleId,record=excluded.record',
+    ).run(job.id, job.caseId, job.bundleId ?? null, JSON.stringify(job));
   }
   getCollectionJob(caseId: string, id: string): CollectionJob | undefined {
-    const row = this.database
-      .prepare('SELECT record FROM collection_jobs WHERE caseId=? AND id=?')
-      .get(caseId, id);
+    const row = this.statement('SELECT record FROM collection_jobs WHERE caseId=? AND id=?').get(
+      caseId,
+      id,
+    );
     return row ? JSON.parse(String(row.record)) : undefined;
   }
   listCollectionJobs(caseId: string, page: number, pageSize: number) {
     return {
-      items: this.database
-        .prepare(
-          'SELECT record FROM collection_jobs WHERE caseId=? ORDER BY rowid DESC LIMIT ? OFFSET ?',
-        )
+      items: this.statement(
+        'SELECT record FROM collection_jobs WHERE caseId=? ORDER BY rowid DESC LIMIT ? OFFSET ?',
+      )
         .all(caseId, pageSize, page * pageSize)
         .map((r) => JSON.parse(String(r.record)) as CollectionJob),
       total: Number(
-        this.database
-          .prepare('SELECT count(*) as n FROM collection_jobs WHERE caseId=?')
-          .get(caseId)!.n,
+        this.statement('SELECT count(*) as n FROM collection_jobs WHERE caseId=?').get(caseId)!.n,
       ),
     };
   }
@@ -304,34 +328,29 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
  CREATE TABLE IF NOT EXISTS acquisition_runs(id TEXT PRIMARY KEY REFERENCES acquisition_bundles(id),caseId TEXT NOT NULL REFERENCES cases(id),record TEXT NOT NULL);`;
   }
   saveBundle(record: BundleRecord) {
-    this.database
-      .prepare(
-        'INSERT INTO acquisition_bundles VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET reportId=excluded.reportId,record=excluded.record',
-      )
-      .run(record.id, record.caseId, record.reportId ?? null, JSON.stringify(record));
+    this.statement(
+      'INSERT INTO acquisition_bundles VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET reportId=excluded.reportId,record=excluded.record',
+    ).run(record.id, record.caseId, record.reportId ?? null, JSON.stringify(record));
   }
   getBundle(caseId: string, id: string): BundleRecord | undefined {
-    const row = this.database
-      .prepare('SELECT record FROM acquisition_bundles WHERE id=? AND caseId=?')
-      .get(id, caseId);
+    const row = this.statement(
+      'SELECT record FROM acquisition_bundles WHERE id=? AND caseId=?',
+    ).get(id, caseId);
     return row ? JSON.parse(String(row.record)) : undefined;
   }
   listBundles(caseId: string, reportId?: string): BundleRecord[] {
-    return this.database
-      .prepare(
-        'SELECT record FROM acquisition_bundles WHERE caseId=?' +
-          (reportId ? ' AND reportId=?' : '') +
-          ' ORDER BY rowid DESC',
-      )
+    return this.statement(
+      'SELECT record FROM acquisition_bundles WHERE caseId=?' +
+        (reportId ? ' AND reportId=?' : '') +
+        ' ORDER BY rowid DESC',
+    )
       .all(...(reportId ? [caseId, reportId] : [caseId]))
       .map((r) => JSON.parse(String(r.record)));
   }
   saveAttachment(record: AttachmentRecord) {
-    this.database
-      .prepare(
-        'INSERT INTO acquisition_attachments VALUES(?,?,?,?) ON CONFLICT(bundleId,rowIndex) DO UPDATE SET status=excluded.status,record=excluded.record',
-      )
-      .run(record.bundleId, record.index, record.status, JSON.stringify(record));
+    this.statement(
+      'INSERT INTO acquisition_attachments VALUES(?,?,?,?) ON CONFLICT(bundleId,rowIndex) DO UPDATE SET status=excluded.status,record=excluded.record',
+    ).run(record.bundleId, record.index, record.status, JSON.stringify(record));
   }
   listAttachments(
     caseId: string,
@@ -344,24 +363,23 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       ' FROM acquisition_attachments a JOIN acquisition_bundles b ON b.id=a.bundleId WHERE b.caseId=? AND a.bundleId=?' +
       (status ? ' AND a.status=?' : '');
     const args = status ? [caseId, bundleId, status] : [caseId, bundleId];
-    const total = Number(this.database.prepare('SELECT count(*) as n' + where).get(...args)!.n);
-    const items = this.database
-      .prepare('SELECT a.record' + where + ' ORDER BY a.rowIndex LIMIT ? OFFSET ?')
+    const total = Number(this.statement('SELECT count(*) as n' + where).get(...args)!.n);
+    const items = this.statement(
+      'SELECT a.record' + where + ' ORDER BY a.rowIndex LIMIT ? OFFSET ?',
+    )
       .all(...args, pageSize, page * pageSize)
       .map((r) => JSON.parse(String(r.record)));
     return { items, total, page, pageSize };
   }
   saveCollectionRun(record: CollectionRunRecord) {
-    this.database
-      .prepare(
-        'INSERT INTO acquisition_runs VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record',
-      )
-      .run(record.id, record.caseId, JSON.stringify(record));
+    this.statement(
+      'INSERT INTO acquisition_runs VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record',
+    ).run(record.id, record.caseId, JSON.stringify(record));
   }
   getCollectionRun(caseId: string, id: string): CollectionRunRecord | undefined {
-    const linked = this.database
-      .prepare('SELECT record FROM collection_jobs WHERE caseId=? AND bundleId=?')
-      .get(caseId, id);
+    const linked = this.statement(
+      'SELECT record FROM collection_jobs WHERE caseId=? AND bundleId=?',
+    ).get(caseId, id);
     if (linked) {
       const job = JSON.parse(String(linked.record)) as CollectionJob;
       return {
@@ -372,9 +390,10 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       };
     }
 
-    const row = this.database
-      .prepare('SELECT record FROM acquisition_runs WHERE id=? AND caseId=?')
-      .get(id, caseId);
+    const row = this.statement('SELECT record FROM acquisition_runs WHERE id=? AND caseId=?').get(
+      id,
+      caseId,
+    );
     return row ? JSON.parse(String(row.record)) : undefined;
   }
   listCases(): CaseRecord[] {
@@ -384,32 +403,28 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     return { ...row, ...(archivedAt ? { archivedAt } : {}) } as CaseRecord;
   }
   saveSearch(record: SearchRun): void {
-    this.database
-      .prepare(
-        'INSERT INTO search_runs VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record',
-      )
-      .run(record.id, record.evidenceId, JSON.stringify(record));
+    this.statement(
+      'INSERT INTO search_runs VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record',
+    ).run(record.id, record.evidenceId, JSON.stringify(record));
   }
   getSearch(id: string): SearchRun | undefined {
-    const row = this.database.prepare('SELECT record FROM search_runs WHERE id=?').get(id);
+    const row = this.statement('SELECT record FROM search_runs WHERE id=?').get(id);
     return row ? JSON.parse(String(row.record)) : undefined;
   }
   listSearches(evidenceId: string): SearchRun[] {
-    return this.database
-      .prepare('SELECT record FROM search_runs WHERE evidenceId=? ORDER BY rowid DESC')
+    return this.statement('SELECT record FROM search_runs WHERE evidenceId=? ORDER BY rowid DESC')
       .all(evidenceId)
       .map((row) => JSON.parse(String(row.record)) as SearchRun);
   }
   pageSearches(evidenceId: string, page: number, pageSize: number) {
     const total = Number(
-      this.database
-        .prepare('SELECT count(*) AS total FROM search_runs WHERE evidenceId=?')
-        .get(evidenceId)!.total,
+      this.statement('SELECT count(*) AS total FROM search_runs WHERE evidenceId=?').get(
+        evidenceId,
+      )!.total,
     );
-    const items = this.database
-      .prepare(
-        'SELECT record FROM search_runs WHERE evidenceId=? ORDER BY rowid DESC LIMIT ? OFFSET ?',
-      )
+    const items = this.statement(
+      'SELECT record FROM search_runs WHERE evidenceId=? ORDER BY rowid DESC LIMIT ? OFFSET ?',
+    )
       .all(evidenceId, pageSize, page * pageSize)
       .map((row) => JSON.parse(String(row.record)) as SearchRun);
     return { items, total };
@@ -422,12 +437,11 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     ); CREATE INDEX IF NOT EXISTS case_bookmarks_time ON case_bookmarks(caseId, createdAt DESC, id);`;
   }
   private bookmarkRows(caseId: string, id?: string): CaseBookmark[] {
-    return this.database
-      .prepare(
-        `SELECT b.record, e.name, e.detachedAt FROM case_bookmarks b
+    return this.statement(
+      `SELECT b.record, e.name, e.detachedAt FROM case_bookmarks b
        JOIN evidence e ON e.id=b.evidenceId AND e.caseId=b.caseId
        WHERE b.caseId=? ${id === undefined ? '' : 'AND b.id=?'} ORDER BY b.createdAt DESC, b.id`,
-      )
+    )
       .all(...(id === undefined ? [caseId] : [caseId, id]))
       .map((row) => ({
         ...(JSON.parse(String(row.record)) as CaseBookmark),
@@ -442,47 +456,49 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     return this.bookmarkRows(caseId, id)[0];
   }
   insertBookmark(record: CaseBookmark): CaseBookmark {
-    const row = this.database
-      .prepare(
-        `INSERT INTO case_bookmarks (id,caseId,evidenceId,nodeId,createdAt,record)
+    const row = this.statement(
+      `INSERT INTO case_bookmarks (id,caseId,evidenceId,nodeId,createdAt,record)
        VALUES (?,?,?,?,?,?) ON CONFLICT(caseId,evidenceId,nodeId) DO NOTHING RETURNING id`,
-      )
-      .get(
-        record.id,
-        record.caseId,
-        record.evidenceId,
-        record.file.nodeId,
-        record.createdAt,
-        JSON.stringify(record),
-      );
+    ).get(
+      record.id,
+      record.caseId,
+      record.evidenceId,
+      record.file.nodeId,
+      record.createdAt,
+      JSON.stringify(record),
+    );
     if (row) return record;
-    const existing = this.database
-      .prepare('SELECT id FROM case_bookmarks WHERE caseId=? AND evidenceId=? AND nodeId=?')
-      .get(record.caseId, record.evidenceId, record.file.nodeId);
+    const existing = this.statement(
+      'SELECT id FROM case_bookmarks WHERE caseId=? AND evidenceId=? AND nodeId=?',
+    ).get(record.caseId, record.evidenceId, record.file.nodeId);
     return this.getBookmark(record.caseId, String(existing!.id))!;
   }
   updateBookmark(record: CaseBookmark): void {
-    this.database
-      .prepare('UPDATE case_bookmarks SET record=? WHERE caseId=? AND id=?')
-      .run(JSON.stringify(record), record.caseId, record.id);
+    this.statement('UPDATE case_bookmarks SET record=? WHERE caseId=? AND id=?').run(
+      JSON.stringify(record),
+      record.caseId,
+      record.id,
+    );
   }
   removeBookmark(caseId: string, id: string): void {
-    this.database.prepare('DELETE FROM case_bookmarks WHERE caseId=? AND id=?').run(caseId, id);
+    this.statement('DELETE FROM case_bookmarks WHERE caseId=? AND id=?').run(caseId, id);
   }
   getCase(id: string): CaseRecord | undefined {
     const row = this.lookups.case.get(id);
     return row ? this.caseRow(row) : undefined;
   }
   insertCase(record: CaseRecord): void {
-    this.database
-      .prepare('INSERT INTO cases (id,name,createdAt) VALUES (?, ?, ?)')
-      .run(record.id, record.name, record.createdAt);
+    this.statement('INSERT INTO cases (id,name,createdAt) VALUES (?, ?, ?)').run(
+      record.id,
+      record.name,
+      record.createdAt,
+    );
   }
   renameCase(id: string, name: string): void {
-    this.database.prepare('UPDATE cases SET name=? WHERE id=?').run(name, id);
+    this.statement('UPDATE cases SET name=? WHERE id=?').run(name, id);
   }
   setCaseArchivedAt(id: string, time: string | null): void {
-    this.database.prepare('UPDATE cases SET archivedAt=? WHERE id=?').run(time, id);
+    this.statement('UPDATE cases SET archivedAt=? WHERE id=?').run(time, id);
   }
   listEvidence(): EvidenceRecord[] {
     return this.lookups.sources.all().map((row) => this.evidenceRow(row));
@@ -499,59 +515,69 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     } as EvidenceRecord;
   }
   setEvidenceDetachedAt(id: string, time: string | null): void {
-    this.database.prepare('UPDATE evidence SET detachedAt=? WHERE id=?').run(time, id);
+    this.statement('UPDATE evidence SET detachedAt=? WHERE id=?').run(time, id);
   }
   insertEvidence(record: EvidenceRecord): void {
-    this.database
-      .prepare(
-        'INSERT INTO evidence (id, caseId, name, sourcePath, kind, createdAt, sourceFingerprint) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      )
-      .run(
-        record.id,
-        record.caseId,
-        record.name,
-        record.sourcePath,
-        record.kind,
-        record.createdAt,
-        record.sourceFingerprint ? JSON.stringify(record.sourceFingerprint) : null,
-      );
+    this.statement(
+      'INSERT INTO evidence (id, caseId, name, sourcePath, kind, createdAt, sourceFingerprint) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      record.id,
+      record.caseId,
+      record.name,
+      record.sourcePath,
+      record.kind,
+      record.createdAt,
+      record.sourceFingerprint ? JSON.stringify(record.sourceFingerprint) : null,
+    );
   }
   initializeEvidenceFingerprint(id: string, fingerprint: SourceFingerprint): void {
-    this.database
-      .prepare('UPDATE evidence SET sourceFingerprint=? WHERE id=? AND sourceFingerprint IS NULL')
-      .run(JSON.stringify(fingerprint), id);
+    this.statement(
+      'UPDATE evidence SET sourceFingerprint=? WHERE id=? AND sourceFingerprint IS NULL',
+    ).run(JSON.stringify(fingerprint), id);
   }
-  listAcquisitions(): AcquisitionRecord[] {
-    return this.lookups.acquisitions
-      .all()
-      .map((row) => JSON.parse(row.record as string) as AcquisitionRecord);
+  listAcquisitions(caseId?: string): AcquisitionRecord[] {
+    const rows =
+      caseId === undefined
+        ? this.lookups.acquisitions.all()
+        : this.statement('SELECT record FROM acquisitions WHERE caseId=? ORDER BY rowid DESC').all(
+            caseId,
+          );
+    return rows.map((row) => JSON.parse(row.record as string) as AcquisitionRecord);
   }
   insertAcquisition(record: AcquisitionRecord, raw: string): void {
-    this.database
-      .prepare('INSERT INTO acquisitions VALUES (?, ?, ?, ?)')
-      .run(record.id, record.caseId, JSON.stringify(record), raw);
+    this.statement('INSERT INTO acquisitions VALUES (?, ?, ?, ?)').run(
+      record.id,
+      record.caseId,
+      JSON.stringify(record),
+      raw,
+    );
   }
   getAcquisitionRecord(caseId: string, id: string): AcquisitionRecord | undefined {
-    const row = this.database
-      .prepare('SELECT record FROM acquisitions WHERE id=? AND caseId=?')
-      .get(id, caseId);
+    const row = this.statement('SELECT record FROM acquisitions WHERE id=? AND caseId=?').get(
+      id,
+      caseId,
+    );
     return row ? (JSON.parse(String(row.record)) as AcquisitionRecord) : undefined;
   }
   getAcquisition(
     caseId: string,
     id: string,
   ): { record: AcquisitionRecord; raw: string } | undefined {
-    const row = this.database
-      .prepare('SELECT record, raw FROM acquisitions WHERE id=? AND caseId=?')
-      .get(id, caseId);
+    const row = this.statement('SELECT record, raw FROM acquisitions WHERE id=? AND caseId=?').get(
+      id,
+      caseId,
+    );
     return row
       ? { record: JSON.parse(row.record as string) as AcquisitionRecord, raw: row.raw as string }
       : undefined;
   }
   insertEvidenceOperation(record: EvidenceOperationRecord): void {
-    this.database
-      .prepare('INSERT INTO evidence_operations VALUES(?,?,?,?)')
-      .run(record.id, record.evidenceId, record.finishedAt, JSON.stringify(record));
+    this.statement('INSERT INTO evidence_operations VALUES(?,?,?,?)').run(
+      record.id,
+      record.evidenceId,
+      record.finishedAt,
+      JSON.stringify(record),
+    );
   }
   beginEvidenceHash(record: EvidenceHashRecord): void {
     this.hashJournal ??= new EvidenceHashJournal(this.hashJournalPath);
@@ -561,13 +587,12 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     this.hashJournal?.clear(id);
   }
   listInterruptedEvidenceHashes(): EvidenceHashRecord[] {
-    return this.database
-      .prepare(
-        `SELECT record FROM evidence_operations
+    return this.statement(
+      `SELECT record FROM evidence_operations
       WHERE CASE WHEN json_valid(record) THEN json_extract(record,'$.mode')='evidence-hash'
         AND json_extract(record,'$.result.state')='interrupted' END
       ORDER BY finishedAt,id`,
-      )
+    )
       .all()
       .map((row) => JSON.parse(String(row.record)) as EvidenceHashRecord);
   }
@@ -577,14 +602,13 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     pageSize: number,
   ): EvidenceOperationPage {
     const total = Number(
-      this.database
-        .prepare('SELECT count(*) AS total FROM evidence_operations WHERE evidenceId=?')
-        .get(evidenceId)?.total,
+      this.statement('SELECT count(*) AS total FROM evidence_operations WHERE evidenceId=?').get(
+        evidenceId,
+      )?.total,
     );
-    const items = this.database
-      .prepare(
-        'SELECT record FROM evidence_operations WHERE evidenceId=? ORDER BY finishedAt DESC,id DESC LIMIT ? OFFSET ?',
-      )
+    const items = this.statement(
+      'SELECT record FROM evidence_operations WHERE evidenceId=? ORDER BY finishedAt DESC,id DESC LIMIT ? OFFSET ?',
+    )
       .all(evidenceId, pageSize, page * pageSize)
       .map((row) => JSON.parse(String(row.record)) as EvidenceOperationRecord);
     return { items, total, page, pageSize };
@@ -597,9 +621,13 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     }
   }
   insertFileOperation(record: FileOperationRecord): void {
-    this.database
-      .prepare('INSERT INTO file_operations VALUES (?, ?, ?, ?, ?)')
-      .run(record.id, record.caseId, record.evidenceId, record.finishedAt, JSON.stringify(record));
+    this.statement('INSERT INTO file_operations VALUES (?, ?, ?, ?, ?)').run(
+      record.id,
+      record.caseId,
+      record.evidenceId,
+      record.finishedAt,
+      JSON.stringify(record),
+    );
   }
   listFileOperations(
     caseId: string,
@@ -607,17 +635,15 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     page: number,
     pageSize: number,
   ): FileOperationPage {
-    const filter = 'caseId=? AND (? IS NULL OR evidenceId=?)';
-    const args = [caseId, evidenceId ?? null, evidenceId ?? null];
+    const filter = evidenceId === undefined ? 'caseId=?' : 'caseId=? AND evidenceId=?';
+    const args = evidenceId === undefined ? [caseId] : [caseId, evidenceId];
     const total = Number(
-      this.database
-        .prepare(`SELECT count(*) AS total FROM file_operations WHERE ${filter}`)
-        .get(...args)?.total,
+      this.statement(`SELECT count(*) AS total FROM file_operations WHERE ${filter}`).get(...args)
+        ?.total,
     );
-    const items = this.database
-      .prepare(
-        `SELECT record FROM file_operations WHERE ${filter} ORDER BY finishedAt DESC, id DESC LIMIT ? OFFSET ?`,
-      )
+    const items = this.statement(
+      `SELECT record FROM file_operations WHERE ${filter} ORDER BY finishedAt DESC, id DESC LIMIT ? OFFSET ?`,
+    )
       .all(...args, pageSize, page * pageSize)
       .map((row) => JSON.parse(String(row.record)) as FileOperationRecord);
     return { items, total, page, pageSize };

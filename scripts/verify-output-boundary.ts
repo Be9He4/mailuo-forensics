@@ -23,7 +23,9 @@ const workspace = join(root, 'workspace'),
 await Promise.all([mkdir(workspace), mkdir(source), mkdir(output)]);
 await writeFile(join(source, 'known.txt'), 'CONTROLLED REVIEW SYNTHETIC BYTES');
 let swap = false;
-const cli = resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe');
+const cli = resolve(
+  process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe',
+);
 class ControlledSession extends LovelyCarveSession {
   override async request(command: string, args: Record<string, unknown> = {}) {
     if (swap && command === 'files jobs create') {

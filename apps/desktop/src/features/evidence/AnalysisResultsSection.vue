@@ -53,7 +53,7 @@ function refresh() {
   result.value = page.value = detail.value = audit.value = undefined;
   auditAbsent.value = false;
   return run(async (current) => {
-    const native = await invoke<AnalysisTree>({
+    const native = await invoke({
       operation: 'analysis.tree',
       evidenceId: props.evidenceId,
     });
@@ -74,7 +74,7 @@ function records(offset: string, apply = false) {
   detail.value = undefined;
   const criteria = apply ? { ...form.value } : query.value;
   return run(async (current) => {
-    const data = await invoke<AnalysisPage>({
+    const data = await invoke({
       operation: 'analysis.records',
       evidenceId: props.evidenceId,
       runId: node.runId,
@@ -106,7 +106,7 @@ async function reveal(panel: typeof detailPanel, current: () => boolean) {
 function openRecord(recordId: string) {
   detail.value = undefined;
   return run(async (current) => {
-    const data = await invoke<AnalysisDetail | null>({
+    const data = await invoke({
       operation: 'analysis.recordDetail',
       evidenceId: props.evidenceId,
       recordId,
@@ -123,7 +123,7 @@ function openAudit() {
   audit.value = undefined;
   auditAbsent.value = false;
   return run(async (current) => {
-    const data = await invoke<AnalysisAudit | null>({
+    const data = await invoke({
       operation: 'analysis.runAudit',
       evidenceId: props.evidenceId,
       runId,

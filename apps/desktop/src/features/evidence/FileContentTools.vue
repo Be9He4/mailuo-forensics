@@ -55,7 +55,7 @@ function read() {
     feedback.value = '';
     if (props.mode === 'textPreview') {
       smart.value = undefined;
-      const value = await invoke<SmartText>({
+      const value = await invoke({
         operation: 'files.textPreview',
         evidenceId,
         nodeId,
@@ -64,7 +64,7 @@ function read() {
       if (isActive()) smart.value = value;
     } else if (props.mode === 'contentStat') {
       probe.value = undefined;
-      const value = await invoke<ContentStat>({
+      const value = await invoke({
         operation: 'files.contentStat',
         evidenceId,
         nodeId,
@@ -72,7 +72,7 @@ function read() {
       if (isActive()) probe.value = value;
     } else if (props.mode === 'multiHash') {
       hash.value = undefined;
-      const value = await invoke<FileMultiDigest>({
+      const value = await invoke({
         operation: 'files.multiHash',
         evidenceId,
         nodeId,
@@ -81,7 +81,7 @@ function read() {
       if (isActive()) hash.value = value;
     } else if (props.mode === 'identify') {
       report.value = undefined;
-      const value = await invoke<FileIdentification>({
+      const value = await invoke({
         operation: 'files.identify',
         evidenceId,
         nodeId,
@@ -89,7 +89,7 @@ function read() {
       if (isActive()) report.value = value;
     } else {
       results.value = undefined;
-      const value = await invoke<FileStrings>({
+      const value = await invoke({
         operation: 'files.strings',
         evidenceId,
         nodeId,
@@ -133,7 +133,7 @@ function readTag() {
     feedback.value = '';
     tagLoaded.value = false;
     const { evidenceId, nodeId } = props;
-    const tags = await invoke<Record<string, string>>({
+    const tags = await invoke({
       operation: 'evidence.tagsGet',
       evidenceId,
       nodeIds: [nodeId],

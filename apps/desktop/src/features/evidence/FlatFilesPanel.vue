@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { flatNonFileLabels } from './e2-browse-view';
 import { computed, onMounted, ref, watch } from 'vue';
-import type { BrowseLocation, ExtensionCounts, FilePage, FileRecord, FlatPage } from '@contracts';
+import type { BrowseLocation, ExtensionCounts, FileRecord, FlatPage } from '@contracts';
 import { invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
 import UiCallout from '../../ui/UiCallout.vue';
@@ -70,7 +70,7 @@ const extensions = computed(() =>
 );
 
 async function list(index: number, refresh = false, next = query) {
-  const result = await invoke<FlatPage>({
+  const result = await invoke({
     operation: 'files.flatList',
     evidenceId: props.evidenceId,
     parentId: props.parentId,
@@ -96,7 +96,7 @@ function refresh() {
   return act(async () => {
     await list(0, true);
     if (!isActive()) return;
-    const response = await invoke<ExtensionCounts>({
+    const response = await invoke({
       operation: 'files.extCounts',
       evidenceId: props.evidenceId,
       parentId: props.parentId,
@@ -106,7 +106,7 @@ function refresh() {
 }
 async function loadRoots() {
   try {
-    const root = await invoke<FilePage>({
+    const root = await invoke({
       operation: 'files.list',
       evidenceId: props.evidenceId,
       path: '',
@@ -126,12 +126,12 @@ function directoryDetails() {
     const parentIds = directories.value.slice(0, 500).map((row) => row.path);
     if (!parentIds.length) return;
     const [child, emptiness] = await Promise.all([
-      invoke<Record<string, string>>({
+      invoke({
         operation: 'files.childCounts',
         evidenceId: props.evidenceId,
         parentIds,
       }),
-      invoke<Record<string, boolean>>({
+      invoke({
         operation: 'files.emptyDirs',
         evidenceId: props.evidenceId,
         parentIds,
@@ -146,7 +146,7 @@ function directoryDetails() {
 function select(nodeId: string) {
   return act(async () => {
     const previous = locationEpoch;
-    const file = await invoke<FileRecord>({
+    const file = await invoke({
       operation: 'files.get',
       evidenceId: props.evidenceId,
       path: nodeId,
@@ -169,7 +169,7 @@ function locate(nodeId?: string) {
     location.value = undefined;
     const evidenceId = props.evidenceId;
     try {
-      const response = await invoke<BrowseLocation>(
+      const response = await invoke(
         nodeId
           ? { operation: 'files.ancestors', evidenceId, nodeId }
           : {
@@ -191,7 +191,7 @@ function navigateTarget() {
     const result = location.value;
     if (!result) return;
     const target = result.fileId
-      ? await invoke<FileRecord>({
+      ? await invoke({
           operation: 'files.get',
           evidenceId: props.evidenceId,
           path: result.fileId,

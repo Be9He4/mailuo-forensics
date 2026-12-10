@@ -1,3 +1,4 @@
+import type { OperationReply as Reply } from '@contracts';
 import {
   assistantBatch,
   assistantLabels,
@@ -131,22 +132,22 @@ export class AssistantService {
   private async dispatch(r: AssistantRequest) {
     switch (r.operation) {
       case 'assistant.settings':
-        return this.settings();
+        return this.settings() satisfies Reply<typeof r.operation>;
       case 'assistant.configure':
-        return this.configure(r.config, r.apiKey);
+        return this.configure(r.config, r.apiKey) satisfies Reply<typeof r.operation>;
       case 'assistant.get':
-        return this.get(r.caseId);
+        return this.get(r.caseId) satisfies Reply<typeof r.operation>;
       case 'assistant.preview':
-        return this.preview(r.caseId, r.kind, r.keys, r.redact);
+        return this.preview(r.caseId, r.kind, r.keys, r.redact) satisfies Reply<typeof r.operation>;
       case 'assistant.confirm':
-        return this.confirm(r.caseId, r.previewId, r.sha256);
+        return this.confirm(r.caseId, r.previewId, r.sha256) satisfies Reply<typeof r.operation>;
       case 'assistant.generate':
-        return this.generate(r.caseId, r.previewId, r.token);
+        return this.generate(r.caseId, r.previewId, r.token) satisfies Reply<typeof r.operation>;
       case 'assistant.cancel':
         this.cancel(r.caseId, r.previewId);
-        return {};
+        return {} satisfies Reply<typeof r.operation>;
       case 'assistant.review':
-        return this.review(r);
+        return this.review(r) satisfies Reply<typeof r.operation>;
     }
   }
   settings() {

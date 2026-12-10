@@ -152,7 +152,9 @@ async function archive() {
         :case-id="store.activeCaseId"
         :evidence="store.evidence"
         :reports="store.acquisitions"
-        :disabled="Boolean(store.activeCase.archivedAt || (caseRuntime && caseRuntime.state !== 'open'))"
+        :disabled="
+          Boolean(store.activeCase.archivedAt || (caseRuntime && caseRuntime.state !== 'open'))
+        "
       />
       <CaseRuntimePanel
         v-if="!store.activeCase.archivedAt && caseRuntime && caseRuntime.state !== 'open'"

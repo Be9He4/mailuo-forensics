@@ -3,7 +3,7 @@ import type { DirectoryOutputPort, NativeEvidencePort, WorkspaceRepository } fro
 import { AppError, errorMessage, invariant } from '@domain/errors';
 import type { EvidenceService } from './service';
 import { FileOperationSaveError, type FileOperationService } from './file-operations';
-import type { TaskService } from '@modules/tasks/src/service';
+import type { TaskService } from '@modules/tasks';
 
 export class DirectoryExportService {
   constructor(

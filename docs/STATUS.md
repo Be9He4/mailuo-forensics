@@ -1,5 +1,78 @@
 # 开发状态
 
+## 2026-12-10 · 同盘读取可排队，微信大库逐页解密
+
+- **任务中心：**默认每个物理磁盘运行一个重顺序读任务。同盘争用按 FIFO 等待，异盘可并行；多盘读取一次取得全部槽位。等待中的任务可立即取消，包括运行后不可取消的固定 CLI 任务。关案取消本案等待项，退出应用取消全部等待项。无任务编号的同步读取仍按原契约报告忙碌，同一检材的互斥保护不变。
+- **微信副本：**标准 SQLCipher 3／4 按页校验 MAC、解密并写入私有暂存输出；全部成功才发布副本。首个页面无法认证时报密钥或预设不匹配；后续 MAC 错误、页结构错误、I/O 与不可寻址的页数有独立于密钥和路径的错误类别。非空 WAL／回滚日志仍拒绝处理。
+- **实测：**Linux release helper 在 **64 MiB 进程地址空间上限**内解密了含 256 MiB BLOB 的合成库，并从 SQLite 读回 BLOB 末尾标记。复跑：`pnpm build:wechat-copy && pnpm test:wechat:copy`。任务单测覆盖等待中取消、关案／退出排空、未知磁盘、异盘和多盘 FIFO；WSLg [任务行](../.work/queue-row.png)实测从任务中心取消等待项并放行下一任务。[微信桌面回执](../.work/wechat-desktop-jHhpxS/receipt.json)覆盖错误密钥不发布、正确密钥查询及合成原件不变。新版队列未在 Windows 物理磁盘上复验。
+
+## 2026-12-10 · 标准离线预览从 241.68 降至 26.98 MiB
+
+默认构建减少 **214.70 MiB（88.8%）**。标准版使用 SDK 3.1.2 的常用格式预设，只复制 PDF、归档、DOCX、PPTX 和表格的离线资产组；旧 DOC 等不需要独立资产目录。CAD、Draw.io、Typst、3D、MapLibre 和设计模块不进入标准 JS 包或资源目录。选择未内置的已知格式时，工作台直接提示切换完整预览构建，不发起临时副本任务。
+
+工作台优先使用系统字体，回退到 PDF 已有的 Noto Sans SC WOFF2 字形分片。完整预览保留旧 PPT 所需的单份 CJK OTF；两个档位均保留字体和第三方署名入口。用 `MAILUO_RICH_ASSETS=full pnpm build` 构建完整预览；Windows 命令和检查入口见[发布手册](RELEASE-RUNBOOK.md#选择离线预览范围)。
+
+**逐目录磁盘占用（MiB）。** 同一 Linux 工作区，按 `du -k -d3 dist/renderer` 读取分配块并除以 1024；父行包含子行，— 表示目录不分发。不是 ZIP 下载体积。
+
+| 目录（相对 renderer） | 改前 | 标准版 | 完整版 |
+| --- | ---: | ---: | ---: |
+| `dist/renderer（总计）` | 241.68 | 26.98 | 226.00 |
+| `assets` | 44.05 | 14.05 | 28.38 |
+| `file-viewer` | 197.61 | 12.92 | 197.62 |
+| `file-viewer/vendor` | 123.01 | 12.81 | 123.01 |
+| `file-viewer/vendor/chm` | 0.36 | — | 0.36 |
+| `file-viewer/vendor/design` | 21.78 | — | 21.78 |
+| `file-viewer/vendor/docx` | 0.36 | 0.36 | 0.36 |
+| `file-viewer/vendor/drawio` | 65.64 | — | 65.64 |
+| `file-viewer/vendor/hangul` | 0.53 | — | 0.53 |
+| `file-viewer/vendor/iwork` | 4.03 | — | 4.03 |
+| `file-viewer/vendor/libarchive` | 1.02 | 1.02 | 1.02 |
+| `file-viewer/vendor/pdf` | 10.00 | 10.00 | 10.00 |
+| `file-viewer/vendor/ppt` | 17.31 | — | 17.31 |
+| `file-viewer/vendor/pptx` | 0.56 | 0.56 | 0.56 |
+| `file-viewer/vendor/wordperfect` | 0.54 | — | 0.54 |
+| `file-viewer/vendor/xlsx` | 0.86 | 0.86 | 0.86 |
+| `file-viewer/wasm` | 73.68 | — | 73.68 |
+| `file-viewer/wasm/cad` | 29.33 | — | 29.33 |
+| `file-viewer/wasm/data` | 0.64 | — | 0.64 |
+| `file-viewer/wasm/model` | 7.41 | — | 7.41 |
+| `file-viewer/wasm/typst` | 36.30 | — | 36.30 |
+
+**验证。** [标准版 Electron 冒烟](../.work/renderer-gates/standard-rich-desktop.json)实测 DOCX、XLSX、PPTX、PDF、TXT、CSV、RTF 的已知内容、归档内文件、PNG 像素、WAV 播放、损坏文档错误和切换后的副本释放；Draw.io 显示模块缺失提示，全程无外部 HTTP 请求。[完整预览](../.work/renderer-gates/full-desktop.log)也通过核心冒烟。[U7 深浅主题](../.work/ui-u7-bkKdX1/receipt.json)在 WSLg 通过 120 个渲染状态。未执行 Windows 真机封包或发布。
+
+**工程门禁。** `pnpm check` 通过（666 通过、22 跳过，含生产构建与两份外部 sourcemap 检查）。`pnpm lint`、`pnpm format:check`、`pnpm acceptance:check`（600 项、22 道门槛）、`pnpm test:acceptance`（30 项）和 `pnpm test:release-assembly`（9 项）均通过。CI 在固定子模块上恢复并验证 30 份锁定补丁，不编译原生工程。新增 `check:static` 与 `check:acceptance` 汇总入口，既有命令保持可用。固定提交、补丁、基线锁及 SQLite schema v10 未变。
+
+## 2026-12-10 · IPC 返回类型与模块边界
+
+- [OperationResultMap](../packages/contracts/src/operation-results.ts) 覆盖 247 个操作。桌面调用从请求推导结果，不再由调用方填写返回类型。任务查询保留可空结果；带预警的处置目标清单与普通目标数组可在类型上区分。后端在结果产生处分支检查类型，传输字段、错误码和 SQLite schema v10 沿用原约定。
+- [应用入口](../packages/application/src/index.ts) 保留请求校验、案件租约和错误封装；[组合根](../packages/application/src/composition.ts) 装配服务，17 个[业务处理模块](../packages/application/src/handlers/)负责派发。原生检材适配器仍持有会话、任务和代次；目录浏览、结构化预览、原生案件与挂载、检视、搜索、时间线和文件作业已拆分。
+- 边界检查覆盖静态导入、再导出与动态导入；跨业务模块须走公开入口，模块级环路直接报错。时间排序和关联对象移入 domain；桌面统一使用 `@contracts`。新增[边界负例](../tests/boundary-analysis.test.ts)和[IPC 编译期用例](../tests/ipc-types.ts)。
+- 验证：`pnpm check` 通过（665 项测试通过、22 项跳过，生产构建完成）；`pnpm acceptance:check` 确认 600 个条目、22 道门槛登记有效；`pnpm test:acceptance` 的 30 项测试通过。发布状态仍为 `releaseAccepted: false`。
+
+## 2026-12-10 · 大检材浏览、研判与关案资源
+
+- 原生会话使用 32,000 项 LRU，优先保留当前目录祖先；淘汰时仅把当前视图的节点身份写入会话临时库。预览、属性和导出按需用原生属性重新核对；切换视图或释放会话后不能用旧身份重新打开节点。缓存不再因累计浏览 10 万项而阻断。
+- 搜索命中一次目录定位 IPC 返回祖先与命中窗口。固定 CLI 的目录游标可直达命中附近；使用不透明游标的目录仍由后端遍历。界面标记「命中定位窗口」，支持继续翻页或返回「目录首页」；不将窗口页号当作目录绝对页码。定位继续核对当前文件元数据，并丢弃旧视图的回包。
+- 关案清除原始采集报告的文本、解析树及筛选缓存。综合研判同一筛选翻页复用结果；关联在线程内计算，主进程分批收发，关案或工作流取消终止线程。时间线 CSV／JSON 和关联 JSON 逐块写入，回读核对实际字节与 SHA-256 后返回清单。
+- SQLite 启动仅把待恢复的有效运行中 JSON 交给 JS；补齐案件、任务／附件和文件操作索引，复用高频 SQL。工作区仍为 schema v10，拒绝 v11；固定原生提交和锁定补丁不变。
+
+- Linux／WSLg 合成验证：`MAILUO_SYNTHETIC_ONLY=1 pnpm check`（660 通过、22 跳过，含生产构建），`pnpm acceptance:check`（600 条目、22 门槛），`pnpm test:acceptance`（30 通过）。生产桌面使用真实 CLI 通过 [搜索定位冒烟](../scripts/smoke-search-locate-desktop.ts)（230 个先行文件，无渲染端目录翻页 IPC，可返回目录首页）和 [综合研判冒烟](../scripts/smoke-synthesis-desktop.ts)（计算、导出、丢弃切案晚到回包、合成源未变化）。Windows 八小时资源验收仍待实机执行。
+
+## 2026-12-10 · 桌面空闲开销、切页与预览隔离
+
+- 主进程只向可信入口主 frame 发送任务、案件和工作流三类变更通知，不携带案件内容。概览和任务抽屉停止空转读盘；活动任务共享工作区进度，恢复面板不再单独每 100 ms 查询。原类型预览仅在准备期间按任务 ID 读取进度。
+- 主工作区与检材专项视图按需加载。检材选区、检视器页签和综合研判快照在同案切页时保留；离开预览释放副本，切案、关案或代次变化销毁旧工作区。主题随预览即时切换，桌面重启只恢复颜色偏好，预览 session 仍不持久化。
+- 五种路径对话框均禁止加入系统最近记录。运行 session 默认拒绝权限，生产请求使用协议白名单；禁止 webview 和非预期 frame 导航。预览静态资源的 CORS 限定为 `mailuo-preview://app`，文件不存在返回 404。预览 frame 核对父窗口、origin 和 nonce，并通过专属 MessagePort 返回错误。
+- Linux／WSLg 合成验证：`MAILUO_SYNTHETIC_ONLY=1 pnpm check`（652 通过、22 跳过，含生产构建）；主入口 JS **267.41 kB**（gzip 83.45 kB，不含共享块）。`pnpm acceptance:check`：600 条目、22 门槛，台账有效；`pnpm test:acceptance`：30 项通过。
+- `node --import tsx scripts/smoke-desktop-activity.ts` 使用单文件 FAT12 合成镜像验证：概览与任务抽屉同时打开，稳定后 2.1 秒内未再读取工作区、案件运行态、工作流列表或任务；同案切回研判未重复采集快照；真实 TXT 预览、动态浅色主题、切案清空、关案后丢弃旧快照、重开后重新采集快照与桌面重启恢复主题均通过。
+- `node --import tsx scripts/verify-desktop-soak.ts --linux-memory` 完成 40 轮合成混合负载。[本地诊断回执](../.work/desktop-soak-IKC7io/receipt.json)：主进程 IPC／app／webContents 监听器分别稳定为 1／4／12，invoke handler 为 8，空闲 renderer DOM 监听器为 58。Windows 八小时浸泡和系统最近记录实机核验仍待执行；发布判定保持 `releaseAccepted: false`。固定上游、30 份补丁和 schema v10 未改动。
+
+## 2026-12-09 · CI 台账自检与本地缓存清理
+
+- [.github/workflows/check.yml](../.github/workflows/check.yml) 在 `ubuntu-latest` 与 `windows-latest` 任务中接入 Python 3.12（`actions/setup-python@v5`），于 `pnpm check` 后追加 `pnpm acceptance:check` 和 `pnpm test:acceptance`，防止后续小改动导致验收台账漂移。不改变既有固定上游提交、30 份锁定补丁、SQLite schema v10 与 `releaseAccepted: false` 判定。
+- 清理本地 `.work/` 中未被引用的 1,029 项临时目录以及已引用目录内 15 个一次性构建／运行期缓存子目录（`desktop-soak-*/runtime`、`wi-w2-batch2/{gui-target,target}`、`lc17-cli/debug/{build,incremental}`、`lc-plugin-target/debug/{build,incremental}`、`u7-20261201/before-dist`），磁盘占用由 30G 降至 2.6G，文档与 `artifacts/` 引用的 89 项目录及全部已有回执文件均保留（缺失数 0）。
+- 本地验证：`pnpm acceptance:check`（600 条目、22 门槛、`registrationValid: true`）、`pnpm test:acceptance`（30 项通过）、`pnpm check:boundaries` 及 workflow YAML 校验均通过；未触发全盘扫描、现场采集或处置。
+
 ## 2026-12-02 · Windows x64 标准版与独立采集端候选
 
 以 `625bb24` 为上游应用起点，两个原生提交及 30 份锁定补丁不变，SQLite schema v10 不变。[Windows 构建与依赖回执](acceptance/receipts/windows-x64-distribution-build-20261202.json)记录各产物的 SHA-256、`dumpbin /DEPENDENTS` 导入表及 CLI／Worker／Response 身份。标准 CLI 为 JSONL v3，支持工作区隔离，QR／OCR／CUDA OCR 均禁用。Worker 为 Wire 1.0.0，声明离线研判、标注与按需检视，`responseActions: false`。Response 仅运行 `--describe`。依赖审计未发现宿主 Windows 系统 DLL 和清单所列运行库之外的依赖。Dokan DLL 来自本轮锁定 `dokan-sys` 源码构建，随同 CLI 锁定并分发，未借用旧 DLL。
@@ -975,7 +1048,7 @@ iOS 解锁状态只在当前会话有效，释放、重新打开或重启后需�
 
 任务运行态保留在内存，不提供重启续跑；原生文件操作终态及来源保存在 SQLite，可按案件／检材分页查询。UI 的目录筛选仅作用于当前页，不宣称全局检索。Windows 桌面开发入口已验证，不等于安装包、干净机器、驱动或写入监测验收。
 
-原生入口仅接受普通文件／目录，最多四个独立会话，不开放物理设备、任意命令、挂载或处置。每份检材同时一个长任务，单文件及当前目录跨页普通文件的批量 SHA-256／核验导出已接入；目录递归导出已在0.7.1、物理源文件及原始逻辑磁盘哈希已在0.7.2／0.7.3接入；0.10.0支持同一原生检材跨目录手动勾选。批次串行，重启只保留已执行项历史，不续跑。原生目录 total 可能未知，truncated 不完整标记可见；目录读取器保留 25 万条内部条目上限（含合成根等记录），触顶导致遗漏时搜索明确拒绝完整成功。节点缓存上限 10 万项；上限或源变化明确报错，不能据此作证据不存在结论。
+原生入口仅接受普通文件／目录，最多四个独立会话，不开放物理设备、任意命令、挂载或处置。每份检材同时一个长任务，单文件及当前目录跨页普通文件的批量 SHA-256／核验导出已接入；目录递归导出已在0.7.1、物理源文件及原始逻辑磁盘哈希已在0.7.2／0.7.3接入；0.10.0支持同一原生检材跨目录手动勾选。批次串行，重启只保留已执行项历史，不续跑。原生目录 total 可能未知，truncated 不完整标记可见；目录读取器保留 25 万条内部条目上限（含合成根等记录），触顶导致遗漏时搜索明确拒绝完整成功。节点使用有界 LRU；证据源或视图变化明确报错，不能据此作证据不存在结论。
 
 原生源指纹只进行元数据核验，不默认读取整份镜像做哈希。旧记录首次建立指纹时保留 legacy 标记；历史一致性未知。变更后的源不能沿用旧指纹，可恢复原源或以新路径登记。Windows 目录补丁验证实际根身份及读取句柄的最终目标；会话期间根目录不能改名／删除，需先释放会话。其他平台没有计为同等级句柄验证通过。镜像文件仍使用原有元数据策略，本轮没有实现所有容器的打开句柄身份绑定。
 

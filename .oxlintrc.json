@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "vue"],
+  "categories": {
+    "correctness": "off"
+  },
+  "rules": {
+    "no-unused-vars": [
+      "error",
+      {
+        "args": "after-used",
+        "argsIgnorePattern": "^_",
+        "caughtErrors": "none",
+        "varsIgnorePattern": "^_"
+      }
+    ],
+    "typescript/no-floating-promises": "error",
+    "vue/no-arrow-functions-in-watch": "error",
+    "vue/no-side-effects-in-computed-properties": "error",
+    "vue/no-lifecycle-after-await": "error",
+    "vue/valid-define-props": "error",
+    "vue/no-async-in-computed-properties": "error"
+  },
+  "ignorePatterns": ["**/target/**", "**/node_modules/**"]
+}

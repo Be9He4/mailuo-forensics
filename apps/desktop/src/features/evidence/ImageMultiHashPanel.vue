@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { digestAlgorithms, imageHashPolicy, imageMultiDigest, type TaskRecord } from '@contracts';
+import { digestAlgorithms, imageHashPolicy, imageMultiDigest } from '@contracts';
 import { invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
 import UiKeyValue from '../../ui/UiKeyValue.vue';
@@ -17,8 +17,8 @@ const task = computed(() =>
     (row) => row.evidenceId === props.evidenceId && row.journalKind === 'image-multi-hash',
   ),
 );
-const running = computed(
-  () => task.value?.state === 'running' || task.value?.state === 'cancelling',
+const running = computed(() =>
+  ['queued', 'running', 'cancelling'].includes(task.value?.state ?? ''),
 );
 const now = ref(Date.now());
 watch(
@@ -51,7 +51,7 @@ const receipt = computed(() => {
 });
 function start() {
   return act(async () => {
-    const task = await invoke<TaskRecord>({
+    const task = await invoke({
       operation: 'evidence.multiHash',
       evidenceId: props.evidenceId,
       algorithms: [...algorithms.value],
@@ -89,7 +89,9 @@ function start() {
     </form>
     <p class="muted">读取原生镜像的逻辑字节流。运行中保留任务状态；固定 CLI 不连续回传字节进度。</p>
     <div v-if="pending || running" class="hash-running">
-      <p role="status">正在计算整盘哈希…</p>
+      <p role="status">
+        {{ task?.state === 'queued' ? '排队中，等待磁盘读取槽位' : '正在计算整盘哈希…' }}
+      </p>
       <span v-if="running && elapsed" class="mono">已用时 {{ elapsed }}</span>
       <button v-if="running" class="button small" @click="store.showTasks = true">
         打开任务中心

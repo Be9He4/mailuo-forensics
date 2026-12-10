@@ -17,7 +17,7 @@ function inspect() {
   return act(async () => {
     observed.value = undefined;
     feedback.value = '';
-    const result = await invoke<ControlledPathResult>({
+    const result = await invoke({
       operation: 'system.pathsGet',
       path: path.value,
     });

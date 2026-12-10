@@ -150,8 +150,13 @@ def check_build(directory):
 
     main_entries, preview_entries = entries(main), entries(preview)
     viewer_root = manifest_file.parent.resolve()
-    required = [entry for group in load_json(manifest_file)['rendererAssetManifests']
-                for entry in group['assets'] if entry['required']]
+    groups = load_json(manifest_file)['rendererAssetManifests']
+    core = load_json(ROOT / layout.SPEC)['coreViewerAssetGroups']
+    missing = set(core) - {group['rendererId'] for group in groups if group['assets']}
+    if missing:
+        raise ValueError(f'missing core viewer modules: {sorted(missing)}')
+    required = [entry for group in groups
+                for entry in group['assets'] if entry['required'] or group['rendererId'] in core]
     if not required:
         raise ValueError('viewer manifest has no required assets')
     for asset in required:

@@ -14,12 +14,7 @@ import {
   ShieldCheck,
   X,
 } from '@lucide/vue';
-import type {
-  EvidenceRecord,
-  FilePage,
-  FileRecord,
-  TaskRecord,
-} from '../../../../../packages/contracts/src/index';
+import type { EvidenceRecord, FilePage, FileRecord, TaskRecord } from '@contracts';
 import { fileKindLabel } from '../../lib/evidence-display';
 import { formatBytesDisplay, formatExactBytes } from '../../lib/format';
 import FileModifiedTime from '../FileModifiedTime.vue';
@@ -37,6 +32,7 @@ const props = defineProps<{
   selectedEvidence: string;
   path: string;
   displayDirectory: string;
+  anchoredPage: boolean;
   directoryCrumbs: { path: string; label: string }[];
   viewRevision: number;
   selectedVolume?: string;
@@ -527,7 +523,8 @@ function handleMenuAction(actionId: string) {
                     <HardDrive :size="14" />打开原生检材
                   </button>
                   <small class="muted">
-                    适用于磁盘镜像（E01 / RAW / VHDX）、压缩包、iOS / Android 备份或逻辑目录，支持全文检索、时间线、恢复与结构化解析。
+                    适用于磁盘镜像（E01 / RAW / VHDX）、压缩包、iOS / Android
+                    备份或逻辑目录，支持全文检索、时间线、恢复与结构化解析。
                   </small>
                 </div>
                 <div class="empty-entry-card">
@@ -585,7 +582,8 @@ function handleMenuAction(actionId: string) {
 
     <div class="table-footer">
       <span class="mono">
-        <template v-if="filter.trim() && listing">
+        <template v-if="anchoredPage">命中定位窗口 · 第 {{ page + 1 }} 页</template>
+        <template v-else-if="filter.trim() && listing">
           筛选命中 {{ entries.length }} / 本页 {{ listing.items.length }} 项 · 总计
           {{ listing.total ?? '总数未知' }} 项 · 第 {{ page + 1 }} 页
         </template>
@@ -612,6 +610,14 @@ function handleMenuAction(actionId: string) {
       </section>
       <div class="table-footer-actions">
         <slot name="analysis" />
+        <button
+          v-if="anchoredPage"
+          class="button small"
+          :disabled="browseBusy"
+          @click="emit('goToDirectory', path)"
+        >
+          目录首页
+        </button>
         <button class="button small" :disabled="!page || browseBusy" @click="emit('prevPage')">
           上一页
         </button>

@@ -12,7 +12,6 @@ import {
   type SynthesisFilter,
   type SynthesisKind,
   type SynthesisPage,
-  type SynthesisReceipt,
   type SynthesisRef,
   type SynthesisRequest,
   type SynthesisSnapshot,
@@ -150,7 +149,7 @@ watch(
 onBeforeUnmount(gate.invalidate);
 
 async function askTime(current: () => boolean, value: SynthesisFilter, page: number) {
-  const next = await invoke<SynthesisTimelinePage>({
+  const next = await invoke({
     operation: 'synthesis.timeline',
     ...owner(),
     filter: value,
@@ -165,7 +164,7 @@ async function askTime(current: () => boolean, value: SynthesisFilter, page: num
 }
 function capture() {
   void work(async (current) => {
-    const next = await invoke<SynthesisSnapshot>({
+    const next = await invoke({
       operation: 'synthesis.capture',
       caseId: props.caseId,
     });
@@ -235,7 +234,7 @@ function shiftSources(by: number) {
   selectedSource.value = null;
 }
 async function askResults(current: () => boolean, runId: string, page: number) {
-  const next = await invoke<SynthesisPage<CorrelationResult>>({
+  const next = await invoke({
     operation: 'synthesis.results',
     ...owner(),
     runId,
@@ -258,7 +257,7 @@ function compute() {
     return;
   }
   void work(async (current) => {
-    const next = await invoke<CorrelationRun>({
+    const next = await invoke({
       operation: 'synthesis.correlate',
       ...owner(),
       windowSeconds: windowSeconds.value,
@@ -289,7 +288,7 @@ function add(selection: Selection) {
 }
 function locate(selection: Selection | undefined, refIndex = 0) {
   void work(async (current) => {
-    const landing = await invoke<InvestigationLanding>(
+    const landing = await invoke(
       props.citation
         ? {
             operation: 'synthesis.locateCitation',
@@ -308,7 +307,7 @@ function output(mode: 'timeline' | 'correlation') {
   void work(async (current) => {
     const destination = await bridge.chooseDirectory();
     if (!destination || !current()) return;
-    const receipt = await invoke<SynthesisReceipt>(
+    const receipt = await invoke(
       mode === 'timeline'
         ? {
             operation: 'synthesis.export',
@@ -510,7 +509,10 @@ function utc(row: SynthesisEvent) {
                 </td>
                 <td>
                   <span>{{ row.label }}</span
-                  ><small>{{ kinds[row.sourceKind] }} · {{ row.timeRole === 'WI Derived Event' ? '研判推导时间' : row.timeRole }}</small>
+                  ><small
+                    >{{ kinds[row.sourceKind] }} ·
+                    {{ row.timeRole === 'WI Derived Event' ? '研判推导时间' : row.timeRole }}</small
+                  >
                 </td>
                 <td>
                   <button
@@ -996,8 +998,12 @@ td small {
   min-width: 0;
   font: inherit;
 }
-.active .row-link { color: var(--accent-hover); }
-.unmerged-info { color: var(--text); }
+.active .row-link {
+  color: var(--accent-hover);
+}
+.unmerged-info {
+  color: var(--text);
+}
 .row-link:hover {
   text-decoration: underline;
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { Preview } from '../../../../packages/contracts/src/index';
+import type { Preview } from '@contracts';
 import { searchTextParts } from '../lib/search-text';
 const props = defineProps<{
   preview: Preview;

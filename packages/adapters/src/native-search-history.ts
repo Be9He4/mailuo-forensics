@@ -1,3 +1,4 @@
+import type { NativeReply as Reply } from '@domain/native-result';
 import { z } from 'zod';
 import { nativeCsvResult, nativeSearchHistoryRow, type NativeExportRequest } from '@contracts';
 import { invariant } from '@domain/errors';
@@ -21,20 +22,22 @@ export async function runNativeSearchHistory(send: Send, request: SearchAction, 
         'SEARCH_SOURCE',
         '搜索历史不属于当前检材',
       );
-      return rows;
+      return rows satisfies Reply<typeof request.operation>;
     }
     case 'searches.delete':
       invariant(request.confirmed === true, 'CONFIRM_REQUIRED', '请确认删除原生搜索历史');
       return z
         .boolean()
-        .parse(await send('searches delete', { searchId: request.searchId }, undefined, true));
+        .parse(
+          await send('searches delete', { searchId: request.searchId }, undefined, true),
+        ) satisfies Reply<typeof request.operation>;
     case 'searches.export': {
       const { searchId, destination, keyword, distinct } = request;
       const receipt = nativeCsvResult.parse(
         await send('searches export', { searchId, destination, keyword, distinct }, 30 * 60_000),
       );
       invariant(receipt.outputPath === destination, 'OUTPUT_VERIFICATION', '原生 CSV 输出路径不符');
-      return receipt;
+      return receipt satisfies Reply<typeof request.operation>;
     }
   }
 }

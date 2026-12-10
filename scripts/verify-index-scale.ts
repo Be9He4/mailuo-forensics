@@ -99,7 +99,7 @@ try {
         (row) => row.id === id,
       );
       assert(task);
-      if (task.state !== 'running' && task.state !== 'cancelling') {
+      if (!['queued', 'running', 'cancelling'].includes(task.state)) {
         assert.equal(task.state, 'succeeded', task.error);
         return;
       }

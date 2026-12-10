@@ -1,3 +1,4 @@
+import type { FilePage } from './index';
 import { z } from 'zod';
 import { badRegionsSchema } from './native-exports';
 import { nativeUnsigned } from './native-unsigned';
@@ -68,7 +69,12 @@ export const browseToolsRequests = [
   z.object({ operation: z.literal('files.extCounts'), evidenceId, parentId }),
   z.object({ operation: z.literal('files.emptyDirs'), evidenceId, parentIds }),
   z.object({ operation: z.literal('files.childCounts'), evidenceId, parentIds }),
-  z.object({ operation: z.literal('files.ancestors'), evidenceId, nodeId }),
+  z.object({
+    operation: z.literal('files.ancestors'),
+    evidenceId,
+    nodeId,
+    withPage: z.literal(true).optional(),
+  }),
   z.object({
     operation: z.literal('files.lookup'),
     evidenceId,
@@ -182,6 +188,7 @@ export const mactimeSummary = z
 export type FlatPage = z.infer<typeof flatPage>;
 export type ExtensionCounts = z.infer<typeof extensionCounts>;
 export type BrowseLocation = z.infer<typeof locateResult>;
+export type BrowseFileLocation = BrowseLocation & { page: FilePage; cursors: (string | null)[] };
 export type FileIdentification = z.infer<typeof identification>;
 export type FileStrings = z.infer<typeof extractedStrings>;
 export type MactimeReceipt = z.infer<typeof mactimeSummary> & StreamExportReceipt;

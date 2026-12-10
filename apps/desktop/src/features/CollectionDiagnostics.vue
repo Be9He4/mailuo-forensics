@@ -4,7 +4,7 @@ import {
   wiWorkerSourceHasIssue as hasIssue,
   wiWorkerStageLabels,
   type WiWorkerDiagnostics,
-} from '../../../../packages/contracts/src/wininspect-worker';
+} from '@contracts';
 
 import {
   collectionDetailPage,

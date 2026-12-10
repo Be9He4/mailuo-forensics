@@ -1,6 +1,6 @@
 /** Compare all six application operations with the pinned CLI and known synthetic contents. */
 import assert from 'node:assert/strict';
-import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createApplication } from '@application';

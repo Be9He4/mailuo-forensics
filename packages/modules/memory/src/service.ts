@@ -16,14 +16,14 @@ import {
 } from '@contracts';
 import { AppError, errorMessage, invariant, MemoryEngineError } from '@domain/errors';
 import type { CaseLookup, MemoryAnalysisPort, MemoryStorePort } from '@domain/ports';
-import type { TaskService } from '../../tasks/src/service';
+import type { TaskService } from '@modules/tasks';
 
 const active = (r: MemoryRunRecord) => r.state === 'queued' || r.state === 'running';
 const published = (r: MemoryRunRecord) => r.state === 'succeeded' || r.state === 'partial';
 const csvCell = (value: string) => '"' + value.replaceAll('"', '""') + '"';
 type Output = { name: 'memory.csv' | 'memory.json'; content: string };
 
-export class MemoryService {
+export class MemoryService<ExportReceipt = unknown> {
   private registrations = new Map<
     string,
     { controller: AbortController; done: Promise<unknown> }
@@ -41,7 +41,7 @@ export class MemoryService {
       destination: string,
       id: string,
       output: Output,
-    ) => Promise<unknown>,
+    ) => Promise<ExportReceipt>,
     private readonly id: () => string,
     private readonly now: () => string,
     private readonly digest: (text: string) => string,

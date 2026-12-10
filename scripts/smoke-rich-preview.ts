@@ -6,13 +6,21 @@ import { resolve, join } from 'node:path';
 import assert from 'node:assert/strict';
 import { observeReportIpc, hold, waitHeld, release } from '../tests/report-ipc-timing';
 const version = JSON.parse(await readFile('package.json', 'utf8')).version,
-  meta = JSON.parse(await readFile(join(process.env.MAILUO_PREVIEW_RECEIPT_DIR ?? 'artifacts', `rich-${version}-native.json`), 'utf8'));
+  meta = JSON.parse(
+    await readFile(
+      join(process.env.MAILUO_PREVIEW_RECEIPT_DIR ?? 'artifacts', `rich-${version}-native.json`),
+      'utf8',
+    ),
+  );
 const env = { ...process.env, MAILUO_DATA_ROOT: join(meta.root, 'workspace') } as Record<
   string,
   string
 >;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(meta.root, 'desktop-profile')], env });
+const app = await electron.launch({
+  args: [resolve('.'), '--user-data-dir=' + join(meta.root, 'desktop-profile')],
+  env,
+});
 const debug: string[] = [];
 try {
   const page = await app.firstWindow(),
@@ -58,6 +66,28 @@ try {
     );
   }
   const results = [];
+  const drawing = page.locator('td[aria-label="known.drawio"]');
+  if (await drawing.count()) {
+    await drawing.click();
+    await openInspectorTab(page, '原类型');
+    const panel = page.locator('.rich-preview');
+    const manifest = JSON.parse(
+      await readFile('dist/renderer/file-viewer/flyfish-viewer-assets.json', 'utf8'),
+    );
+    const full = manifest.rendererAssetManifests.some(
+      (g: { rendererId: string }) => g.rendererId === 'drawing',
+    );
+    if (!full) {
+      await panel
+        .getByRole('status')
+        .filter({ hasText: '当前构建未包含 .drawio 的离线渲染模块' })
+        .waitFor();
+      assert.equal(await panel.locator('button, iframe').count(), 0);
+      results.push({ name: 'known.drawio', missingModuleVisible: true });
+    } else {
+      await panel.getByRole('button', { name: '准备原类型预览' }).waitFor();
+    }
+  }
   for (const [name, marker] of [
     ['known.docx', 'RICH_DOCX_ORACLE'],
     ['known.xlsx', 'RICH_XLSX_ORACLE'],

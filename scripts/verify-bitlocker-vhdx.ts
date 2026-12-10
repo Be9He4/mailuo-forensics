@@ -34,7 +34,10 @@ const fixture = fourKn
 const raw = await readFile(join(root, 'fixture/encrypted.img'));
 const plain = await readFile(join(root, 'fixture/plain-ntfs.img'));
 const cli = new LovelyCarveSession(
-  resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  resolve(
+    process.env.MAILUO_LC_CLI ??
+      'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe',
+  ),
   { cwd: root, timeoutMs: 300000 },
 );
 const checks: string[] = [];
@@ -189,7 +192,9 @@ const report = {
   scope: `Owned ${dynamic ? 'dynamic' : 'fixed'} VHDX, complete NTFS/${fourKn ? '4096' : '512'}, XTS128; source copy only modified`,
 };
 await writeFile(
-  resolve(`artifacts/bitlocker-${version}${fourKn ? '-4kn' : ''}-${dynamic ? 'dynamic' : 'fixed'}-vhdx.json`),
+  resolve(
+    `artifacts/bitlocker-${version}${fourKn ? '-4kn' : ''}-${dynamic ? 'dynamic' : 'fixed'}-vhdx.json`,
+  ),
   JSON.stringify(report, null, 2),
 );
 console.log(JSON.stringify(report));

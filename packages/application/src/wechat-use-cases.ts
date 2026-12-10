@@ -244,7 +244,7 @@ export function wechatUseCases(
         size: found.size,
         image,
         sourceRef: {
-          basis: 'logical-only',
+          basis: 'logical-only' as const,
           evidenceId,
           volumeKey: volume,
           viewId: found.native?.view?.id,

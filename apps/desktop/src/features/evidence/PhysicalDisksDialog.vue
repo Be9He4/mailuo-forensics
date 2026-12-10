@@ -13,7 +13,7 @@ const { act, pending, error, isActive } = useScopedAction();
 function enumerate() {
   return act(async () => {
     disks.value = undefined;
-    const response = await invoke<NativeMountDiskResult<'disks.list'>>({
+    const response = await invoke({
       operation: 'disks.list',
       confirmed: true,
     });

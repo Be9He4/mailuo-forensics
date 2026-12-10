@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { FileRecord } from '../../../../packages/contracts/src/index';
+import type { FileRecord } from '@contracts';
 import { formatDisplayTime } from '../lib/format';
 import { modifiedSourceLabel, nativeFileTime } from './file-time';
 

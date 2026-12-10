@@ -108,14 +108,23 @@ function wiObject(
   const hashes = ['processes', 'files'].includes(section)
     ? { sha256: field(r, 'sha256'), md5: field(r, 'md5') }
     : undefined;
-  return { ...link, path, name, accounts, sids, hashes, network,
+  return {
+    ...link,
+    path,
+    name,
+    accounts,
+    sids,
+    hashes,
+    network,
     pid: ['processes', 'connections'].includes(section) ? pid(r.pid ?? r.process_id) : undefined,
-    commandLine: section === 'processes' ? field(r, 'command_line', 'cmdline', 'commandLine') : undefined,
+    commandLine:
+      section === 'processes' ? field(r, 'command_line', 'cmdline', 'commandLine') : undefined,
   };
 }
 
 const pid = (value: unknown) => {
-  const text = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : string(value);
+  const text =
+    typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : string(value);
   return text && /^[0-9]{1,20}$/.test(text) && BigInt(text) > 0n ? text : undefined;
 };
 
@@ -666,7 +675,9 @@ export async function synthesisInput(
     warnings: [
       ...(saved.unreadable ? [`${saved.unreadable} 份已保存的离线研判结果不可读取或验证。`] : []),
       ...(saved.ambiguous
-        ? [`${saved.ambiguous} 份旧版离线研判结果匹配多个报告登记，无法确定所属；请从本案报告重算。`]
+        ? [
+            `${saved.ambiguous} 份旧版离线研判结果匹配多个报告登记，无法确定所属；请从本案报告重算。`,
+          ]
         : []),
     ],
   };

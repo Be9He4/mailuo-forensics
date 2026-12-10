@@ -69,3 +69,10 @@ export type BcpPageResult = {
   nextCursor: string | null;
   notes: string[];
 };
+
+export type BcpReadRequest =
+  | { kind: 'catalog' }
+  | { kind: 'rows'; snapshotId: string; code: string; cursor?: string | null };
+export type BcpReadResult<R extends BcpReadRequest> = R extends { kind: 'catalog' }
+  ? BcpCatalogResult
+  : BcpPageResult;

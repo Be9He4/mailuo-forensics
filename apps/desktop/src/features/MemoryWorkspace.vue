@@ -10,9 +10,7 @@ import {
   type InvestigationLanding,
   type MemoryArtifact,
   type MemoryEngineDescriptor,
-  type MemoryImageSummary,
   type MemoryIndex,
-  type MemoryPage,
   type MemoryPlugin,
   type MemoryRunInput,
   type MemoryRunRecord,
@@ -46,7 +44,8 @@ const added = ref(new Set<string>());
 const busy = ref(false);
 const error = ref<unknown>('');
 const notice = ref('');
-const cancelling = ref(''), confirmCancel = ref('');
+const cancelling = ref(''),
+  confirmCancel = ref('');
 const exportFormat = ref<'json' | 'csv'>('json');
 const detail = ref<HTMLElement>();
 const image = computed(() => index.value?.images.find((i) => i.id === imageId.value));
@@ -105,11 +104,11 @@ async function perform(action: () => Promise<void>) {
   }
 }
 async function refresh() {
-  const snapshot = await invoke<MemoryIndex>({ operation: 'memory.list', caseId: props.caseId });
+  const snapshot = await invoke({ operation: 'memory.list', caseId: props.caseId });
   if (alive) index.value = snapshot;
 }
 async function probe() {
-  const result = await invoke<MemoryEngineDescriptor[]>({ operation: 'memory.engines' });
+  const result = await invoke({ operation: 'memory.engines' });
   if (alive) engines.value = result;
 }
 function schedule() {
@@ -139,7 +138,7 @@ async function loadPage() {
   const token = ++rowRequest;
   rows.value = [];
   if (!runId.value) return;
-  const data = await invoke<MemoryPage>({
+  const data = await invoke({
     operation: 'memory.page',
     caseId: props.caseId,
     runId: runId.value,
@@ -203,7 +202,7 @@ function register() {
   return perform(async () => {
     const path = await bridge.chooseEvidenceFile();
     if (!path || !alive) return;
-    const item = await invoke<MemoryImageSummary>({
+    const item = await invoke({
       operation: 'memory.register',
       caseId: props.caseId,
       path,
@@ -222,7 +221,7 @@ async function chooseDisk(event: Event) {
   if (!diskId.value) return;
   const id = diskId.value;
   await perform(async () => {
-    const state = await invoke<BitlockerState>({ operation: 'bitlocker.status', evidenceId: id });
+    const state = await invoke({ operation: 'bitlocker.status', evidenceId: id });
     if (!alive || diskId.value !== id) return;
     partitions.value = state.partitions.filter((p) => p.encrypted);
     partition.value = partitions.value[0]?.id;
@@ -250,7 +249,7 @@ function start() {
               target: { diskEvidenceId: diskId.value, partitionId: partition.value! },
             }
           : { plugin: plugin.value };
-    const saved = await invoke<MemoryRunRecord>({
+    const saved = await invoke({
       operation: 'memory.start',
       caseId: props.caseId,
       imageId: imageId.value,
@@ -288,7 +287,7 @@ function exportRows() {
     const id = runId.value;
     const destination = await bridge.chooseDirectory();
     if (!destination || !alive) return;
-    const receipt = await invoke<{ directory: string }>({
+    const receipt = await invoke({
       operation: 'memory.export',
       caseId: props.caseId,
       runId: id,
@@ -385,10 +384,17 @@ function exportRows() {
               }}</span>
             </div>
             <template v-if="engine.state === 'unavailable'">
-              <p>{{ engine.id === 'volatility3'
-                ? '未检测到可用的 Volatility 3。若尚未安装，请安装后重新探测。'
-                : '当前引擎不可用，请检查安装与所需组件后重新探测。' }}</p>
-              <details><summary>查看探测诊断</summary><pre>{{ engine.detail }}</pre></details>
+              <p>
+                {{
+                  engine.id === 'volatility3'
+                    ? '未检测到可用的 Volatility 3。若尚未安装，请安装后重新探测。'
+                    : '当前引擎不可用，请检查安装与所需组件后重新探测。'
+                }}
+              </p>
+              <details>
+                <summary>查看探测诊断</summary>
+                <pre>{{ engine.detail }}</pre>
+              </details>
             </template>
             <p v-else class="muted">{{ engine.detail }}</p>
             <small v-if="engine.version">版本 {{ engine.version }}</small>
@@ -495,7 +501,8 @@ function exportRows() {
               >分析运行
               <select class="input" :value="runId" :disabled="busy" @change="switchRun">
                 <option v-for="item in runs" :key="item.id" :value="item.id">
-                  {{ pluginLabels[item.input.plugin] }} · {{ states[item.state] }} · {{ date(item.queuedAt) }}
+                  {{ pluginLabels[item.input.plugin] }} · {{ states[item.state] }} ·
+                  {{ date(item.queuedAt) }}
                 </option>
               </select>
             </label>
@@ -615,8 +622,17 @@ function exportRows() {
         <p class="muted">登记后可查看格式与地址段。无需 Volatility，即可从有界字符串扫描开始。</p>
       </section>
     </div>
-    <UiDialog v-if="confirmCancel && confirmCancel === active?.id" title="停止本次分析？" danger confirm-label="确认取消"
-      @dismiss="confirmCancel = ''" @confirm="confirmCancel = ''; cancel()">
+    <UiDialog
+      v-if="confirmCancel && confirmCancel === active?.id"
+      title="停止本次分析？"
+      danger
+      confirm-label="确认取消"
+      @dismiss="confirmCancel = ''"
+      @confirm="
+        confirmCancel = '';
+        cancel();
+      "
+    >
       <template #description>保留本次运行记录。要取得完整结果，需要重新运行分析。</template>
     </UiDialog>
   </section>

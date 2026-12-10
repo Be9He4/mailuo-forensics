@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { LockKeyhole, Unlock } from '@lucide/vue';
-import type { IosUnlockState, TaskRecord } from '../../../../packages/contracts/src/index';
+import type { IosUnlockState } from '@contracts';
 import { invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import UiStatus from '../ui/UiStatus.vue';
@@ -20,19 +20,21 @@ let lastFinished = '';
 const running = computed(
   () =>
     store.workspace?.tasks.some(
-      (t) => t.evidenceId === props.evidenceId && ['running', 'cancelling'].includes(t.state),
+      (t) =>
+        t.evidenceId === props.evidenceId && ['queued', 'running', 'cancelling'].includes(t.state),
     ) ?? false,
 );
 const unlockTask = computed(() => store.workspace?.tasks.find((t) => t.id === active.value));
 
 async function refresh(current: number, id: string) {
-  const value = await invoke<IosUnlockState>({ operation: 'ios.status', evidenceId: id });
+  const value = await invoke({ operation: 'ios.status', evidenceId: id });
   if (current === generation && id === props.evidenceId) status.value = value;
 }
 
 async function finish() {
   const task = unlockTask.value;
-  if (!task || ['running', 'cancelling'].includes(task.state) || lastFinished === task.id) return;
+  if (!task || ['queued', 'running', 'cancelling'].includes(task.state) || lastFinished === task.id)
+    return;
   lastFinished = task.id;
   const current = generation;
   const id = props.evidenceId;
@@ -51,7 +53,7 @@ async function unlock() {
   const id = props.evidenceId;
   error.value = '';
   loading.value = true;
-  const pending = store.run<TaskRecord>({
+  const pending = store.run({
     operation: 'ios.unlock',
     evidenceId: id,
     password: password.value,
@@ -77,7 +79,7 @@ async function switchView(event: Event) {
   error.value = '';
   loading.value = true;
   try {
-    const value = await invoke<IosUnlockState>({ operation: 'ios.view', evidenceId: id, view });
+    const value = await invoke({ operation: 'ios.view', evidenceId: id, view });
     if (current === generation && id === props.evidenceId) {
       status.value = value;
       emit('changed');
@@ -180,7 +182,7 @@ onBeforeUnmount(() => {
         </label>
 
         <div
-          v-if="unlockTask && ['running', 'cancelling'].includes(unlockTask.state)"
+          v-if="unlockTask && ['queued', 'running', 'cancelling'].includes(unlockTask.state)"
           class="unlock-task-inline"
         >
           <span class="muted">

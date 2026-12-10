@@ -1,3 +1,4 @@
+import { applicationInputs, nativeEvidenceInputs } from './architecture-inputs';
 /** Production Electron caller checks and real CLI byte oracle over an owned workspace. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -120,8 +121,12 @@ try {
     'chooseDirectory',
     'chooseEvidenceFile',
     'chooseExportFile',
+    'choosePluginArchive',
     'chooseReport',
+    'initialTheme',
     'invoke',
+    'onEvent',
+    'saveTheme',
   ]);
   assert.deepEqual(globals.node, ['undefined', 'undefined', 'undefined', 'undefined']);
   assert.equal(globals.subframe, 'undefined');
@@ -235,9 +240,9 @@ const inputs = [
   'apps/desktop/electron/main.ts',
   'apps/desktop/electron/preload.ts',
   'packages/contracts/src/index.ts',
-  'packages/application/src/index.ts',
+  ...applicationInputs,
   'packages/adapters/src/lovelycarve.ts',
-  'packages/adapters/src/native-evidence.ts',
+  ...nativeEvidenceInputs,
 ];
 const target = {
   kind: 'baseline',

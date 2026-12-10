@@ -1,11 +1,3 @@
-@font-face {
-  font-family: 'Mailuo CJK';
-  src: url('../assets/fonts/NotoSansCJKsc-Regular.otf') format('opentype');
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-
 :root {
   color-scheme: dark;
   --bg: #18191c;
@@ -64,10 +56,12 @@
   --sp-4: 16px;
   --sp-6: 24px;
 
-  --mono: 'Cascadia Mono', 'Cascadia Code', Consolas, 'Microsoft YaHei UI', 'Mailuo CJK', monospace;
+  --mono:
+    'Cascadia Mono', 'Cascadia Code', Consolas, 'Microsoft YaHei UI', 'Noto Sans CJK SC',
+    'Noto Sans SC Variable', monospace;
   --font:
-    'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Mailuo CJK',
-    sans-serif;
+    'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    'Noto Sans CJK SC', 'Noto Sans SC Variable', sans-serif;
 }
 
 :root[data-theme='light'] {

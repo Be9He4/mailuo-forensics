@@ -1,0 +1,8 @@
+# Release provenance and generated package-manager state are byte-bound inputs.
+baseline.lock.json
+pnpm-lock.yaml
+**/node_modules/
+**/target/
+third-party/
+dist/
+.work/

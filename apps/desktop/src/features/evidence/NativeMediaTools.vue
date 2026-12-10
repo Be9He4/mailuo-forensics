@@ -33,7 +33,7 @@ function presented(cause: unknown) {
 }
 onMounted(async () => {
   try {
-    const response = await invoke<RecognitionBuild>({
+    const response = await invoke({
       operation: 'files.recognitionBuild',
       evidenceId,
     });
@@ -43,7 +43,7 @@ onMounted(async () => {
   }
 });
 const drop = (leaseId: string) =>
-  invoke<null>({ operation: 'files.nativeMediaRelease', evidenceId, leaseId });
+  invoke({ operation: 'files.nativeMediaRelease', evidenceId, leaseId });
 function dropUnobserved(leaseId: string) {
   void drop(leaseId).catch((cause) => {
     if (
@@ -65,7 +65,7 @@ function prepare() {
     mediaError.value = undefined;
     try {
       const ext = /\.([a-zA-Z0-9]{1,5})$/.exec(name)?.[1];
-      const receipt = await invoke<NativeMediaLease>({
+      const receipt = await invoke({
         operation: 'files.nativeMediaCreate',
         evidenceId,
         nodeId,
@@ -102,7 +102,7 @@ function recognize(kind: 'qr' | 'ocr') {
         kind === 'qr'
           ? {
               kind,
-              data: await invoke<QrScanResult>({
+              data: await invoke({
                 operation: 'files.qrScan',
                 evidenceId,
                 nodeId,
@@ -111,7 +111,7 @@ function recognize(kind: 'qr' | 'ocr') {
             }
           : {
               kind,
-              data: await invoke<OcrScanResult>({ operation: 'files.ocrScan', evidenceId, nodeId }),
+              data: await invoke({ operation: 'files.ocrScan', evidenceId, nodeId }),
             };
       if (isActive()) result.value = next;
     } catch (cause) {

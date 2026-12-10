@@ -141,4 +141,3 @@ try {
   assert(root.startsWith(join(tmpdir(), 'mailuo-refresh-ui-')));
   await rm(root, { recursive: true, force: true });
 }
-

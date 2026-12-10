@@ -334,6 +334,9 @@ type Cached = {
 export class AcquisitionReader {
   private cache?: Cached;
   constructor(private repository: AcquisitionRepository & CaseLookup) {}
+  clear(caseId?: string) {
+    if (caseId === undefined || this.cache?.record.caseId === caseId) this.cache = undefined;
+  }
   private load(caseId: string, reportId: string): Cached {
     const record = this.repository.getAcquisitionRecord(caseId, reportId);
     if (!record) throw new AppError('REPORT_NOT_FOUND', '该案件下没有这份报告');

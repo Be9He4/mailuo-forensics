@@ -85,8 +85,7 @@ try {
       .locator('.browser-sidebar')
       .getByRole('button', { name: variant + '.img', exact: true })
       .click();
-    if (!(await panel.isVisible()))
-      await openDockTab(page, '文件恢复');
+    if (!(await panel.isVisible())) await openDockTab(page, '文件恢复');
     await panel.getByRole('button', { name: '扫描删除文件' }).click();
     const candidate = panel.getByRole('row').filter({ hasText: 'deleted-nonresident.bin' });
     await expect(candidate).toBeVisible();

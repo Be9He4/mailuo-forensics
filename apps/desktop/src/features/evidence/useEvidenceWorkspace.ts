@@ -1,7 +1,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type {
   BrowseLocation,
-  CaseBookmark,
   EvidenceRecord,
   FilePage,
   FileRecord,
@@ -86,7 +85,7 @@ export function useEvidenceWorkspace() {
       (task) =>
         task.evidenceId === selectedEvidence.value &&
         (task.journalKind === 'batch-export' || task.journalKind === 'directory-export') &&
-        (task.state === 'running' || task.state === 'cancelling'),
+        ['queued', 'running', 'cancelling'].includes(task.state),
     ),
   );
 
@@ -112,7 +111,7 @@ export function useEvidenceWorkspace() {
   const busyEvidenceIds = computed(() => {
     const ids = new Set<string>();
     for (const task of store.workspace?.tasks ?? []) {
-      if (task.evidenceId && (task.state === 'running' || task.state === 'cancelling')) {
+      if (task.evidenceId && ['queued', 'running', 'cancelling'].includes(task.state)) {
         ids.add(task.evidenceId);
       }
     }
@@ -125,7 +124,7 @@ export function useEvidenceWorkspace() {
         (task) =>
           task.evidenceId === selectedEvidence.value &&
           task.searchId &&
-          ['running', 'cancelling'].includes(task.state),
+          ['queued', 'running', 'cancelling'].includes(task.state),
       ) ?? false,
   );
   const unlockBusy = computed(
@@ -134,7 +133,7 @@ export function useEvidenceWorkspace() {
         (task) =>
           task.evidenceId === selectedEvidence.value &&
           task.unlock &&
-          ['running', 'cancelling'].includes(task.state),
+          ['queued', 'running', 'cancelling'].includes(task.state),
       ) ?? false,
   );
   const browseBusy = computed(
@@ -187,7 +186,7 @@ export function useEvidenceWorkspace() {
     const evidenceId = detachTarget.value;
     if (!evidenceId || !store.evidence.some((entry) => entry.id === evidenceId)) return;
     const caseId = store.activeCaseId;
-    const result = await store.run<EvidenceRecord>({
+    const result = await store.run({
       operation: 'evidence.detach',
       caseId,
       evidenceId,
@@ -201,7 +200,7 @@ export function useEvidenceWorkspace() {
 
   async function restoreEvidence(entry: EvidenceRecord) {
     if (entry.caseId !== store.activeCaseId) return;
-    const restored = await store.run<EvidenceRecord>({
+    const restored = await store.run({
       operation: entry.kind === 'native' ? 'evidence.addNative' : 'evidence.addDirectory',
       caseId: entry.caseId,
       path: entry.sourcePath,
@@ -242,8 +241,9 @@ export function useEvidenceWorkspace() {
       return false;
     error.value = '';
     try {
-      const location = await invoke<BrowseLocation>({
+      const location = await invoke({
         operation: 'files.ancestors',
+        withPage: true,
         evidenceId: view.evidenceId,
         nodeId: value.node.path,
       });
@@ -251,50 +251,34 @@ export function useEvidenceWorkspace() {
       if (value.volumeKey && value.volumeKey !== location.volumeKey)
         throw new Error('命中与返回的卷不一致，请重新搜索。');
       const target = searchDirectoryTarget(location, value.node, view.volumeKey);
-      const targetCursors: (string | null)[] = [null];
-      const visited = new Set<string>();
-      for (let targetPage = 0; stillCurrent(); targetPage++) {
-        const result = await invoke<FilePage>({
-          operation: 'files.list',
-          evidenceId: view.evidenceId,
-          path: target.path,
-          page: targetPage,
-          pageSize: 100,
-          cursor: targetCursors[targetPage],
-        });
-        if (!stillCurrent()) return false;
-        const file = result.items.find((item) => item.path === value.node.path);
-        if (file) {
-          if (
-            file.kind !== 'file' ||
-            file.size !== value.node.size ||
-            (file.modifiedAtSource === value.node.modifiedAtSource &&
-              file.modifiedAt &&
-              value.node.modifiedAt &&
-              file.modifiedAt !== value.node.modifiedAt) ||
-            file.deleted !== value.node.deleted
-          )
-            throw new Error('命中文件已变化，请重新搜索。');
-          generation++;
-          previewGeneration++;
-          path.value = target.path;
-          ancestors.value = target.ancestors;
-          page.value = targetPage;
-          cursors.value = [...targetCursors, result.nextCursor ?? null];
-          listing.value = result;
-          if (!file.name.toLowerCase().includes(filter.value.toLowerCase())) filter.value = '';
-          selected.value = file;
-          preview.value = value.preview;
-          exportPath.value = '';
-          searchHit.value = { ...value, node: file };
-          mode.value = 'hex';
-          return true;
-        }
-        const next = result.nextCursor;
-        if (!next) break;
-        if (visited.has(next)) throw new Error('目录游标重复，无法定位命中文件。');
-        visited.add(next);
-        targetCursors.push(next);
+      const { page: result, cursors: targetCursors } = location;
+      if (result.path !== target.path) throw new Error('命中目录已变化，请重新搜索。');
+      const file = result.items.find((item) => item.path === value.node.path);
+      if (file) {
+        if (
+          file.kind !== 'file' ||
+          file.size !== value.node.size ||
+          (file.modifiedAtSource === value.node.modifiedAtSource &&
+            file.modifiedAt &&
+            value.node.modifiedAt &&
+            file.modifiedAt !== value.node.modifiedAt) ||
+          file.deleted !== value.node.deleted
+        )
+          throw new Error('命中文件已变化，请重新搜索。');
+        generation++;
+        previewGeneration++;
+        path.value = target.path;
+        ancestors.value = target.ancestors;
+        page.value = result.page;
+        cursors.value = [...targetCursors, result.nextCursor ?? null];
+        listing.value = result;
+        if (!file.name.toLowerCase().includes(filter.value.toLowerCase())) filter.value = '';
+        selected.value = file;
+        preview.value = value.preview;
+        exportPath.value = '';
+        searchHit.value = { ...value, node: file };
+        mode.value = 'hex';
+        return true;
       }
       if (stillCurrent()) throw new Error('当前目录清单中没有该命中文件，请重新搜索。');
     } catch (reason) {
@@ -412,7 +396,7 @@ export function useEvidenceWorkspace() {
     if (!caseId || !evidenceId) return;
     error.value = '';
     try {
-      await invoke<CaseBookmark>({
+      await invoke({
         operation: 'bookmarks.save',
         caseId,
         evidenceId,
@@ -524,7 +508,7 @@ export function useEvidenceWorkspace() {
     timezoneReading.value = true;
     timezoneError.value = '';
     try {
-      const result = await invoke<TimezoneState>({
+      const result = await invoke({
         operation: 'timezones.get',
         evidenceId: view.evidenceId,
       });
@@ -537,7 +521,7 @@ export function useEvidenceWorkspace() {
   }
 
   function listDirectory(evidenceId: string) {
-    return invoke<FilePage>({
+    return invoke({
       operation: 'files.list',
       evidenceId,
       path: path.value,
@@ -561,11 +545,9 @@ export function useEvidenceWorkspace() {
       const current = generation;
       const selectedPath = selected.value?.kind === 'file' ? selected.value.path : undefined;
       const [state, result, file] = await Promise.all([
-        invoke<TimezoneState>({ operation: 'timezones.get', evidenceId }),
+        invoke({ operation: 'timezones.get', evidenceId }),
         listDirectory(evidenceId),
-        selectedPath
-          ? invoke<FileRecord>({ operation: 'files.get', evidenceId, path: selectedPath })
-          : null,
+        selectedPath ? invoke({ operation: 'files.get', evidenceId, path: selectedPath }) : null,
       ]);
       if (epoch !== timezoneEpoch) return;
       timezone.value = state;
@@ -649,7 +631,7 @@ export function useEvidenceWorkspace() {
       volume === selectedVolume.value &&
       !released.value;
     try {
-      const result = await invoke<Preview>({
+      const result = await invoke({
         operation: 'files.preview',
         evidenceId,
         path: item.path,
@@ -704,7 +686,7 @@ export function useEvidenceWorkspace() {
   }
 
   function goToDirectory(target: string) {
-    if (browseBusy.value || released.value || path.value === target) return;
+    if (browseBusy.value || released.value || (path.value === target && !cursors.value[0])) return;
     const depth = directoryCrumbs.value.findIndex((crumb) => crumb.path === target);
     if (depth < 0) return;
     path.value = target;
@@ -885,16 +867,28 @@ export function useEvidenceWorkspace() {
     const currentLanding = store.investigationLanding;
     const investigation = currentLanding?.kind === 'wechat-record' ? undefined : currentLanding;
     timelineLanding.value = undefined;
-    if (investigation && 'evidenceId' in investigation && investigation.evidenceId === selectedEvidence.value)
+    if (
+      investigation &&
+      'evidenceId' in investigation &&
+      investigation.evidenceId === selectedEvidence.value
+    )
       store.investigationLanding = undefined;
     const landing = store.bookmarkLocation;
     store.bookmarkLocation = undefined;
     const request = load();
     const current = generation;
     void request.then(async () => {
-      if (investigation && 'evidenceId' in investigation && investigation.evidenceId === selectedEvidence.value && current === generation) {
+      if (
+        investigation &&
+        'evidenceId' in investigation &&
+        investigation.evidenceId === selectedEvidence.value &&
+        current === generation
+      ) {
         if (investigation.kind === 'search-hit') viewSearchHit(investigation.hit);
-        else if (investigation.kind === 'timeline-event' || investigation.kind === 'synthesis-native') {
+        else if (
+          investigation.kind === 'timeline-event' ||
+          investigation.kind === 'synthesis-native'
+        ) {
           timelineLanding.value = investigation.event;
           dockTab.value = 'timeline';
           dockOpen.value = true;
@@ -987,6 +981,7 @@ export function useEvidenceWorkspace() {
     selectedNodeIds,
     displayDirectory,
     directoryCrumbs,
+    anchoredPage: computed(() => !!cursors.value[0]),
     goToDirectory,
     pageFiles,
     allPageSelected,

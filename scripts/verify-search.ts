@@ -36,7 +36,10 @@ await writeFile(join(source, 'cross.bin'), cross);
 const options = { dataRoot: workspace, repoRoot: resolve('.') };
 const settings: { cwd: string; timeoutMs: number }[] = [];
 async function application() {
-  const cli = resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe');
+  const cli = resolve(
+    process.env.MAILUO_LC_CLI ??
+      'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe',
+  );
   const nativePort = new NativeEvidenceAdapter(workspace, cli, (exe, cwd) => {
     const opts = { cwd, timeoutMs: 60000 };
     settings.push(opts);

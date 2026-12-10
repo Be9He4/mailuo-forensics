@@ -28,7 +28,7 @@ export function presentError(cause: unknown) {
   };
 }
 
-import type { SqliteFailure } from '../../../../packages/contracts/src/sqlite-preview';
+import type { SqliteFailure } from '@contracts';
 
 const sqliteReasons = {
   'key-required': ['未能解锁 SQLCipher 数据库', '请提供密钥，或核对密钥与兼容参数后重试。'],

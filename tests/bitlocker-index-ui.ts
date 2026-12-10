@@ -36,7 +36,7 @@ const e = await invoke('evidence.addNative', { caseId: c.id, path: source });
 const ordinary = join(root, 'ordinary');
 await mkdir(ordinary);
 await writeFile(join(ordinary, 'other.txt'), 'OTHER');
-const other = await invoke('evidence.addNative', { caseId: c.id, path: ordinary });
+await invoke('evidence.addNative', { caseId: c.id, path: ordinary });
 const vite = await createServer({ server: { port: 5186, strictPort: true } });
 await vite.listen();
 const browser = await chromium.launch({ channel: 'msedge', headless: true });

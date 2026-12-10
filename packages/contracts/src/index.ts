@@ -344,7 +344,11 @@ export const requestSchema = z.discriminatedUnion('operation', [
   z.object({
     operation: z.literal('searches.historyPage'),
     evidenceId: idSchema,
-    page: z.number().int().min(0).max(Math.floor(Number.MAX_SAFE_INTEGER / 100)),
+    page: z
+      .number()
+      .int()
+      .min(0)
+      .max(Math.floor(Number.MAX_SAFE_INTEGER / 100)),
     pageSize: z.number().int().min(1).max(100),
   }),
   z.object({
@@ -419,12 +423,14 @@ export const requestSchema = z.discriminatedUnion('operation', [
     caseId: idSchema,
     path: z.string().min(1).max(4096),
   }),
-  z.object({
-    operation: z.literal('acquisition.analyzeOffline'),
-    caseId: idSchema,
-    reportId: idSchema,
-    referenceTime: wiReferenceTime.optional(),
-  }).strict(),
+  z
+    .object({
+      operation: z.literal('acquisition.analyzeOffline'),
+      caseId: idSchema,
+      reportId: idSchema,
+      referenceTime: wiReferenceTime.optional(),
+    })
+    .strict(),
   z.strictObject({
     operation: z.literal('acquisition.liveInspect'),
     request: wiLiveRequest,
@@ -435,14 +441,16 @@ export const requestSchema = z.discriminatedUnion('operation', [
     reportId: idSchema,
     action: wiMarksAction,
   }),
-  z.object({
-    operation: z.literal('acquisition.exportSnapshot'),
-    caseId: idSchema,
-    reportId: idSchema,
-    destination: z.string().min(1).max(4096),
-    format: wiOfflineFormat,
-    includeCaseMarks: z.boolean().optional(),
-  }).strict(),
+  z
+    .object({
+      operation: z.literal('acquisition.exportSnapshot'),
+      caseId: idSchema,
+      reportId: idSchema,
+      destination: z.string().min(1).max(4096),
+      format: wiOfflineFormat,
+      includeCaseMarks: z.boolean().optional(),
+    })
+    .strict(),
   z.object({ operation: z.literal('acquisition.get'), caseId: idSchema, reportId: idSchema }),
   z.object({ operation: z.literal('acquisition.summary'), caseId: idSchema, reportId: idSchema }),
   z.object({ operation: z.literal('acquisition.raw'), caseId: idSchema, reportId: idSchema }),
@@ -691,6 +699,7 @@ export type TaskRecord = {
   id: string;
   title: string;
   state:
+    | 'queued'
     | 'running'
     | 'cancelling'
     | 'succeeded'
@@ -923,11 +932,17 @@ export const appErrorSchema = z.object({
   message: z.string(),
   sqliteFailure: sqliteFailureSchema.optional(),
 });
-export type AppResponse =
-  | { ok: true; data: unknown }
+export type AppResponse<Data = unknown> =
+  | { ok: true; data: Data }
   | { ok: false; error: z.infer<typeof appErrorSchema> };
+export type DesktopEvent = 'task.updated' | 'case.runtimeChanged' | 'workflow.updated';
 export interface AppBridge {
-  invoke(request: AppRequest): Promise<AppResponse>;
+  readonly initialTheme?: 'dark' | 'light';
+  saveTheme?(value: 'dark' | 'light'): Promise<void>;
+  onEvent?(listener: (event: DesktopEvent) => void): () => void;
+  invoke<R extends AppRequest>(
+    request: R,
+  ): Promise<AppResponse<import('./operation-results').OperationResult<R>>>;
   chooseDirectory(): Promise<string | null>;
   chooseReport(): Promise<string | null>;
   chooseEvidenceFile(): Promise<string | null>;
@@ -1068,3 +1083,5 @@ export * from './wininspect-offline';
 export * from './wininspect-response';
 
 export * from './memory';
+
+export type { OperationResultMap, OperationResult, OperationReply } from './operation-results';

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { LockKeyhole, Shield } from '@lucide/vue';
-import type { BitlockerState, TaskRecord } from '@contracts';
+import type { BitlockerState } from '@contracts';
 import { invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import UiDisclosure from '../ui/UiDisclosure.vue';
@@ -27,13 +27,14 @@ const selected = computed(() =>
 const running = computed(
   () =>
     store.workspace?.tasks.some(
-      (t) => t.evidenceId === props.evidenceId && ['running', 'cancelling'].includes(t.state),
+      (t) =>
+        t.evidenceId === props.evidenceId && ['queued', 'running', 'cancelling'].includes(t.state),
     ) ?? false,
 );
 const task = computed(() => store.workspace?.tasks.find((t) => t.id === active.value));
 
 async function refresh(current: number, id: string) {
-  const value = await invoke<BitlockerState>({ operation: 'bitlocker.status', evidenceId: id });
+  const value = await invoke({ operation: 'bitlocker.status', evidenceId: id });
   if (current === generation && id === props.evidenceId) {
     const previous = selected.value;
     const ready = value.partitions.find((p) => p.volumeKey === value.selectedVolume);
@@ -55,7 +56,7 @@ async function select(event: Event) {
   error.value = '';
   loading.value = true;
   try {
-    const value = await invoke<BitlockerState>({
+    const value = await invoke({
       operation: 'bitlocker.select',
       evidenceId: id,
       partitionId: Number((event.target as HTMLSelectElement).value),
@@ -72,7 +73,7 @@ async function select(event: Event) {
 
 async function finish() {
   const t = task.value;
-  if (!t || ['running', 'cancelling'].includes(t.state) || finished === t.id) return;
+  if (!t || ['queued', 'running', 'cancelling'].includes(t.state) || finished === t.id) return;
   finished = t.id;
   const current = generation;
   const id = props.evidenceId;
@@ -92,7 +93,7 @@ async function unlock() {
   const id = props.evidenceId;
   loading.value = true;
   error.value = '';
-  const pending = store.run<TaskRecord>({
+  const pending = store.run({
     operation: 'bitlocker.unlock',
     evidenceId: id,
     partitionId: selected.value.id,
@@ -217,7 +218,7 @@ onBeforeUnmount(() => {
         </form>
 
         <div
-          v-if="task && ['running', 'cancelling'].includes(task.state)"
+          v-if="task && ['queued', 'running', 'cancelling'].includes(task.state)"
           class="unlock-task-inline"
         >
           <span class="muted">{{ task.stage }}</span>

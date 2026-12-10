@@ -1,10 +1,12 @@
 # P0-09 同磁盘重读取并发
 
-默认每个磁盘同时允许一项整检材物理哈希、整检材逻辑哈希、内容扫描或 SQLite 恢复读取。达到上限时，操作入口返回 `DISK_READ_BUSY`，已有任务继续执行，用户可在任务终结后重试。同一检材的重复长任务仍使用 `FILE_TASK_BUSY`。配置按应用进程读取。需要调整时，可在启动前设置正整数环境变量 `MAILUO_SEQUENTIAL_READ_LIMIT`。
+默认每个磁盘同时允许一项整检材物理哈希、整检材逻辑哈希、内容扫描或 SQLite 恢复读取。达到上限时，带任务编号的读取按同盘 FIFO 等待，任务中心显示「排队中」并可取消。不同已识别磁盘可独立运行；无任务编号的同步 SQLite 恢复等入口仍返回 `DISK_READ_BUSY`。同一检材的重复长任务仍使用 `FILE_TASK_BUSY`。配置按应用进程读取。需要调整时，可在启动前设置正整数环境变量 `MAILUO_SEQUENTIAL_READ_LIMIT`。
 
 Windows 适配器解析源路径，用 `Get-Partition` 的分区访问路径和磁盘编号匹配最长的挂载路径。盘符和挂载目录可映射到同一个磁盘编号。分区信息在进程中短时缓存。身份无法确定时，该读取占用保守的并发名额，并与已识别磁盘的读取一起计数。[Microsoft 分区模型](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-partition)
 
-本机通过 `node --import tsx scripts/verify-sequential-reads.ts` 运行固定 CLI 及应用入口，使用独立案件中的两份 2 GiB 合成 RAW 和一份 SQLite。已验证的行为如下。[回执](../../artifacts/p0-09-sequential-reads.json)
+### 历史 Windows 验收（改为排队前）
+
+当时的固定 CLI 验证使用独立案件中的两份 2 GiB 合成 RAW 和一份 SQLite。以下为原回执的行为；新队列的验证见[开发状态](../STATUS.md)。[回执](../../artifacts/p0-09-sequential-reads.json)
 
 - 第一份 RAW 有进度时，第二份检材的物理及逻辑哈希、内容扫描和第三份检材的 SQLite 恢复都返回 `DISK_READ_BUSY`。同一检材重复哈希仍返回 `FILE_TASK_BUSY`。
 - 关闭第一案取消原哈希，随后另一案件的内容扫描找到预期文件，SQLite 恢复成功返回原生恢复视图。

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { ChevronDown, Folder, FolderPlus, HardDrive, Plus, Smartphone } from '@lucide/vue';
-import type { EvidenceRecord } from '../../../../../packages/contracts/src/index';
+import type { EvidenceRecord } from '@contracts';
 import UiDisclosure from '../../ui/UiDisclosure.vue';
 import UiMenu from '../../ui/UiMenu.vue';
 import UiStatus from '../../ui/UiStatus.vue';

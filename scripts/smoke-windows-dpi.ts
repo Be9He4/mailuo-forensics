@@ -293,9 +293,9 @@ for (const factor of [1.25, 1.5]) {
         await filter.fill('LC-001');
         await expect(page.locator('.matrix-table tbody tr')).toHaveCount(1);
         await expect(page.locator('.matrix-table tbody')).toContainText('LC-001');
-        await page.locator('.matrix-toolbar').evaluate((toolbar) =>
-          toolbar.scrollIntoView({ block: 'start', behavior: 'instant' }),
-        );
+        await page
+          .locator('.matrix-toolbar')
+          .evaluate((toolbar) => toolbar.scrollIntoView({ block: 'start', behavior: 'instant' }));
         await capture(
           'matrix-filter',
           theme,

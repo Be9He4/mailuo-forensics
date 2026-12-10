@@ -114,7 +114,8 @@ async function verifiedArtifact(
       '文件在打开时被替换',
     );
     invariant(
-      before.size > 0n && before.size <= (readText ? maxFileBytes : BigInt(Number.MAX_SAFE_INTEGER)),
+      before.size > 0n &&
+        before.size <= (readText ? maxFileBytes : BigInt(Number.MAX_SAFE_INTEGER)),
       'WI_WORKER_SIZE',
       readText ? '结果文件必须大于 0 且不超过 32 MiB' : '结果文件大小超出可校验范围',
     );
@@ -129,7 +130,10 @@ async function verifiedArtifact(
     for (let offset = 0; offset < size; ) {
       const start = readText ? offset : 0;
       const { bytesRead } = await handle.read(
-        bytes, start, Math.min(bytes.length - start, size - offset), offset,
+        bytes,
+        start,
+        Math.min(bytes.length - start, size - offset),
+        offset,
       );
       invariant(bytesRead > 0, 'WI_WORKER_CHANGED', '结果文件读取不完整');
       hash.update(bytes.subarray(start, start + bytesRead));
@@ -148,7 +152,9 @@ async function verifiedArtifact(
     );
     const sha256 = hash.digest('hex');
     invariant(sha256 === ref.sha256, 'WI_WORKER_SHA256', '结果文件 SHA-256 与终态声明不符');
-    const raw = readText ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) : undefined;
+    const raw = readText
+      ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+      : undefined;
     return { raw, sha256, name: basename(path), sourcePath: path };
   } finally {
     await handle?.close();
@@ -166,7 +172,10 @@ export async function verifyWorkerFile(
   readText: boolean,
   check?: CheckReparsePoints,
 ) {
-  return checkedArtifact('离线产物', async () => (await verifiedArtifact(root, ref, readText, check)).raw);
+  return checkedArtifact(
+    '离线产物',
+    async () => (await verifiedArtifact(root, ref, readText, check)).raw,
+  );
 }
 
 async function checkedArtifact<T>(label: string, operation: () => Promise<T>) {

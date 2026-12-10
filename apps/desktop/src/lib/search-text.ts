@@ -1,4 +1,4 @@
-import type { Preview } from '../../../../packages/contracts/src/index';
+import type { Preview } from '@contracts';
 
 /** Decode only the verified byte window; absolute offsets never pass through Number. */
 export function searchTextParts(

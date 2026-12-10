@@ -1,3 +1,4 @@
+import type { NativeOperationResult } from '@domain/native-result';
 import type {
   EvidenceOperationRecord,
   EvidenceHashRecord,
@@ -45,10 +46,7 @@ export type DeliverySourceRow = import('@contracts').DeliveryRows['records'][num
   recordSha256?: string;
 };
 export interface DeliveryRepository {
-  visitDeliveryRows(
-    caseId: string,
-    visit: (row: DeliverySourceRow) => void,
-  ): number;
+  visitDeliveryRows(caseId: string, visit: (row: DeliverySourceRow) => void): number;
 }
 export interface DeliveryOutputPort {
   export(
@@ -87,7 +85,7 @@ export interface AcquisitionRepository {
   getCollectionRun(caseId: string, id: string): CollectionRunRecord | undefined;
 
   getAcquisitionRecord(caseId: string, id: string): AcquisitionRecord | undefined;
-  listAcquisitions(): AcquisitionRecord[];
+  listAcquisitions(caseId?: string): AcquisitionRecord[];
   insertAcquisition(record: AcquisitionRecord, raw: string): void;
   getAcquisition(
     caseId: string,
@@ -146,7 +144,10 @@ export interface DirectoryPort {
   register(
     path: string,
   ): Promise<{ root: string; name: string; sourceFingerprint?: SourceFingerprint }>;
-  reference?(root: string, path: string): Promise<{ node: import('@contracts').FileRecord; identity: string }>;
+  reference?(
+    root: string,
+    path: string,
+  ): Promise<{ node: import('@contracts').FileRecord; identity: string }>;
   list(root: string, path: string, page: number, pageSize: number): Promise<FilePage>;
   preview(root: string, path: string, offset: string, length: number): Promise<Preview>;
   hash(
@@ -161,7 +162,13 @@ export interface ReportPort {
   read(path: string): Promise<ReportContent>;
 }
 export interface ReportOfflinePort {
-  run(raw: string, sha256: string, action: WiOfflineAction, owner?: import('@contracts').WiOfflineOwner, signal?: AbortSignal): Promise<WiOfflineResult>;
+  run(
+    raw: string,
+    sha256: string,
+    action: WiOfflineAction,
+    owner?: import('@contracts').WiOfflineOwner,
+    signal?: AbortSignal,
+  ): Promise<WiOfflineResult>;
 }
 export interface NativeSearchPort {
   search(
@@ -177,7 +184,11 @@ export interface NativeSearchPort {
     cursor: string | null,
     pageSize: number,
   ): Promise<SearchPage>;
-  locateInvestigationSearch?(evidence: EvidenceRecord, run: SearchRun, hit: string): Promise<SearchLocation>;
+  locateInvestigationSearch?(
+    evidence: EvidenceRecord,
+    run: SearchRun,
+    hit: string,
+  ): Promise<SearchLocation>;
   locateSearch(evidence: EvidenceRecord, run: SearchRun, hit: string): Promise<SearchLocation>;
 }
 export interface NativeUnlockPort {
@@ -207,21 +218,29 @@ export interface NativeEvidencePort
   extends NativeSearchPort,
     NativeUnlockPort,
     NativeBitlockerPort {
-  pluginAnalysis?(
+  pluginAnalysis?<R extends import('@contracts').PluginAnalysisRequest>(
     evidence: EvidenceRecord,
-    action: import('@contracts').PluginAnalysisRequest,
-  ): Promise<unknown>;
-  filesystemForensics?(
+    action: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
+  filesystemForensics?<R extends import('@contracts').FilesystemForensicsRequest>(
     evidence: EvidenceRecord,
-    request: import('@contracts').FilesystemForensicsRequest,
-  ): Promise<unknown>;
+    request: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
   timezonesGet?(evidence: EvidenceRecord): Promise<import('@contracts').TimezoneState>;
   timezonesSet?(
     evidence: EvidenceRecord,
     zone: string,
     scope?: import('@contracts').TimezoneScope,
   ): Promise<import('@contracts').TimezoneSaved>;
-  investigationFile?(evidence: EvidenceRecord, nodeId: string): Promise<{ node: import('@contracts').FileRecord; identity: string; displayPath: string; volumeLabel?: string }>;
+  investigationFile?(
+    evidence: EvidenceRecord,
+    nodeId: string,
+  ): Promise<{
+    node: import('@contracts').FileRecord;
+    identity: string;
+    displayPath: string;
+    volumeLabel?: string;
+  }>;
   fileMetadata?(evidence: EvidenceRecord, nodeId: string): Promise<import('@contracts').FileRecord>;
   bookmarkFile?(
     evidence: EvidenceRecord,
@@ -232,42 +251,52 @@ export interface NativeEvidencePort
     node: import('@contracts').FileRecord;
     preview: Preview;
   }>;
-  nativeExport?(
+  nativeExport?<R extends import('@contracts').NativeExportRequest>(
     evidence: EvidenceRecord,
-    request: import('@contracts').NativeExportRequest,
+    request: R,
     signal?: AbortSignal,
-  ): Promise<unknown>;
-  recovery?(
+  ): Promise<NativeOperationResult<R['operation']>>;
+  recovery?<R extends import('@contracts').RecoveryRequest>(
     evidence: EvidenceRecord,
-    request: import('@contracts').RecoveryRequest,
+    request: R,
     signal?: AbortSignal,
     progress?: (done: string, total: string, scan?: import('@contracts').RecoveryProgress) => void,
-  ): Promise<unknown>;
-  raidCrypto?(
+  ): Promise<NativeOperationResult<R['operation']>>;
+  raidCrypto?<R extends import('@contracts').RaidCryptoRequest>(
     evidence: EvidenceRecord,
-    request: import('@contracts').RaidCryptoRequest,
+    request: R,
     records: EvidenceRecord[],
     signal?: AbortSignal,
-  ): Promise<unknown>;
-  inspectTools?(
+  ): Promise<NativeOperationResult<R['operation']>>;
+  inspectTools?<R extends import('@contracts').EvidenceInspectRequest>(
     evidence: EvidenceRecord,
-    request: import('@contracts').EvidenceInspectRequest,
-  ): Promise<unknown>;
-  caseFacts?(
+    request: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
+  caseFacts?<R extends import('@contracts').CaseFactsRequest>(
     evidence: EvidenceRecord,
-    request: import('@contracts').CaseFactsRequest,
-  ): Promise<unknown>;
-  browseTools?(
+    request: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
+  browseTools?<R extends import('@contracts').BrowseToolsRequest>(
     evidence: EvidenceRecord,
-    request: import('@contracts').BrowseToolsRequest,
-  ): Promise<unknown>;
-  synthesisTimeline?(evidence: EvidenceRecord, maxRows: number, signal?: AbortSignal): Promise<import('@contracts').SynthesisNativeTimeline>;
-  locateSynthesisEvent?(evidence: EvidenceRecord, eventId: string, epochSeconds: number, kind: import('@contracts').SynthesisNativeEvent['kind'], expectedStamp: string): Promise<import('@contracts').SynthesisNativeEvent>;
-  timeline?(
+    request: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
+  synthesisTimeline?(
     evidence: EvidenceRecord,
-    request: import('@contracts').TimelineRequest,
+    maxRows: number,
     signal?: AbortSignal,
-  ): Promise<unknown>;
+  ): Promise<import('@contracts').SynthesisNativeTimeline>;
+  locateSynthesisEvent?(
+    evidence: EvidenceRecord,
+    eventId: string,
+    epochSeconds: number,
+    kind: import('@contracts').SynthesisNativeEvent['kind'],
+    expectedStamp: string,
+  ): Promise<import('@contracts').SynthesisNativeEvent>;
+  timeline?<R extends import('@contracts').TimelineRequest>(
+    evidence: EvidenceRecord,
+    request: R,
+    signal?: AbortSignal,
+  ): Promise<NativeOperationResult<R['operation']>>;
   structuredPreview?(
     evidence: EvidenceRecord,
     nodeId: string,
@@ -278,16 +307,16 @@ export interface NativeEvidencePort
     nodeId: string,
     delimiter: string,
   ): Promise<import('@contracts').CsvReadResult>;
-  realm?(
+  realm?<O extends import('@contracts').RealmReadOptions>(
     evidence: EvidenceRecord,
     nodeId: string,
-    options: import('@contracts').RealmReadOptions,
-  ): Promise<import('@contracts').RealmReadResult>;
-  sqlite?(
+    options: O,
+  ): Promise<Extract<import('@contracts').RealmReadResult, { kind: O['kind'] }>>;
+  sqlite?<O extends import('@contracts').SqliteReadOptions>(
     evidence: EvidenceRecord,
     nodeId: string,
-    options: import('@contracts').SqliteReadOptions,
-  ): Promise<import('@contracts').SqliteReadResult>;
+    options: O,
+  ): Promise<Extract<import('@contracts').SqliteReadResult, { kind: O['kind'] }>>;
   context(
     evidence: EvidenceRecord,
     nodeId: string,
@@ -296,18 +325,18 @@ export interface NativeEvidencePort
     path: string,
   ): Promise<{ root: string; name: string; sourceFingerprint: SourceFingerprint }>;
   open(evidence: EvidenceRecord): Promise<void>;
-  bcp?(
+  bcp?<R extends import('@contracts').BcpReadRequest>(
     evidence: EvidenceRecord,
-    request:
-      | { kind: 'catalog' }
-      | { kind: 'rows'; snapshotId: string; code: string; cursor?: string | null },
-  ): Promise<import('@contracts').BcpCatalogResult | import('@contracts').BcpPageResult>;
-  nativeCaseSystem?(
+    request: R,
+  ): Promise<import('@contracts').BcpReadResult<R>>;
+  nativeCaseSystem?<R extends import('@contracts').NativeScopedCaseRequest>(
     evidence: EvidenceRecord,
-    request: import('@contracts').NativeScopedCaseRequest,
+    request: R,
     registeredSources: readonly string[],
-  ): Promise<unknown>;
-  nativeSystem?(request: import('@contracts').NativeSystemRequest): Promise<unknown>;
+  ): Promise<NativeOperationResult<R['operation']>>;
+  nativeSystem?<R extends import('@contracts').NativeSystemRequest>(
+    request: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
   physicalDisks?(): Promise<import('@contracts').NativeMountDiskResult<'disks.list'>>;
   mounts?(
     evidence: EvidenceRecord,
@@ -434,11 +463,16 @@ export interface InvestigationStorePort {
   read(caseId: string): Promise<import('@contracts').InvestigationDocument>;
   update(
     caseId: string,
-    transform: (doc: import('@contracts').InvestigationDocument) => import('@contracts').InvestigationDocument,
+    transform: (
+      doc: import('@contracts').InvestigationDocument,
+    ) => import('@contracts').InvestigationDocument,
   ): Promise<import('@contracts').InvestigationDocument>;
 }
 
-export type ReportArtifact = { name: import('@contracts').ReportExportReceipt['files'][number]['name']; content: string };
+export type ReportArtifact = {
+  name: import('@contracts').ReportExportReceipt['files'][number]['name'];
+  content: string;
+};
 
 export interface ReportOutputPort {
   write(
@@ -452,9 +486,11 @@ export type MemoryRowInput = Omit<import('@contracts').MemoryArtifact, 'target' 
   limitation?: string;
 };
 export interface MemoryAnalysisPort {
-  inspect(path: string, raw: boolean, signal: AbortSignal): Promise<
-    Omit<import('@contracts').MemoryImageSummary, 'id' | 'caseId' | 'registeredAt'>
-  >;
+  inspect(
+    path: string,
+    raw: boolean,
+    signal: AbortSignal,
+  ): Promise<Omit<import('@contracts').MemoryImageSummary, 'id' | 'caseId' | 'registeredAt'>>;
   engines(): Promise<import('@contracts').MemoryEngineDescriptor[]>;
   run(
     image: import('@contracts').MemoryImageSummary,

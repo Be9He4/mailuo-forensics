@@ -7,7 +7,6 @@ import type {
   PluginFunctions,
   PluginList,
   PluginSystems,
-  PluginTaskCreate,
 } from '@contracts';
 import { bridge, invoke } from '../../lib/bridge';
 import UiCallout from '../../ui/UiCallout.vue';
@@ -23,11 +22,6 @@ const props = defineProps<{
   locked: boolean;
   selectedFile?: FileRecord | null;
 }>();
-type Action = PluginAnalysisRequest extends infer R
-  ? R extends { evidenceId: string }
-    ? Omit<R, 'evidenceId'>
-    : never
-  : never;
 
 const packages = ref<PluginList>();
 const functions = ref<PluginFunctions>([]);
@@ -73,8 +67,6 @@ onScopeDispose(() => {
   ledgerView.close();
   clearTimeout(poll);
 });
-const call = <T,>(action: Action) =>
-  invoke<T>({ ...action, evidenceId: props.evidenceId } as PluginAnalysisRequest);
 const available = computed(() => functions.value.filter((f) => !f.internal));
 const analyzer = computed(() => available.value.find((f) => f.function === analyzerId.value));
 const targets = computed(() =>
@@ -122,7 +114,7 @@ function loadLedger() {
 async function readLedger() {
   const current = ledgerView.begin();
   try {
-    const data = await call<NativePluginTask[]>({ operation: 'plugins.tasksList' });
+    const data = await invoke({ evidenceId: props.evidenceId, operation: 'plugins.tasksList' });
     if (!current()) return;
     const finished = tasks.value?.some(
       (old) =>
@@ -142,10 +134,10 @@ async function readLedger() {
   }
 }
 async function loadCatalog(current: () => boolean) {
-  const p = await call<PluginList>({ operation: 'plugins.list' });
+  const p = await invoke({ evidenceId: props.evidenceId, operation: 'plugins.list' });
   if (!current()) return;
   packages.value = p;
-  const f = await call<PluginFunctions>({ operation: 'plugins.functions' });
+  const f = await invoke({ evidenceId: props.evidenceId, operation: 'plugins.functions' });
   if (!current()) return;
   functions.value = f;
   if (!available.value.some((a) => a.function === analyzerId.value))
@@ -174,7 +166,7 @@ function refresh() {
   return run(async (current) => {
     await loadCatalog(current);
     if (!current()) return;
-    const data = await call<PluginSystems>({ operation: 'plugins.systems' });
+    const data = await invoke({ evidenceId: props.evidenceId, operation: 'plugins.systems' });
     if (!current()) return;
     systems.value = data;
     await loadLedger();
@@ -188,7 +180,8 @@ function chooseArchive() {
 }
 function install() {
   return run(async (current) => {
-    const result = await call<{ pluginId: string; version: string }>({
+    const result = await invoke({
+      evidenceId: props.evidenceId,
       operation: 'plugins.install',
       archive: archive.value.trim(),
     });
@@ -200,10 +193,10 @@ function install() {
 }
 function packageAction(operation: 'plugins.restart' | 'plugins.uninstall', pluginId: string) {
   return run(async (current) => {
-    await call(
+    await invoke(
       operation === 'plugins.uninstall'
-        ? { operation, pluginId, confirmed: true }
-        : { operation, pluginId },
+        ? { operation, pluginId, confirmed: true, evidenceId: props.evidenceId }
+        : { operation, pluginId, evidenceId: props.evidenceId },
     );
     if (!current()) return;
     notice.value =
@@ -219,7 +212,8 @@ function createTask() {
     const parsed: unknown = options.value.trim() ? JSON.parse(options.value) : undefined;
     if (parsed !== undefined && (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)))
       throw new Error('分析器选项必须是 JSON 对象');
-    const result = await call<PluginTaskCreate>({
+    const result = await invoke({
+      evidenceId: props.evidenceId,
       operation: 'plugins.taskCreate',
       function: selected.function,
       ...(selected.scope === 'system' ? { systemId: systemId.value } : {}),
@@ -230,7 +224,7 @@ function createTask() {
         ? {}
         : {
             options: parsed as NonNullable<
-              Extract<Action, { operation: 'plugins.taskCreate' }>['options']
+              Extract<PluginAnalysisRequest, { operation: 'plugins.taskCreate' }>['options']
             >,
           }),
     });
@@ -244,14 +238,19 @@ function createTask() {
 function control(action: Control, taskId: string) {
   return run(async (current) => {
     if (action === 'remove')
-      await call({ operation: 'plugins.taskDelete', confirmed: true, taskId });
+      await invoke({
+        evidenceId: props.evidenceId,
+        operation: 'plugins.taskDelete',
+        confirmed: true,
+        taskId,
+      });
     else {
       const commands = {
         cancel: 'plugins.taskCancel',
         start: 'plugins.taskStart',
         restart: 'plugins.taskRestart',
       } as const;
-      await call({ operation: commands[action], taskId });
+      await invoke({ evidenceId: props.evidenceId, operation: commands[action], taskId });
     }
     if (!current()) return;
     taskDetail.value = undefined;
@@ -260,13 +259,18 @@ function control(action: Control, taskId: string) {
 }
 function inspectTask(taskId: string) {
   return run(async (current) => {
-    const result = await call<NativePluginTask>({ operation: 'plugins.taskGet', taskId });
+    const result = await invoke({
+      evidenceId: props.evidenceId,
+      operation: 'plugins.taskGet',
+      taskId,
+    });
     if (current()) taskDetail.value = result;
   });
 }
 function savePostActions() {
   return run(async (current) => {
-    await call({
+    await invoke({
+      evidenceId: props.evidenceId,
       operation: 'plugins.setPostActions',
       actionsJson: postActions.value.trim() || undefined,
     });

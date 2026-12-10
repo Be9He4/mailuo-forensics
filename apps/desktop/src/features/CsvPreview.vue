@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onBeforeUnmount } from 'vue';
-import type { CsvReadResult } from '../../../../packages/contracts/src/index';
+import type { CsvReadResult } from '@contracts';
 import { invoke } from '../lib/bridge';
 import UiDataTable from '../ui/UiDataTable.vue';
 const props = defineProps<{ evidenceId: string; path: string; revision: number }>();
@@ -46,7 +46,7 @@ async function read() {
     path = props.path;
   busy.value = true;
   try {
-    const r = await invoke<CsvReadResult>({
+    const r = await invoke({
       operation: 'files.csv',
       evidenceId: id,
       path,

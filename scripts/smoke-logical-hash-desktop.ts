@@ -39,7 +39,10 @@ const env = {
     resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
-let app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env }),
+let app = await electron.launch({
+    args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')],
+    env,
+  }),
   page = await app.firstWindow();
 const errors: string[] = [];
 const invoke = async (request: any): Promise<any> => {
@@ -50,7 +53,7 @@ const invoke = async (request: any): Promise<any> => {
 async function wait(id: string) {
   for (let n = 0; n < 1200; n++) {
     const t = (await invoke({ operation: 'workspace.get' })).tasks.find((t: any) => t.id === id);
-    if (t && !['running', 'cancelling'].includes(t.state)) return t;
+    if (t && !['queued', 'running', 'cancelling'].includes(t.state)) return t;
     await page.waitForTimeout(30);
   }
   throw new Error('logical UI deadline');
@@ -66,7 +69,7 @@ async function clickHash(name: string) {
     const task = (await invoke({ operation: 'workspace.get' })).tasks.find(
       (t: any) => t.evidenceHash && !before.has(t.id),
     );
-    if (task) return task;
+    if (task && task.state !== 'queued') return task;
     await page.waitForTimeout(30);
   }
   throw new Error(`No task admitted for ${name}`);
@@ -136,7 +139,10 @@ try {
   await page.getByRole('button', { name: '逻辑磁盘 SHA-256', exact: true }).waitFor();
   await page.keyboard.press('Escape');
   await app.close();
-  app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env });
+  app = await electron.launch({
+    args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')],
+    env,
+  });
   page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.getByRole('button', { name: '检材分析', exact: true }).click();

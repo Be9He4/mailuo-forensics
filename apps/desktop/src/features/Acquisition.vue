@@ -23,7 +23,8 @@ const importOpen = ref(false);
 const sourcePath = ref('');
 const importMode = ref<'report' | 'bundle'>('report');
 const pending = store.investigationLanding;
-const landing = pending?.kind === 'wi-record' || pending?.kind === 'wi-derived' ? pending : undefined;
+const landing =
+  pending?.kind === 'wi-record' || pending?.kind === 'wi-derived' ? pending : undefined;
 if (landing) store.investigationLanding = undefined;
 const selected = ref(landing?.reportId ?? '');
 const liveInspect = ref(false);
@@ -219,8 +220,12 @@ async function open(id: string) {
       v-if="selected"
       :case-id="store.activeCaseId"
       :report-id="selected"
-      :landing="landing?.kind === 'wi-record' && landing.reportId === selected ? landing : undefined"
-      :derived-landing="landing?.kind === 'wi-derived' && landing.reportId === selected ? landing : undefined"
+      :landing="
+        landing?.kind === 'wi-record' && landing.reportId === selected ? landing : undefined
+      "
+      :derived-landing="
+        landing?.kind === 'wi-derived' && landing.reportId === selected ? landing : undefined
+      "
       :key="store.activeCaseId + selected"
     />
 

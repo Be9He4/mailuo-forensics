@@ -1,3 +1,4 @@
+import { NativeNodeCache } from '@adapters/native-node-cache';
 /** Isolated metadata/cache lifecycle checks; real parsing is tested by test:bitlocker:index. */
 import { expect, it, vi } from 'vitest';
 import { NativeEvidenceAdapter } from '@adapters/native-evidence';
@@ -31,14 +32,14 @@ function fixture() {
     imageId: 'image',
     rootImageId: 'image',
     selectedVolume: 'part:0',
-    nodes: new Map([[old.id, old]]),
-    nodePaths: new Map(),
+    nodes: new NativeNodeCache<typeof old>(JSON.stringify),
     opened: {
       sourceFormat: 'raw',
       partitions: [{ id: 0, kind: 'Bitlocker', startLba: '2048', lengthLba: '4096' }],
     },
     bde: new Map([[0, { locked: false, metadata: {} }]]),
   };
+  state.nodes.set(old.id, old);
   vi.spyOn(native as any, 'state').mockResolvedValue(state);
   vi.spyOn(native as any, 'identity').mockResolvedValue('identity');
   (native as any).sessions.set(evidence.id, state);

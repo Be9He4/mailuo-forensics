@@ -62,7 +62,9 @@ async function setTheme(target: 'dark' | 'light') {
   if (current !== target) {
     await page.getByRole('button', { name: '切换主题' }).click();
     await expect
-      .poll(() => page.evaluate(() => document.documentElement.getAttribute('data-theme') ?? 'dark'))
+      .poll(() =>
+        page.evaluate(() => document.documentElement.getAttribute('data-theme') ?? 'dark'),
+      )
       .toBe(target);
   }
 }
@@ -134,7 +136,9 @@ try {
   await page.getByRole('button', { name: '检材分析', exact: true }).click();
   const emptyCanvas = page.locator('.evidence-empty-canvas');
   await expect(emptyCanvas.getByRole('heading', { name: '开始登记本案检材' })).toBeVisible();
-  await expect(emptyCanvas.getByRole('button', { name: '打开原生检材', exact: true })).toBeVisible();
+  await expect(
+    emptyCanvas.getByRole('button', { name: '打开原生检材', exact: true }),
+  ).toBeVisible();
   await expect(emptyCanvas.getByRole('button', { name: '登记文件夹', exact: true })).toBeVisible();
   await expect(emptyCanvas).toContainText('原始检材只读保护');
 
@@ -161,7 +165,9 @@ try {
   await expect(cell('alpha.txt')).toBeVisible();
   const filterInput = page.getByRole('textbox', { name: '筛选当前页' });
   await filterInput.fill('no_such_match');
-  await expect(page.getByText(/当前页筛选「no_such_match」无匹配项（本页原有 2 项）/)).toBeVisible();
+  await expect(
+    page.getByText(/当前页筛选「no_such_match」无匹配项（本页原有 2 项）/),
+  ).toBeVisible();
   await expect(page.locator('.table-footer')).toContainText('筛选命中 0 / 本页 2 项');
   await page
     .locator('.table-empty-actions')
@@ -188,7 +194,9 @@ try {
   await searchRegion.getByLabel('搜索类型').selectOption('content');
   await searchRegion.getByLabel('搜索关键词').fill('TOKEN_U6P2');
   await searchRegion.getByRole('button', { name: '搜索', exact: true }).click();
-  await expect(searchRegion.getByRole('row').filter({ hasText: 'alpha.txt' }).first()).toBeVisible();
+  await expect(
+    searchRegion.getByRole('row').filter({ hasText: 'alpha.txt' }).first(),
+  ).toBeVisible();
 
   // Dark theme: check confirm detach button contrast >= 4.5:1
   await setTheme('dark');
@@ -260,7 +268,8 @@ try {
         await expect(page.locator('.plain-file-preview')).toBeVisible();
       }
       const metrics = await page.evaluate(() => {
-        const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+        const overflow =
+          document.documentElement.scrollWidth - document.documentElement.clientWidth;
         const body = document.querySelector<HTMLElement>('.plain-file-preview');
         const bodyHeight = body ? Math.round(body.getBoundingClientRect().height) : 0;
         return { overflow, bodyHeight };

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
-import type { RealmReadResult, RealmCell } from '../../../../packages/contracts/src/index';
+import type { RealmReadResult, RealmCell } from '@contracts';
 import SourceRefDetails from './SourceRefDetails.vue';
 import { invoke } from '../lib/bridge';
 import UiDataTable from '../ui/UiDataTable.vue';
@@ -39,7 +39,7 @@ async function schema() {
   error.value = '';
   busy.value = true;
   try {
-    const r = await invoke<RealmReadResult>({
+    const r = await invoke({
       operation: 'files.realmSchema',
       evidenceId: props.evidenceId,
       path: props.path,
@@ -58,7 +58,7 @@ async function rows(offset = '0') {
   error.value = '';
   busy.value = true;
   try {
-    const r = await invoke<RealmReadResult>({
+    const r = await invoke({
       operation: 'files.realmRows',
       evidenceId: props.evidenceId,
       path: props.path,

@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue';
+import {
+  defineAsyncComponent,
+  computed,
+  nextTick,
+  onMounted,
+  onScopeDispose,
+  ref,
+  watch,
+} from 'vue';
 import { ChevronUp, FolderOpen, PanelLeft, PanelRight, X } from '@lucide/vue';
 import { localTimeZoneLabel } from '../lib/format';
 import AddEvidenceModal from './evidence/AddEvidenceModal.vue';
-import MemoryWorkspace from './MemoryWorkspace.vue';
-import WechatWorkspace from './WechatWorkspace.vue';
 import EvidenceDock from './evidence/EvidenceDock.vue';
 import EvidenceSidebar from './evidence/EvidenceSidebar.vue';
-import PhysicalDisksDialog from './evidence/PhysicalDisksDialog.vue';
-import EvidenceMountsDialog from './evidence/EvidenceMountsDialog.vue';
 import FileListPane from './evidence/FileListPane.vue';
 import TimezonePanel from './evidence/TimezonePanel.vue';
 import InspectorPane from './evidence/InspectorPane.vue';
@@ -18,6 +22,15 @@ import { narrowPaneQuery } from '../lib/split-pane';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { isWorkbenchTextInput } from './evidence/file-table-keyboard';
 import type { FileRecord, SearchLocation } from '@contracts';
+
+const MemoryWorkspace = defineAsyncComponent(() => import('./MemoryWorkspace.vue'));
+const WechatWorkspace = defineAsyncComponent(() => import('./WechatWorkspace.vue'));
+const PhysicalDisksDialog = defineAsyncComponent(
+  () => import('./evidence/PhysicalDisksDialog.vue'),
+);
+const EvidenceMountsDialog = defineAsyncComponent(
+  () => import('./evidence/EvidenceMountsDialog.vue'),
+);
 
 const narrow = useMediaQuery(narrowPaneQuery);
 const drawer = ref<'sidebar' | 'inspector'>();
@@ -114,6 +127,7 @@ const {
   selectedNodeIds,
   displayDirectory,
   directoryCrumbs,
+  anchoredPage,
   goToDirectory,
   pageFiles,
   allPageSelected,
@@ -157,20 +171,33 @@ const drawerActive = computed(() => narrow.value && !!drawer.value);
 const memoryLanding = computed(() =>
   store.investigationLanding?.kind === 'memory-artifact' ? store.investigationLanding : undefined,
 );
-watch(memoryLanding, (landing) => {
-  if (landing) memoryOpen.value = true;
-}, { immediate: true });
+watch(
+  memoryLanding,
+  (landing) => {
+    if (landing) memoryOpen.value = true;
+  },
+  { immediate: true },
+);
 function closeMemory() {
   memoryOpen.value = false;
   if (memoryLanding.value) store.investigationLanding = undefined;
   void nextTick(() => document.getElementById('open-memory-workspace')?.focus());
 }
-const wechatLanding = computed(() => store.investigationLanding?.kind === 'wechat-record' ? store.investigationLanding : undefined);
-watch(wechatLanding, (landing) => {
-  if (landing) wechatOpen.value = true;
-}, { immediate: true });
-const wechatSource = computed(() => wechatLanding.value
-  ? store.evidence.find((item) => item.id === wechatLanding.value?.evidenceId) : source.value);
+const wechatLanding = computed(() =>
+  store.investigationLanding?.kind === 'wechat-record' ? store.investigationLanding : undefined,
+);
+watch(
+  wechatLanding,
+  (landing) => {
+    if (landing) wechatOpen.value = true;
+  },
+  { immediate: true },
+);
+const wechatSource = computed(() =>
+  wechatLanding.value
+    ? store.evidence.find((item) => item.id === wechatLanding.value?.evidenceId)
+    : source.value,
+);
 function closeWechat() {
   wechatOpen.value = false;
   if (wechatLanding.value) store.investigationLanding = undefined;
@@ -181,11 +208,17 @@ async function openDockFromSidebar(openTool: (id: string) => Promise<void>, id: 
   if (drawer.value === 'sidebar') await closePane();
 }
 
-const openInvestigationInspector = ['file', 'search-hit'].includes(store.investigationLanding?.kind ?? '');
+const openInvestigationInspector = ['file', 'search-hit'].includes(
+  store.investigationLanding?.kind ?? '',
+);
 if (openInvestigationInspector) {
-  watch(inspected, (item) => {
-    if (item && narrow.value) void openPane('inspector');
-  }, { once: true });
+  watch(
+    inspected,
+    (item) => {
+      if (item && narrow.value) void openPane('inspector');
+    },
+    { once: true },
+  );
 }
 
 watch(
@@ -214,6 +247,7 @@ async function toggleDock() {
 }
 
 function onDockShortcut(event: KeyboardEvent) {
+  if (store.page !== 'evidence') return;
   if (
     event.defaultPrevented ||
     event.repeat ||
@@ -399,6 +433,7 @@ async function activateRow(item: FileRecord) {
                       :path="path"
                       :display-directory="displayDirectory"
                       :directory-crumbs="directoryCrumbs"
+                      :anchored-page="anchoredPage"
                       :view-revision="viewRevision"
                       :selected-volume="selectedVolume"
                       :filter="filter"
@@ -473,8 +508,21 @@ async function activateRow(item: FileRecord) {
                         </button>
                       </template>
                       <template #analysis>
-                        <button id="open-memory-workspace" class="button small" @click="memoryOpen = true">内存分析</button>
-                        <button v-if="source" id="open-wechat-workspace" class="button small" @click="wechatOpen = true">微信专项分析</button>
+                        <button
+                          id="open-memory-workspace"
+                          class="button small"
+                          @click="memoryOpen = true"
+                        >
+                          内存分析
+                        </button>
+                        <button
+                          v-if="source"
+                          id="open-wechat-workspace"
+                          class="button small"
+                          @click="wechatOpen = true"
+                        >
+                          微信专项分析
+                        </button>
                       </template>
                       <template #timezone>
                         <TimezonePanel

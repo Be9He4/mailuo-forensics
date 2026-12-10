@@ -1,15 +1,6 @@
 /** Actual CLI and production application, all nine owned 4Kn container/algorithm cases. */
 import assert from 'node:assert/strict';
-import {
-  mkdtemp,
-  mkdir,
-  writeFile,
-  readFile,
-  open,
-  unlink,
-  appendFile,
-  cp,
-} from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, open, unlink, appendFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
@@ -131,7 +122,7 @@ try {
     for (let n = 0; ; n++) {
       const current = (await invoke('workspace.get')).tasks.find((t: any) => t.id === task.id);
       if (BigInt(current.progress) > 0n) break;
-      assert.equal(current.state, 'running', JSON.stringify(current));
+      assert(['queued', 'running'].includes(current.state), JSON.stringify(current));
       assert(n < 1000);
       await new Promise((r) => setTimeout(r, 10));
     }
@@ -154,7 +145,10 @@ try {
   await mkdir(raceRoot);
   const native = new NativeEvidenceAdapter(
     raceRoot,
-    resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+    resolve(
+      process.env.MAILUO_LC_CLI ??
+        'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe',
+    ),
   );
   try {
     await native.open(big);
@@ -187,7 +181,10 @@ try {
   );
   // Real protocol ordering: an immediately queried task exists and terminal success already contains its result.
   const cli = new LovelyCarveSession(
-    resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+    resolve(
+      process.env.MAILUO_LC_CLI ??
+        'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe',
+    ),
     { cwd: root, timeoutMs: 15_000 },
   );
   try {
@@ -201,7 +198,6 @@ try {
     assert.equal(legacy.sha256, oracle.rows[0].logicalSha256);
     const taskId = randomUUID();
     await cli.request('images hash-jobs create', { imageId: image.id, taskId });
-    let saw = false;
     for (let n = 0; ; n++) {
       const t = (await cli.request('tasks get', { taskId })) as any;
       assert(t);
@@ -212,7 +208,6 @@ try {
       }
       assert(['running', 'queued'].includes(t.status), JSON.stringify(t));
       assert(n < 1000);
-      saw = true;
       await new Promise((r) => setTimeout(r, 10));
     }
   } finally {
@@ -221,7 +216,10 @@ try {
   const auditSource = join(root, 'audit.img');
   await writeFile(auditSource, data);
   const auditCli = new LovelyCarveSession(
-    resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+    resolve(
+      process.env.MAILUO_LC_CLI ??
+        'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe',
+    ),
     { cwd: root, timeoutMs: 15_000 },
   );
   let auditSnapshot: any;

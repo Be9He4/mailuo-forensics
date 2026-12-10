@@ -93,7 +93,8 @@ try {
   await expect(openMenu()).toBeVisible();
   const menuBox = (await openMenu().boundingBox())!;
   assert(
-    Math.abs(menuBox.x - (sidebarBox.x + 48)) < 24 && Math.abs(menuBox.y - (sidebarBox.y + 12)) < 24,
+    Math.abs(menuBox.x - (sidebarBox.x + 48)) < 24 &&
+      Math.abs(menuBox.y - (sidebarBox.y + 12)) < 24,
     `Sidebar menu expected near pointer (${sidebarBox.x + 48}, ${sidebarBox.y + 12}), got (${menuBox.x}, ${menuBox.y})`,
   );
   if (screenshotDir) {

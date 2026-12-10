@@ -1,3 +1,4 @@
+import type { NativeReply as Reply } from '@domain/native-result';
 import {
   caseFactsWriteAck,
   fileMultiDigest,
@@ -46,21 +47,33 @@ export async function runCaseFacts(
       const result = checked(fileMultiDigest, await send(command, args, { timeout: 30 * 60_000 }));
       for (const algo of request.algos)
         invariant(result[algo] !== null, 'ENGINE_SCHEMA', `原生回执缺少已选算法 ${algo}`);
-      return result;
+      return result satisfies Reply<typeof request.operation>;
     }
     case 'evidence.digestsList':
     case 'evidence.digestsGet':
-      return checked(storedDigests, await send(command, args));
+      return checked(storedDigests, await send(command, args)) satisfies Reply<
+        typeof request.operation
+      >;
     case 'evidence.fileTypesList':
     case 'evidence.fileTypesGet':
-      return checked(storedFileTypes, await send(command, args));
+      return checked(storedFileTypes, await send(command, args)) satisfies Reply<
+        typeof request.operation
+      >;
     case 'evidence.tagsList':
     case 'evidence.tagsGet':
-      return checked(nativeFileTags, await send(command, args));
+      return checked(nativeFileTags, await send(command, args)) satisfies Reply<
+        typeof request.operation
+      >;
     case 'cases.nativeOptionsList':
-      return checked(nativeOptions, await send(command, args, { includeImage: false }));
+      return checked(
+        nativeOptions,
+        await send(command, args, { includeImage: false }),
+      ) satisfies Reply<typeof request.operation>;
     case 'cases.nativeOptionsSave':
-      return checked(nativeOptionsWriteAck, await send(command, args, { includeImage: false }));
+      return checked(
+        nativeOptionsWriteAck,
+        await send(command, args, { includeImage: false }),
+      ) satisfies Reply<typeof request.operation>;
     case 'evidence.digestsSave':
     case 'evidence.fileTypesSave':
     case 'evidence.tagsEdit':
@@ -84,7 +97,7 @@ export async function runCaseFacts(
             ? await send(command, { entries: request.entries }, { force: true })
             : await send(command, args);
       invariant(result !== false, 'CASE_FACTS_NOT_SAVED', '原生案件没有保存这批变更');
-      return checked(caseFactsWriteAck, result);
+      return checked(caseFactsWriteAck, result) satisfies Reply<typeof request.operation>;
     }
   }
 }

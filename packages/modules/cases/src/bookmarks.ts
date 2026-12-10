@@ -2,8 +2,8 @@ import type { AppRequest, BookmarkLocation } from '@contracts';
 import type { NativeEvidencePort, WorkspaceRepository } from '@domain/ports';
 import { invariant } from '@domain/errors';
 import { fingerprintKey } from '@domain/source-fingerprint';
-import type { EvidenceService } from '@modules/evidence/src/service';
-import type { SearchService } from '@modules/search/src/service';
+import type { EvidenceService } from '@modules/evidence';
+import type { SearchService } from '@modules/search';
 
 type Save = Extract<AppRequest, { operation: 'bookmarks.save' }>;
 

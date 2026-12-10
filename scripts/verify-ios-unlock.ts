@@ -13,7 +13,9 @@ const root = await mkdtemp(join(tmpdir(), 'mailuo-ios-040-')),
   workspace = join(root, 'workspace');
 await mkdir(workspace);
 const fixtures = resolve('third-party/LovelyCarve/src-tauri/vendor/ios-backup/tests/data');
-const cli = resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe');
+const cli = resolve(
+  process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe',
+);
 const password = 'test-password-1234',
   wrong = 'MAILUO_WRONG_SECRET_040';
 const sessions: LovelyCarveSession[] = [];

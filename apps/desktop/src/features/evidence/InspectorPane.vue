@@ -363,6 +363,7 @@ const propertyRows = computed(() => {
           </div>
           <div v-else-if="mode === 'rich'" class="preview-body-scroll">
             <RichPreview
+              :name="selected?.name"
               :key="selectionKey"
               :evidence-id="selectedEvidence"
               :path="selected.path"

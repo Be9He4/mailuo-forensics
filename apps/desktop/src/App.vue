@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import {
+  defineAsyncComponent,
+  computed,
+  nextTick,
+  provide,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue';
 import {
   Activity,
   Boxes,
@@ -24,15 +34,13 @@ import {
   X,
   XCircle,
 } from '@lucide/vue';
-import type { CaseRecord, InvestigationLanding, TaskRecord } from '../../../packages/contracts/src/index';
+import type { CaseRecord, InvestigationLanding, TaskRecord } from '@contracts';
 import { useWorkspace } from './stores/workspace';
 import Overview from './features/Overview.vue';
 import WorkflowPanel from './features/WorkflowPanel.vue';
-import EvidenceBrowser from './features/EvidenceBrowser.vue';
-import CapabilityMatrix from './features/CapabilityMatrix.vue';
-import Acquisition from './features/Acquisition.vue';
-import ResponsePanel from './features/ResponsePanel.vue';
-import { invoke } from './lib/bridge';
+import { loadTheme, saveTheme } from './lib/theme';
+import { activityRefresh } from './lib/activity-refresh';
+import { bridge, onEvent, invoke } from './lib/bridge';
 import UiDialog from './ui/UiDialog.vue';
 import UiDisclosure from './ui/UiDisclosure.vue';
 import { searchScopeLabel } from './lib/search-state';
@@ -40,9 +48,16 @@ import { describeTaskOutcome, taskStateText } from './lib/task-state';
 import { useMediaQuery } from './lib/useMediaQuery';
 import { compactSearchQuery } from './lib/split-pane';
 import { formatExactBytes } from './lib/format';
-import InvestigationWorkspace from './features/InvestigationWorkspace.vue';
-import SynthesisWorkspace from './features/SynthesisWorkspace.vue';
 import InvestigatorHelp from './features/InvestigatorHelp.vue';
+
+const EvidenceBrowser = defineAsyncComponent(() => import('./features/EvidenceBrowser.vue'));
+const CapabilityMatrix = defineAsyncComponent(() => import('./features/CapabilityMatrix.vue'));
+const Acquisition = defineAsyncComponent(() => import('./features/Acquisition.vue'));
+const ResponsePanel = defineAsyncComponent(() => import('./features/ResponsePanel.vue'));
+const InvestigationWorkspace = defineAsyncComponent(
+  () => import('./features/InvestigationWorkspace.vue'),
+);
+const SynthesisWorkspace = defineAsyncComponent(() => import('./features/SynthesisWorkspace.vue'));
 
 const store = useWorkspace();
 const caseRuntime = computed(() => store.workspace?.caseStates?.[store.activeCaseId]);
@@ -54,7 +69,38 @@ const activeCases = computed(() => store.workspace?.cases.filter((item) => !item
 const archivedCases = computed(
   () => store.workspace?.cases.filter((item) => item.archivedAt) ?? [],
 );
-const theme = ref('dark');
+const theme = ref(loadTheme(bridge.initialTheme));
+document.documentElement.dataset.theme = theme.value;
+provide('workspaceTheme', theme);
+const blocked = computed(() =>
+  Boolean(
+    store.activeCase?.archivedAt || (caseRuntime.value && caseRuntime.value.state !== 'open'),
+  ),
+);
+const cacheKey = computed(() => caseViewKey.value + ':' + blocked.value);
+const quickQuery = ref('');
+watch(
+  cacheKey,
+  () => {
+    quickQuery.value = '';
+    store.investigationLanding = undefined;
+    store.quickSearch = undefined;
+    store.bookmarkLocation = undefined;
+    store.browserSearchView = undefined;
+    store.selectedEvidenceId = '';
+  },
+  { flush: 'sync' },
+);
+// An explicit source jump must consume its landing even when the same evidence is cached.
+const evidenceVisit = ref(0);
+watch(
+  () => store.page,
+  (page) => {
+    if (page === 'evidence' && (store.investigationLanding || store.bookmarkLocation))
+      evidenceVisit.value++;
+  },
+  { flush: 'sync' },
+);
 const dialogOpener = shallowRef<HTMLElement>();
 const taskToggle = ref<HTMLButtonElement>();
 
@@ -76,7 +122,6 @@ function closeTasks(restoreFocus = true) {
 }
 const caseMenu = ref(false);
 const caseMenuWrap = ref<HTMLElement | null>(null);
-const quickQuery = ref('');
 const quickSearchError = ref('');
 watch([quickQuery, () => store.activeCaseId], () => {
   quickSearchError.value = '';
@@ -231,7 +276,7 @@ async function goTo(page: string, offlineReport = false) {
 }
 
 async function chooseReviewedWorkflow() {
-  if (!await goTo('overview')) return;
+  if (!(await goTo('overview'))) return;
   await nextTick();
   document.querySelector<HTMLSelectElement>('main [aria-label="自动工作流"] select')?.focus();
 }
@@ -255,20 +300,22 @@ async function openInvestigationSource(landing: InvestigationLanding) {
 }
 
 const taskActivity = computed(() => {
+  let queued = 0;
   let running = 0;
   let cancelling = 0;
   let lead: TaskRecord | undefined;
   for (const task of store.workspace?.tasks ?? []) {
     if (task.state === 'running') running++;
+    else if (task.state === 'queued') queued++;
     else if (task.state === 'cancelling') cancelling++;
     else continue;
     lead ??= task;
   }
-  const count = running + cancelling;
+  const count = queued + running + cancelling;
   return {
     lead,
     label: count
-      ? `${count} 项进行中${cancelling ? ` · ${cancelling} 项正在取消` : ''}`
+      ? `${count} 项进行中${queued ? ` · ${queued} 项排队中` : ''}${cancelling ? ` · ${cancelling} 项正在取消` : ''}`
       : '无进行中任务',
   };
 });
@@ -331,7 +378,25 @@ function submitQuickSearch() {
   store.quickSearch = request;
 }
 
-let timer: ReturnType<typeof setInterval>;
+const updates = activityRefresh(
+  async () => {
+    try {
+      await store.refresh();
+    } catch (reason) {
+      store.error = String(reason);
+    }
+  },
+  () => Boolean(leadTask.value),
+);
+const unsubscribe = onEvent((kind) => {
+  if (kind !== 'workflow.updated') updates.invalidate();
+});
+watch(
+  () => Boolean(leadTask.value),
+  (running) => {
+    if (running) updates.invalidate();
+  },
+);
 onMounted(async () => {
   window.addEventListener('keydown', handleKey);
   document.addEventListener('click', handleDocumentClick);
@@ -342,15 +407,10 @@ onMounted(async () => {
   } catch (reason) {
     store.error = String(reason);
   }
-  timer = setInterval(() => {
-    if (
-      store.workspace?.tasks.some((task) => task.state === 'running' || task.state === 'cancelling')
-    )
-      void store.refresh().catch((reason) => (store.error = String(reason)));
-  }, 900);
 });
 onUnmounted(() => {
-  clearInterval(timer);
+  updates.stop();
+  unsubscribe();
   window.removeEventListener('keydown', handleKey);
   document.removeEventListener('click', handleDocumentClick);
   document.removeEventListener('pointerdown', recordOutsidePress);
@@ -377,7 +437,7 @@ async function saveCase() {
   if (store.loading) return;
   const renamed = renameCaseId.value;
   const result = renamed
-    ? await store.run<CaseRecord>({
+    ? await store.run({
         operation: 'cases.rename',
         caseId: renamed,
         name: caseName.value,
@@ -392,6 +452,10 @@ async function saveCase() {
 }
 function toggleTheme() {
   theme.value = theme.value === 'dark' ? 'light' : 'dark';
+  saveTheme(theme.value);
+  void bridge.saveTheme?.(theme.value).catch(() => {
+    store.error = '主题已切换，但无法保存到下次启动。';
+  });
   document.documentElement.dataset.theme = theme.value;
 }
 </script>
@@ -592,30 +656,39 @@ function toggleTheme() {
           </button>
         </div>
         <main>
+          <KeepAlive :key="cacheKey + evidenceVisit">
+            <EvidenceBrowser
+              v-if="store.page === 'evidence' && !blocked"
+              :key="'evidence:' + evidenceVisit"
+            />
+          </KeepAlive>
+          <KeepAlive :key="cacheKey">
+            <SynthesisWorkspace
+              v-if="store.page === 'synthesis'"
+              :case-id="store.activeCaseId"
+              :blocked="blocked"
+              :citation="
+                store.investigationLanding?.kind === 'synthesis'
+                  ? store.investigationLanding
+                  : undefined
+              "
+              @close-citation="store.investigationLanding = undefined"
+              @locate="openInvestigationSource"
+            />
+          </KeepAlive>
           <Overview
             v-if="store.page === 'overview'"
             :key="caseViewKey"
             @create="editCase($event)"
           />
-          <div
-            class="page case-closed-notice"
-            v-else-if="store.page === 'evidence' && caseRuntime && caseRuntime.state !== 'open'"
-          >
+          <div class="page case-closed-notice" v-else-if="store.page === 'evidence' && blocked">
             <div class="notice warn">
-              案件当前为 {{ caseRuntime.state }}。请到案件概览完成资源释放并打开案件。
+              案件当前为
+              {{
+                store.activeCase?.archivedAt ? '已归档' : caseRuntime?.state
+              }}。请到案件概览完成资源释放并打开案件。
             </div>
           </div>
-          <!-- Native case opening refreshes the active tools without replacing the browser. -->
-          <EvidenceBrowser v-else-if="store.page === 'evidence'" :key="store.activeCaseId" />
-          <SynthesisWorkspace
-            v-else-if="store.page === 'synthesis'"
-            :key="caseViewKey"
-            :case-id="store.activeCaseId"
-            :blocked="Boolean(store.activeCase?.archivedAt || (caseRuntime && caseRuntime.state !== 'open'))"
-            :citation="store.investigationLanding?.kind === 'synthesis' ? store.investigationLanding : undefined"
-            @close-citation="store.investigationLanding = undefined"
-            @locate="openInvestigationSource"
-          />
           <InvestigationWorkspace
             v-else-if="store.page === 'investigation'"
             :key="caseViewKey"
@@ -623,14 +696,18 @@ function toggleTheme() {
             :read-only="
               Boolean(store.activeCase?.archivedAt || (caseRuntime && caseRuntime.state !== 'open'))
             "
-            :note-id="store.investigationLanding?.kind === 'note' ? store.investigationLanding.noteId : undefined"
+            :note-id="
+              store.investigationLanding?.kind === 'note'
+                ? store.investigationLanding.noteId
+                : undefined
+            "
             @workflows="chooseReviewedWorkflow"
             @note-opened="store.investigationLanding = undefined"
             @locate="openInvestigationSource"
           />
           <Acquisition v-else-if="store.page === 'acquisition'" :key="caseViewKey" />
           <ResponsePanel v-else-if="store.page === 'response'" />
-          <CapabilityMatrix v-else />
+          <CapabilityMatrix v-else-if="store.page === 'capabilities'" />
         </main>
       </div>
     </div>
@@ -698,7 +775,12 @@ function toggleTheme() {
             </button>
           </div>
           <div class="task-drawer-body">
-            <WorkflowPanel v-if="store.activeCaseId" :key="store.activeCaseId" :case-id="store.activeCaseId" compact />
+            <WorkflowPanel
+              v-if="store.activeCaseId"
+              :key="cacheKey"
+              :case-id="store.activeCaseId"
+              compact
+            />
             <div v-if="!store.workspace?.tasks.length" class="muted">
               当前没有任务。文件校验、搜索、导出和解锁会在这里显示真实进度与结果。
             </div>
@@ -750,7 +832,10 @@ function toggleTheme() {
                 >{{ taskStateText(task) }}</span
               >
               <button
-                v-if="task.state === 'running' && task.cancellable !== false"
+                v-if="
+                  task.state === 'queued' ||
+                  (task.state === 'running' && task.cancellable !== false)
+                "
                 class="button small"
                 @click="store.run({ operation: 'tasks.cancel', taskId: task.id })"
               >

@@ -3,7 +3,7 @@ import { chooseEvidenceEntry, openInspectorTab } from './workbench-navigation';
 import { spawn, execFile } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import type { AppRequest, AppResponse, CaseRecord, EvidenceRecord } from '@contracts';

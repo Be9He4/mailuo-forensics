@@ -15,7 +15,7 @@
 | --- | --- |
 | 账号与库 | `WeChat Files`、`xwechat_files`；`MicroMsg.db`、`MSG*.db` 及列明的 `contact.db`、`session.db`、`message_<编号>.db` 等命名。达到 50,000 节点、20 层或 256 候选时提示范围限制。 |
 | 表布局 | 3.x 风格的 `Contact`／`Session`／`MSG`，以及 4.x 风格的 `contact`／`SessionTable`／`Msg_<会话 MD5>` 和已识别列名。4.x 数值发送者保留原值，不冒充联系人名称。分表超过 400 时按会话筛选。 |
-| 数据库 | 单个 ≤256 MiB 的独立数据库；非空 WAL／回滚日志明确拒绝。SQLCipher 仅认证并处理标准 3／4 预设，不尝试破解密钥或厂商自定义参数。 |
+| 数据库 | 独立数据库按页流式解密，不再受 256 MiB 限制；非空 WAL／回滚日志明确拒绝。SQLCipher 仅认证并处理标准 3／4 预设，不尝试破解密钥或厂商自定义参数。 |
 | 内容与附件 | 明文列与明文相对路径；不解析厂商压缩／二进制消息字段，不解码加密图片或尝试宿主绝对路径。 |
 | 不在范围 | 运行中 Windows 进程的内存密钥提取、真实微信所有版本／布局的兼容承诺、数据库旁车恢复及全盘在线采集。 |
 
@@ -31,12 +31,13 @@
 
 ## 构建与复跑
 
-独立 helper 复用固定 LovelyCarve 中的 Apache-2.0 `sqlite-core` SQLCipher 实现，没有修改上游。主应用通过只读工作副本调用 helper；不把密钥发送到共享 JSONL 会话。
+独立 helper 按固定 LovelyCarve 中 `sqlite-core` 的 SQLCipher 3／4 格式，使用 RustCrypto 逐页认证与解密。主应用通过只读工作副本调用 helper；不把密钥发送到共享 JSONL 会话。
 
 ```sh
 cargo build --locked --release \
   --manifest-path packages/adapters/native/wechat-copy/Cargo.toml \
   --target-dir .work/wechat-copy
+pnpm test:wechat:copy
 pnpm check
 python3 scripts/upstream_patches.py
 DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir \

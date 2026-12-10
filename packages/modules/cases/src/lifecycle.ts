@@ -7,7 +7,7 @@ import type {
 } from '@contracts';
 import type { NativeEvidencePort } from '@domain/ports';
 import { AppError, errorMessage } from '@domain/errors';
-import type { TaskService } from '@modules/tasks/src/service';
+import type { TaskService } from '@modules/tasks';
 export class CaseLifecycleService {
   summaries() {
     return Object.fromEntries(

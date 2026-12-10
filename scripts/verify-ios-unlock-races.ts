@@ -1,6 +1,6 @@
 /** Real unlock jobs. Slow key derivation is a freshly minted synthetic fixture. */
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, cp, rm, rename } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, rename } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mintSlowIos } from './synthetic-ios';
@@ -27,7 +27,10 @@ const options: { cwd: string; timeoutMs: number }[] = [];
 const live: LovelyCarveSession[] = [];
 const native = new NativeEvidenceAdapter(
   work,
-  resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  resolve(
+    process.env.MAILUO_LC_CLI ??
+      'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe',
+  ),
   (exe, cwd) => {
     const opt = { cwd, timeoutMs: 60000 };
     options.push(opt);

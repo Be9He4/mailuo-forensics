@@ -57,7 +57,7 @@ const notices = computed(() => {
 });
 function load() {
   void read(() =>
-    invoke<Result>({
+    invoke({
       operation: format.value,
       evidenceId: props.evidenceId,
       path: props.path,

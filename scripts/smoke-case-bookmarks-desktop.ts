@@ -31,7 +31,12 @@ await writeFile(join(source, 'search.txt'), 'SEARCH_FILE_ORACLE');
 const env: Record<string, string> = {
   ...process.env,
   MAILUO_DATA_ROOT: join(root, 'workspace'),
-  MAILUO_LC_CLI: process.env.MAILUO_LC_CLI ?? resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' + (process.platform === 'win32' ? '.exe' : '')),
+  MAILUO_LC_CLI:
+    process.env.MAILUO_LC_CLI ??
+    resolve(
+      'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' +
+        (process.platform === 'win32' ? '.exe' : ''),
+    ),
 };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.MAILUO_REPO_ROOT;

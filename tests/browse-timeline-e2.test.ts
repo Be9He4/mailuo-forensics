@@ -284,7 +284,7 @@ async function setup() {
     let terminal = task;
     await vi.waitFor(async () => {
       terminal = await call({ operation: 'tasks.get', taskId: task.id });
-      expect(terminal.state).not.toBe('running');
+      expect(['queued', 'running', 'cancelling']).not.toContain(terminal.state);
     });
     return terminal;
   };
@@ -387,7 +387,7 @@ it('rejects existing, evidence and workspace targets then rejects mismatched byt
   expect(nativeWrite).not.toHaveBeenCalled();
   expect(await readFile(existing, 'utf8')).toBe('keep');
   const task = await h.call<TaskRecord>(h.request);
-  expect(task.cancellable).toBe(false);
+  expect(task.cancellable).toBe(task.state === 'queued');
   expect(await h.wait(task)).toMatchObject({ state: 'failed', errorCode: 'OUTPUT_VERIFICATION' });
   expect(await readdir(h.output)).toEqual(['existing.body']);
 });

@@ -30,7 +30,10 @@ const env = {
     resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
-let app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env });
+let app = await electron.launch({
+  args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')],
+  env,
+});
 let page = await app.firstWindow();
 const errors: string[] = [];
 const invoke = async (request: any): Promise<any> => {
@@ -160,7 +163,10 @@ try {
   const history = await invoke({ operation: 'files.operations', caseId: workspace.cases[0].id });
   assert.equal(history.total, 7);
   await app.close();
-  app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env });
+  app = await electron.launch({
+    args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')],
+    env,
+  });
   page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.getByRole('heading', { name: '批量文件真实桌面验收', exact: true }).waitFor();

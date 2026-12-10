@@ -1,12 +1,9 @@
 /** Isolated renderer entry: no application bridge or Node imports. */
+import { matchesParent } from './parent-origin';
 import { createApp, h, shallowRef, ref, watch } from 'vue';
-import {
-  FileViewer,
-  setDefaultFullAssetBaseUrl,
-  type FileViewerOptions,
-} from '@file-viewer/vue3-full';
+import { FileViewer, viewerOptions } from '@rich-profile';
+import type { FileViewerOptions } from '@file-viewer/core';
 import '@file-viewer/vue3/dist/file-viewer3.css';
-setDefaultFullAssetBaseUrl('mailuo-preview://app/file-viewer/');
 const source = shallowRef<string>(),
   nonce = decodeURIComponent(location.hash.slice(1));
 const size = ref('0'),
@@ -14,8 +11,15 @@ const size = ref('0'),
   compatibility = ref(false),
   mediaError = ref(''),
   archiveNotice = ref('');
+let feedback: MessagePort | undefined;
+const theme = ref<'dark' | 'light'>('dark');
+function applyTheme(value: unknown) {
+  if (value !== 'light' && value !== 'dark') return;
+  theme.value = value;
+  document.documentElement.style.colorScheme = value;
+}
 function message(text: string) {
-  parent.postMessage({ kind: 'mailuo-rich-error', nonce, message: text }, '*');
+  feedback?.postMessage(text);
 }
 watch(source, () => {
   compatibility.value = false;
@@ -23,7 +27,6 @@ watch(source, () => {
   archiveNotice.value = '';
 });
 const options: FileViewerOptions = {
-  theme: 'dark',
   locale: 'zh-CN',
   i18n: { locale: 'zh-CN' },
   styleIsolation: 'auto',
@@ -50,7 +53,10 @@ createApp({
         archiveNotice.value
           ? h('p', { role: 'status', class: 'archive-notice' }, archiveNotice.value)
           : null,
-        h(FileViewer, { url: source.value, options }),
+        h(FileViewer, {
+          url: source.value,
+          options: viewerOptions({ ...options, theme: theme.value }),
+        }),
       ]);
     return h('section', { class: 'mailuo-media' }, [
       h(mediaKind.value, {
@@ -116,12 +122,19 @@ document.addEventListener('click', passwordAction, true);
 document.addEventListener('keydown', passwordAction, true);
 window.addEventListener('message', (event) => {
   if (
+    parent === window ||
     event.source !== parent ||
+    feedback ||
+    !event.ports[0] ||
+    !matchesParent(event.origin, location.ancestorOrigins[0]) ||
     event.data?.nonce !== nonce ||
     event.data?.kind !== 'mailuo-rich-open'
   )
     return;
   try {
+    feedback = event.ports[0];
+    feedback.onmessage = (event) => applyTheme(event.data);
+    applyTheme(event.data.theme);
     const url = new URL(event.data.url);
     if (url.protocol !== 'mailuo-preview:' || url.hostname !== 'content')
       throw new Error('Invalid preview source');
@@ -136,11 +149,11 @@ window.addEventListener('message', (event) => {
         : undefined;
     source.value = url.href;
   } catch {
-    parent.postMessage({ kind: 'mailuo-rich-error', nonce, message: '预览来源无效' }, '*');
+    message('预览来源无效');
   }
 });
-parent.postMessage({ kind: 'mailuo-rich-ready', nonce }, '*');
-document.documentElement.style.cssText = 'height:100%;background:#11151b;color:#e3e9f1';
+window.addEventListener('pagehide', () => feedback?.close(), { once: true });
+document.documentElement.style.cssText = 'height:100%;background:Canvas;color:CanvasText';
 document.body.style.cssText = 'height:100%;margin:0';
 const style = document.createElement('style');
 style.textContent =

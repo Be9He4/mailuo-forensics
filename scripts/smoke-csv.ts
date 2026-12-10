@@ -16,7 +16,10 @@ const env = { ...process.env, MAILUO_DATA_ROOT: join(meta.root, 'workspace') } a
   string
 >;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(meta.root, 'desktop-profile')], env });
+const app = await electron.launch({
+  args: [resolve('.'), '--user-data-dir=' + join(meta.root, 'desktop-profile')],
+  env,
+});
 try {
   const page = await app.firstWindow(),
     errors: string[] = [],

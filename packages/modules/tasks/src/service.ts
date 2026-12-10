@@ -23,6 +23,8 @@ function terminalOutcome(state: string, success: string): TaskRecord['state'] {
   return 'unknown';
 }
 
+export type DiskAdmission = (signal: AbortSignal) => Promise<() => void>;
+
 export class TaskService {
   private readonly records = new Map<string, TaskRecord>();
   private readonly settledOrder = new Set<string>();
@@ -34,6 +36,7 @@ export class TaskService {
     recovered: TaskRecord[] = [],
     private readonly maxSettled = 200,
     private readonly journal?: { port: TaskJournalPort; ownerPid: number },
+    private readonly changed?: () => void,
   ) {
     for (const task of recovered) this.records.set(task.id, task);
     this.pruneSettled();
@@ -96,12 +99,12 @@ export class TaskService {
     this.pruneSettled();
   }
   private isActive(state: TaskRecord['state']): boolean {
-    return state === 'running' || state === 'cancelling';
+    return state === 'queued' || state === 'running' || state === 'cancelling';
   }
   /** Keep all running/cancelling tasks while capping settled history in completion order. */
   private pruneSettled(): void {
     for (const [id, task] of this.records) {
-      if (!this.isActive(task.state)) this.settledOrder.add(id);
+      if (!this.controllers.has(id) && !this.isActive(task.state)) this.settledOrder.add(id);
     }
     for (const id of this.settledOrder) {
       if (this.settledOrder.size <= this.maxSettled) break;
@@ -118,22 +121,55 @@ export class TaskService {
     return this.completions.get(id) ?? Promise.resolve();
   }
   private track(id: string, promise: Promise<void>) {
+    this.changed?.();
     this.running.add(promise);
     this.completions.set(id, promise);
     void promise.then(
-      () => this.completions.delete(id),
-      () => this.completions.delete(id),
+      () => {
+        this.completions.delete(id);
+        this.changed?.();
+      },
+      () => {
+        this.completions.delete(id);
+        this.changed?.();
+      },
     );
   }
   async cancelCase(caseId: string, except?: string) {
     const ids: string[] = [];
     for (const t of this.records.values()) {
-      if (t.caseId === caseId && t.id !== except && this.isActive(t.state)) ids.push(t.id);
+      if (t.caseId === caseId && t.id !== except && this.controllers.has(t.id)) ids.push(t.id);
     }
     // Closing a case must drain fixed-CLI tasks that cannot acknowledge
     // cancellation before the owning native session is released.
     for (const id of ids) if (this.records.get(id)?.cancellable !== false) this.cancel(id);
     await Promise.all(ids.map((id) => this.completions.get(id)));
+  }
+  /** A slot belongs to the runner until it actually stops, including late cancellation. */
+  private async enterDisk(task: TaskRecord, signal: AbortSignal, acquire: DiskAdmission) {
+    signal.throwIfAborted();
+    const runningCancellable = task.cancellable;
+    task.cancellable = true;
+    task.state = 'queued';
+    this.changed?.();
+    const release = await acquire(signal);
+    if (signal.aborted) {
+      release();
+      signal.throwIfAborted();
+    }
+    task.cancellable = runningCancellable;
+    task.state = 'running';
+    this.changed?.();
+    return release;
+  }
+
+  // Memory analysis discovers its source set inside the adapter (VMK needs two disks).
+  diskForSignal(signal: AbortSignal, acquire: DiskAdmission, direct: DiskAdmission) {
+    for (const [id, controller] of this.controllers) {
+      if (controller.signal === signal)
+        return this.enterDisk(this.records.get(id)!, signal, acquire);
+    }
+    return direct(signal);
   }
   private readonly batchDone = new Map<string, Promise<void>>();
   startCollection(
@@ -314,15 +350,13 @@ export class TaskService {
     }
   }
   list(details = true): TaskRecord[] {
-    return [...this.records.values()]
-      .reverse()
-      .map((record) => {
-        if (details) return { ...record };
-        const { fileOperation, evidenceOperation: _evidenceOperation, ...summary } = record;
-        return fileOperation?.destination
-          ? { ...summary, fileDestination: fileOperation.destination }
-          : summary;
-      });
+    return [...this.records.values()].reverse().map((record) => {
+      if (details) return { ...record };
+      const { fileOperation, evidenceOperation: _evidenceOperation, ...summary } = record;
+      return fileOperation?.destination
+        ? { ...summary, fileDestination: fileOperation.destination }
+        : summary;
+    });
   }
   start(
     title: string,
@@ -341,6 +375,7 @@ export class TaskService {
       cancellable?: boolean;
       outcome?: (result: string) => TaskRecord['state'];
       journalKind?: PersistedTaskKind;
+      disk?: DiskAdmission;
     } = {},
   ): TaskRecord {
     const task: TaskRecord = {
@@ -359,7 +394,10 @@ export class TaskService {
     this.records.set(task.id, task);
     this.controllers.set(task.id, controller);
     const promise = (async () => {
+      let release: (() => void) | undefined;
       try {
+        if (options.disk) release = await this.enterDisk(task, controller.signal, options.disk);
+        controller.signal.throwIfAborted();
         const result = await run(controller.signal, (value, total, scan) => {
           task.progress = value;
           task.total = total;
@@ -378,6 +416,7 @@ export class TaskService {
         if (task.state === 'failed') task.error = errorMessage(error);
         if (error instanceof AppError) task.errorCode = error.code;
       } finally {
+        release?.();
         this.settle(task, options.journalKind);
       }
     })();
@@ -391,8 +430,10 @@ export class TaskService {
     if (task.cancellable === false && ['running', 'cancelling'].includes(task.state))
       throw new AppError('TASK_NOT_CANCELLABLE', '当前任务不支持取消');
     const controller = this.controllers.get(id);
-    if (controller) {
-      task.state = 'cancelling';
+    if (controller && this.isActive(task.state)) {
+      task.state = task.state === 'queued' ? 'cancelled' : 'cancelling';
+      if (task.state === 'cancelled') task.finishedAt = this.now();
+      this.changed?.();
       controller.abort();
     }
     return { ...task };
@@ -462,6 +503,7 @@ export class TaskService {
       signal: AbortSignal,
       progress: FileProgress,
     ) => Promise<EvidenceHashRecord>,
+    disk?: DiskAdmission,
   ): TaskRecord {
     this.assertEvidenceIdle(source.id);
     const task: TaskRecord = {
@@ -478,7 +520,10 @@ export class TaskService {
     this.records.set(task.id, task);
     this.controllers.set(task.id, controller);
     const promise = (async () => {
+      let release: (() => void) | undefined;
       try {
+        if (disk) release = await this.enterDisk(task, controller.signal, disk);
+        controller.signal.throwIfAborted();
         const record = await run(
           task.id,
           task.startedAt,
@@ -494,9 +539,13 @@ export class TaskService {
         task.result = record.result.sha256;
         task.error = record.result.error;
       } catch (error) {
-        task.state = 'failed';
-        task.error = errorMessage(error);
+        task.state =
+          controller.signal.aborted && error instanceof Error && error.name === 'AbortError'
+            ? 'cancelled'
+            : 'failed';
+        if (task.state === 'failed') task.error = errorMessage(error);
       } finally {
+        release?.();
         task.finishedAt = this.now();
         this.controllers.delete(task.id);
         this.pruneSettled();
@@ -556,6 +605,9 @@ export class TaskService {
     void promise.finally(() => this.running.delete(promise));
     return { ...task };
   }
+  cancelQueued() {
+    for (const task of this.records.values()) if (task.state === 'queued') this.cancel(task.id);
+  }
   async close(): Promise<void> {
     for (const controller of this.controllers.values()) controller.abort();
     await Promise.allSettled([...this.running]);
@@ -563,6 +615,7 @@ export class TaskService {
   startSearch(
     run: SearchRun,
     execute: (signal: AbortSignal, progress: FileProgress) => Promise<SearchRun>,
+    disk?: DiskAdmission,
   ): TaskRecord {
     this.assertNoBatch(run.evidenceId);
     const task: TaskRecord = {
@@ -580,7 +633,10 @@ export class TaskService {
     this.records.set(task.id, task);
     this.controllers.set(task.id, controller);
     const promise = (async () => {
+      let release: (() => void) | undefined;
       try {
+        if (disk) release = await this.enterDisk(task, controller.signal, disk);
+        controller.signal.throwIfAborted();
         const result = await execute(controller.signal, (done, total, stage) => {
           task.progress = done;
           task.total = total;
@@ -590,9 +646,13 @@ export class TaskService {
         task.state = result.state === 'running' ? 'failed' : result.state;
         task.error = result.error;
       } catch (error) {
-        task.state = 'failed';
-        task.error = errorMessage(error);
+        task.state =
+          controller.signal.aborted && error instanceof Error && error.name === 'AbortError'
+            ? 'cancelled'
+            : 'failed';
+        if (task.state === 'failed') task.error = errorMessage(error);
       } finally {
+        release?.();
         task.finishedAt = this.now();
         this.controllers.delete(task.id);
         this.pruneSettled();

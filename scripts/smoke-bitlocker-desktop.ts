@@ -61,7 +61,11 @@ async function terminal(predicate: (t: any) => boolean) {
   throw new Error('desktop task deadline');
 }
 async function launch() {
-  app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], cwd: resolve('.'), env });
+  app = await electron.launch({
+    args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')],
+    cwd: resolve('.'),
+    env,
+  });
   page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
 }

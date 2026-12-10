@@ -239,3 +239,76 @@ it('migrates v8 without changing archived cases or detached evidence, and preser
     writer.close();
   }
 });
+it('repairs the paging indexes on reopening v10 without migrating again', () => {
+  new SqliteWorkspaceRepository(root).close();
+  const path = join(root, 'workspace.sqlite');
+  const indexes = {
+    acquisitions_case: ['caseId'],
+    collection_jobs_case_bundle: ['caseId', 'bundleId'],
+    file_operations_case_evidence_time: ['caseId', 'evidenceId', 'finishedAt', 'id'],
+    acquisition_attachments_status: ['bundleId', 'status', 'rowIndex'],
+  };
+  const old = new DatabaseSync(path);
+  try {
+    for (const name of Object.keys(indexes)) old.exec('DROP INDEX ' + name);
+  } finally {
+    old.close();
+  }
+  new SqliteWorkspaceRepository(root).close();
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+    for (const [name, columns] of Object.entries(indexes))
+      expect(
+        db
+          .prepare('PRAGMA index_info(' + name + ')')
+          .all()
+          .map((x) => x.name),
+      ).toEqual(columns);
+  } finally {
+    db.close();
+  }
+});
+
+it('reconciles active v10 rows without parsing malformed history or rewriting terminal records', () => {
+  new SqliteWorkspaceRepository(root).close();
+  const path = join(root, 'workspace.sqlite');
+  const db = new DatabaseSync(path);
+  const tables = [
+    {
+      table: 'collection_jobs',
+      key: 'caseId',
+      owner: 'case',
+      state: 'importing',
+      final: 'interrupted',
+    },
+    {
+      table: 'acquisition_bundles',
+      key: 'caseId',
+      owner: 'case',
+      state: 'running',
+      final: 'interrupted',
+    },
+    { table: 'search_runs', key: 'evidenceId', owner: 'e', state: 'running', final: 'failed' },
+  ];
+  try {
+    db.exec(
+      "INSERT INTO cases(id,name,createdAt) VALUES('case','Fixture','2026'); INSERT INTO evidence(id,caseId,name,sourcePath,kind,createdAt) VALUES('e','case','Fixture','synthetic','native','2026');",
+    );
+    for (const { table, key, owner, state } of tables) {
+      const put = db.prepare(`INSERT INTO ${table}(id,${key},record) VALUES(?,?,?)`);
+      put.run('active', owner, JSON.stringify({ id: 'active', [key]: owner, issues: [], state }));
+      put.run('legacy', owner, '{invalid json');
+      put.run('done', owner, '{ "state": "succeeded", "id": "done" }');
+    }
+    new SqliteWorkspaceRepository(root).close();
+    for (const { table, final } of tables) {
+      const get = db.prepare(`SELECT record FROM ${table} WHERE id=?`);
+      expect(JSON.parse(String(get.get('active')?.record))).toMatchObject({ state: final });
+      expect(get.get('done')?.record).toBe('{ "state": "succeeded", "id": "done" }');
+      expect(get.get('legacy')?.record).toBe('{invalid json');
+    }
+  } finally {
+    db.close();
+  }
+});

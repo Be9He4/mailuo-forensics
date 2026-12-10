@@ -152,9 +152,7 @@ function onToggle(event: Event) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  const navKeys = supportsFocusGroup
-    ? ['Home', 'End']
-    : ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+  const navKeys = supportsFocusGroup ? ['Home', 'End'] : ['ArrowDown', 'ArrowUp', 'Home', 'End'];
   if (!navKeys.includes(event.key)) return;
   const items = enabledItems();
   if (!items.length) return;
@@ -319,7 +317,10 @@ defineExpose({ openAt, close });
 @supports (position-area: block-end) {
   .ui-menu-popover[popover]:has(> [focusgroup~='menu']) {
     position-area: block-end span-inline-end;
-    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
     inset: auto;
     margin: 0;
   }

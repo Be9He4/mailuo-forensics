@@ -14,6 +14,27 @@ pwsh -File scripts/build-release-windows.ps1
 | full-win-x64 | 继承标准档，**替换**同位置的 CLI 为完整构建；增加同目录的 ORT／OpenCV DLL，`resources/ocr/` 的 det、rec、字典及 `resources/qrcode/` 的四个模型文件和许可。完整档可不分发；选了完整档，这些都必需。 |
 | collector-win-x64 | 仅允许清单列明的 Go 引导程序、锁定的 Console Worker、collector-manifest、说明和许可（Go PATENTS 视工具链而定）。不带 Electron、Response 或旧 GUI。[采集端参数与退出码](../apps/collector/README.md)。 |
 
+### 选择离线预览范围
+
+`pnpm build` 默认生成标准预览：PDF、Word（含 DOC）、表格、PPTX、图片、音视频、归档与文本／代码都在本机渲染。需要 CAD、Draw.io、Typst、3D、地理／设计文件或旧版二进制 PPT 时，在**执行构建或封包的同一终端**设置 `MAILUO_RICH_ASSETS=full`。例如在 PowerShell 中：
+
+```powershell
+$env:MAILUO_RICH_ASSETS = 'full'
+pnpm build
+Remove-Item Env:MAILUO_RICH_ASSETS
+```
+
+预览范围与上表的原生 CLI 档位独立；同一次封包的桌面档位共用本轮 renderer。若要发两种预览范围，应分两次构建并指定不同的输出目录。主进程／preload 的外部 sourcemap 留在 `dist/main.cjs.map`、`dist/preload.cjs.map`，排障时与本次 CJS 一同保存；不进入客户 ASAR。
+
+### 按工作内容运行检查
+
+| 当前工作 | 命令 |
+| --- | --- |
+| 修改应用、脚本或测试 | `pnpm check:static`：Prettier、类型感知 Oxlint、模块边界、类型检查。格式问题用 `pnpm format` 修复。 |
+| 运行应用回归并产出桌面构建 | `pnpm check`：边界、类型、Vitest、生产构建及 sourcemap 校验。 |
+| 校验验收登记、回执规则与发布装配 | `pnpm check:acceptance`：登记自检、登记测试与合成装配测试，不执行待分发二进制。 |
+| 复验某一功能 | 用 `pnpm run` 查找原有的 `test:<功能>`、`test:<功能>:native` 或 `test:<功能>:desktop`；后两类按各自配方准备 CLI、合成样本或图形环境。 |
+
 ## 1. 在发布检出准备依赖
 
 用 Windows x64、PowerShell 7.3+、Git、Node 24+、pnpm 11.25.0、Python 3.11+、Go 1.23+、Rust 1.99.1、MSVC x64／Windows SDK、just、Bun 与静态 OpenSSL。安装程序编译另需 Inno Setup 6.3+。采用与 Linux 一致的源码检出字节（克隆时 `git -c core.autocrlf=false clone ...`，子模块同样关闭自动换行）；保留批准的顺序补丁，不能取上游 main。

@@ -25,8 +25,8 @@ onMounted(() =>
   act(async () => {
     const evidenceId = props.evidenceId;
     const [span, groups] = await Promise.all([
-      invoke<TimelineRange>({ operation: 'timeline.range', evidenceId }),
-      invoke<TimelineTypes>({ operation: 'timeline.types', evidenceId }),
+      invoke({ operation: 'timeline.range', evidenceId }),
+      invoke({ operation: 'timeline.types', evidenceId }),
     ]);
     if (isActive()) {
       range.value = span;
@@ -54,7 +54,7 @@ watch(
     bucketError.value = '';
     buckets.value = undefined;
     try {
-      const result = await invoke<TimelineBuckets>({
+      const result = await invoke({
         operation: 'timeline.buckets',
         evidenceId: props.evidenceId,
         filter: { ...filter },

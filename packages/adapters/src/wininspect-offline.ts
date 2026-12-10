@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdtemp, readFile, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import {
   wiDerivedAnalysis,
@@ -127,14 +127,23 @@ async function launch(repoRoot: string, args: string[], signal?: AbortSignal) {
     const stdout = await new Promise<Buffer>((resolve, reject) => {
       let result: Buffer | undefined;
       let failure: Error | null = null;
-      const child = execFile(artifact.path, args, {
-        shell: false, windowsHide: true, timeout: 120_000, maxBuffer: 65_536, encoding: 'buffer',
-        signal,
-      }, (error, stdout, stderr) => {
-        result = stdout;
-        failure = error ? Object.assign(error, { stderr }) : null;
-      });
-      child.once('close', () => failure ? reject(failure) : resolve(result!));
+      const child = execFile(
+        artifact.path,
+        args,
+        {
+          shell: false,
+          windowsHide: true,
+          timeout: 120_000,
+          maxBuffer: 65_536,
+          encoding: 'buffer',
+          signal,
+        },
+        (error, stdout, stderr) => {
+          result = stdout;
+          failure = error ? Object.assign(error, { stderr }) : null;
+        },
+      );
+      child.once('close', () => (failure ? reject(failure) : resolve(result!)));
     });
     return new TextDecoder('utf-8', { fatal: true }).decode(stdout);
   } catch (error) {
@@ -227,7 +236,12 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
           args.push('--marks-file', marksPath);
         }
       }
-      const receipt = this.receipt(await this.peer(args, signal), expectedSha256, action, marksSha256);
+      const receipt = this.receipt(
+        await this.peer(args, signal),
+        expectedSha256,
+        action,
+        marksSha256,
+      );
       signal?.throwIfAborted();
       const folder = external ? join(external, wiOfflineExportDirectory) : run;
       const check =
@@ -245,7 +259,11 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
       }
       if (action.kind === 'export') {
         this.checkManifest(verifiedText.get(wiOfflineManifest)!, receipt);
-        return { ...receipt, kind: 'export', outputDirectory: folder };
+        return {
+          ...receipt,
+          kind: 'export',
+          outputDirectory: folder,
+        } satisfies import('@contracts').OperationResultMap['acquisition.exportSnapshot'];
       }
       const analysis = wiDerivedAnalysis.safeParse(
         this.json(verifiedText.get(wiOfflineAnalysisFile)!),
@@ -263,7 +281,10 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
           artifactSha256: receipt.artifacts[0].sha256,
         });
         await checkedWorkerDirectory(folder, check);
-        await writeFile(join(folder, wiOfflineBindingFile), JSON.stringify(binding) + '\n', { flag: 'wx', mode: 0o600 });
+        await writeFile(join(folder, wiOfflineBindingFile), JSON.stringify(binding) + '\n', {
+          flag: 'wx',
+          mode: 0o600,
+        });
       }
       retain = true;
       return {
@@ -271,7 +292,7 @@ export class WinInspectOfflineAdapter implements ReportOfflinePort {
         kind: 'analyze',
         artifactPath: join(folder, wiOfflineAnalysisFile),
         analysis: analysis.data,
-      };
+      } satisfies import('@contracts').OperationResultMap['acquisition.analyzeOffline'];
     } catch (error) {
       if (error instanceof AppError) throw error;
       throw new AppError('WI_OFFLINE_IO', errorMessage(error));

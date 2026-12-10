@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
-import type {
-  AcquisitionRecord,
-  WiOfflineFormat,
-  WiOfflineResult,
-} from '../../../../packages/contracts/src/index';
+import type { AcquisitionRecord, WiOfflineFormat, WiOfflineResult } from '@contracts';
 import { bridge, invoke } from '../lib/bridge';
 import UiDialog from '../ui/UiDialog.vue';
 
@@ -45,7 +41,7 @@ async function run() {
   const { caseId, id: reportId } = props.record;
   try {
     if (mode.value === 'analyze') {
-      result.value = await invoke<WiOfflineResult>({
+      result.value = await invoke({
         operation: 'acquisition.analyzeOffline',
         caseId,
         reportId,
@@ -56,7 +52,7 @@ async function run() {
     } else {
       const destination = await bridge.chooseDirectory();
       if (!destination || !mounted) return;
-      result.value = await invoke<WiOfflineResult>({
+      result.value = await invoke({
         operation: 'acquisition.exportSnapshot',
         caseId,
         reportId,

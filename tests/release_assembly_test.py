@@ -72,8 +72,10 @@ class AssemblyTest(unittest.TestCase):
         put(root / 'dist/renderer/rich-preview.html', '<script src="./app.js"></script>')
         viewer = root / 'dist/renderer/file-viewer'
         dump(viewer / 'flyfish-viewer-assets.json', dict(rendererAssetManifests=[
-            dict(assets=[dict(required=True, kind='wasm', defaultPath='hello.wasm')])]))
-        put(viewer / 'hello.wasm', 'fixture')
+            dict(rendererId=g, assets=[dict(required=True, kind='wasm', defaultPath=g+'.wasm')])
+            for g in spec['coreViewerAssetGroups']]))
+        for g in spec['coreViewerAssetGroups']:
+            put(viewer / (g+'.wasm'), 'fixture')
         dump(root / 'docs/generated/capabilities.json', [])
         dump(root / 'package.json', json.loads((ROOT / 'package.json').read_bytes()))
         lic = (ROOT / 'LICENSE').read_bytes()
@@ -166,6 +168,17 @@ class AssemblyTest(unittest.TestCase):
                 self.assertFalse((kit / 'Mailuo.exe').exists())
             put(kit / 'smuggled.exe', 'extra')
             self.cmd('--verify', kit, error='inventory mismatch')
+
+    def test_missing_core_viewer(self):
+        manifest = self.root / 'dist/renderer/file-viewer/flyfish-viewer-assets.json'
+        saved = manifest.read_bytes()
+        try:
+            doc = json.loads(saved)
+            doc['rendererAssetManifests'] = [g for g in doc['rendererAssetManifests'] if g['rendererId'] != 'pdf']
+            dump(manifest, doc)
+            self.cmd('--dry-run', error='missing core viewer modules')
+        finally:
+            manifest.write_bytes(saved)
 
     def test_deterministic_manifest(self):
         outputs = []

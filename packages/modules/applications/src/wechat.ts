@@ -155,11 +155,7 @@ export class WechatService {
       'WECHAT_KEY',
       '未知文件头；若已确认是 SQLCipher，请提供密钥及兼容预设',
     );
-    invariant(
-      BigInt(candidate.size) > 0n && BigInt(candidate.size) <= 256n * 1024n * 1024n,
-      'WECHAT_SIZE',
-      '首期仅处理不超过 256 MiB 的独立数据库',
-    );
+    invariant(BigInt(candidate.size) > 0n, 'WECHAT_SIZE', '数据库副本不能为空');
     const read = this.evidence;
     const verifySidecars = async () => {
       for await (const file of this.children(evidenceId, candidate.parent, signal))

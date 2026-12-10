@@ -206,5 +206,12 @@
     "licenses/Dokan-LGPL.txt": "docs/release-licenses/Dokan-LGPL.txt",
     "licenses/Dokan-MIT.txt": "docs/release-licenses/Dokan-MIT.txt",
     "docs/PORTABLE-TRIAL.md": "docs/PORTABLE-TRIAL.md"
-  }
+  },
+  "coreViewerAssetGroups": [
+    "pdf",
+    "archive",
+    "office-word-openxml",
+    "office-presentation",
+    "spreadsheet-openxml"
+  ]
 }

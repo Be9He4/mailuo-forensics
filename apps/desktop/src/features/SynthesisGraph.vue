@@ -71,7 +71,13 @@ const graph = computed(() => {
         x: 624,
         y,
         title: source.noteId ? '调查工作区' : source.label,
-        kind: source.evidenceId ? 'evidence' : source.reportId ? 'report' : source.memoryImageId ? 'memory' : 'note',
+        kind: source.evidenceId
+          ? 'evidence'
+          : source.reportId
+            ? 'report'
+            : source.memoryImageId
+              ? 'memory'
+              : 'note',
         indices: [],
       };
       owners.set(id, owner);
@@ -123,13 +129,16 @@ const svg = ref<SVGSVGElement>();
 const viewScale = ref(1);
 let observer: ResizeObserver | undefined;
 onMounted(() => {
-  observer = new ResizeObserver(() => { viewScale.value = svg.value?.getScreenCTM()?.a || 1; });
+  observer = new ResizeObserver(() => {
+    viewScale.value = svg.value?.getScreenCTM()?.a || 1;
+  });
   observer.observe(svg.value!);
 });
 onBeforeUnmount(() => observer?.disconnect());
 const labelSize = computed(() => Math.max(13, 12.1 / (viewScale.value * zoom.value)));
 function short(text: string) {
-  let width = 0, prefix = '';
+  let width = 0,
+    prefix = '';
   for (const char of text) {
     width += char.charCodeAt(0) > 127 ? 1 : 0.72;
     if ((width + 1) * labelSize.value > 135) return prefix + '…';
@@ -137,7 +146,7 @@ function short(text: string) {
   }
   return prefix;
 }
-const focusedTitle = computed(() => graph.value.nodes.find(n => n.id === active.value)?.title);
+const focusedTitle = computed(() => graph.value.nodes.find((n) => n.id === active.value)?.title);
 </script>
 
 <template>
@@ -173,7 +182,8 @@ const focusedTitle = computed(() => graph.value.nodes.find(n => n.id === active.
       </div>
     </header>
     <svg
-      ref="svg" viewBox="0 0 752 292"
+      ref="svg"
+      viewBox="0 0 752 292"
       aria-label="拖动空白平移；选择节点查看关联来源"
       @pointerdown="start"
       @pointermove="move"
@@ -210,7 +220,7 @@ const focusedTitle = computed(() => graph.value.nodes.find(n => n.id === active.
           <title>{{ node.title }}</title>
           <rect width="172" height="34" rx="5" />
           <component :is="kinds[node.kind].icon" :size="15" x="9" y="10" />
-          <text x="31" y="22" :style="{fontSize: labelSize + 'px'}">{{ short(node.title) }}</text>
+          <text x="31" y="22" :style="{ fontSize: labelSize + 'px' }">{{ short(node.title) }}</text>
         </g>
       </g>
     </svg>

@@ -17,6 +17,7 @@ def main():
  for off in offsets:data+=f'{off:010d} 00000 n \n'.encode()
  data+=f'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n'.encode();(root/'known.pdf').write_bytes(data)
  with wave.open(str(root/'known.wav'),'wb') as f:f.setnchannels(1);f.setsampwidth(2);f.setframerate(8000);f.writeframes(struct.pack('<h',0)*4000)
+ (root/'known.drawio').write_text('<mxfile><diagram name="Synthetic"/></mxfile>',encoding='utf-8')
  (root/'broken.docx').write_bytes(b'SYNTHETIC_NOT_A_ZIP')
  (root/'known.txt').write_text('RICH_TEXT_ORACLE\n中文原始文本\n',encoding='utf-8')
  (root/'known.csv').write_text('Name,Value\nRICH_CSV_ORACLE,42\n',encoding='utf-8')

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onBeforeUnmount } from 'vue';
-import type { BcpCatalogResult, BcpPageResult } from '../../../../packages/contracts/src/index';
+import type { BcpCatalogResult, BcpPageResult } from '@contracts';
 import { invoke } from '../lib/bridge';
 import UiDataTable from '../ui/UiDataTable.vue';
 import UiKeyValue from '../ui/UiKeyValue.vue';
@@ -60,7 +60,7 @@ async function page(cursor: string | null, index: number) {
   error.value = '';
   rows.value = undefined;
   try {
-    const r = await invoke<BcpPageResult>({
+    const r = await invoke({
       operation: 'bcp.rows',
       evidenceId: id,
       snapshotId: snapshot,
@@ -89,7 +89,7 @@ async function read() {
   const id = props.evidenceId;
   busy.value = true;
   try {
-    const r = await invoke<BcpCatalogResult>({ operation: 'bcp.catalog', evidenceId: id });
+    const r = await invoke({ operation: 'bcp.catalog', evidenceId: id });
     if (g !== generation || id !== props.evidenceId) return;
     catalog.value = r;
     code.value = r.data.datasets[0]?.code ?? '';
@@ -122,9 +122,7 @@ function next() {
       <template v-if="visible">
         <button class="button small primary" :disabled="busy" @click="read">读取BCP目录</button>
         <button class="button small" @click="clear">清除BCP预览</button>
-        <span class="muted">
-          只读浏览登记目录根部 BCP 数据；中止同步读取可使用“释放会话”。
-        </span>
+        <span class="muted"> 只读浏览登记目录根部 BCP 数据；中止同步读取可使用“释放会话”。 </span>
       </template>
     </div>
 
@@ -142,7 +140,13 @@ function next() {
           </span>
           <label>
             BCP数据表
-            <select class="input" aria-label="BCP数据表" v-model="code" :disabled="busy" @change="select">
+            <select
+              class="input"
+              aria-label="BCP数据表"
+              v-model="code"
+              :disabled="busy"
+              @change="select"
+            >
               <option v-for="(d, i) in catalog.data.datasets" :key="i" :value="d.code">
                 {{ d.code }} · {{ d.rows }} 行 · {{ d.encoding }}
               </option>

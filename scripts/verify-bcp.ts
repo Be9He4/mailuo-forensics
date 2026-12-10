@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, symlink, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createApplication } from '@application';
 import { LovelyCarveSession } from '../packages/adapters/src/lovelycarve';
@@ -31,7 +31,11 @@ try {
   );
   assert(catalog.notes.some((n: string) => n.includes('missing.bcp')));
   const cli = new LovelyCarveSession(
-    process.env.MAILUO_LC_CLI ?? resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' + (process.platform === 'win32' ? '.exe' : '')),
+    process.env.MAILUO_LC_CLI ??
+      resolve(
+        'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli' +
+          (process.platform === 'win32' ? '.exe' : ''),
+      ),
     { cwd: root },
   );
   try {
@@ -132,14 +136,27 @@ try {
   // Without an index, file enumeration is the native filesystem order, not lexical order.
   // Check the exact content, source filename, and preserved order for the reported inventory.
   const fallbackData = new Map([
-    ['one-WA_FALLBACK-a.bcp', [['a', '1'], ['b', '2']]],
+    [
+      'one-WA_FALLBACK-a.bcp',
+      [
+        ['a', '1'],
+        ['b', '2'],
+      ],
+    ],
     ['two-WA_FALLBACK-b.bcp', [['c', '3']]],
   ]);
-  const files = bcpCatalogSchema.parse(fc.data).datasets.find((d) => d.code === 'WA_FALLBACK')!.files;
+  const files = bcpCatalogSchema
+    .parse(fc.data)
+    .datasets.find((d) => d.code === 'WA_FALLBACK')!.files;
   assert.deepEqual(files.map(({ name }) => name).sort(), [...fallbackData.keys()]);
   assert.deepEqual(
-    fp.data.rows.map(({ fileName, values }: { fileName: string; values: string[] }) => ({ fileName, values })),
-    files.flatMap(({ name }) => fallbackData.get(name)!.map((values) => ({ fileName: name, values }))),
+    fp.data.rows.map(({ fileName, values }: { fileName: string; values: string[] }) => ({
+      fileName,
+      values,
+    })),
+    files.flatMap(({ name }) =>
+      fallbackData.get(name)!.map((values) => ({ fileName: name, values })),
+    ),
   );
   await call('evidence.closeNative', { evidenceId: fallback.id });
   for (const name of ['unsafe', 'empty', 'bad-index']) {

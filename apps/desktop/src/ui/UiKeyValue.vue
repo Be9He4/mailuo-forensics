@@ -12,9 +12,7 @@ const props = withDefaults(
   { rawLabel: '原始记录（JSON）', compact: false },
 );
 
-const rawJson = computed(() =>
-  props.raw === undefined ? '' : JSON.stringify(props.raw, null, 2),
-);
+const rawJson = computed(() => (props.raw === undefined ? '' : JSON.stringify(props.raw, null, 2)));
 </script>
 
 <template>

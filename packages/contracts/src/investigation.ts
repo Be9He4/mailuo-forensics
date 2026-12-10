@@ -1,6 +1,11 @@
 import { assistantProvenance } from './assistant';
 import { z } from 'zod';
-import { wechatRowTarget, type WechatRowTarget, type WechatRow, type WechatRun } from './wechat-workflow';
+import {
+  wechatRowTarget,
+  type WechatRowTarget,
+  type WechatRow,
+  type WechatRun,
+} from './wechat-workflow';
 import { memoryTarget, type MemoryArtifact, type MemoryTarget } from './memory';
 import { reportSections } from './report-sections';
 import { reportExportReceipt } from './reports';
@@ -36,7 +41,7 @@ const investigationOriginalSources = [
     index: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   }),
   z.strictObject({ kind: z.literal('bookmark'), evidenceId, bookmarkId: id }),
- ] as const;
+] as const;
 const investigationOriginalSource = z.discriminatedUnion('kind', investigationOriginalSources);
 export const investigationSource = z.discriminatedUnion('kind', [
   ...investigationOriginalSources,
@@ -90,7 +95,8 @@ export const investigationItem = z
           item.ref.rowIndex !== String(item.target.index)
         : item.reportSha256 !== undefined) ||
       (item.target.kind === 'memory-artifact' &&
-        (item.ref.nodeId !== item.target.imageId || item.ref.origin !== item.target.runId ||
+        (item.ref.nodeId !== item.target.imageId ||
+          item.ref.origin !== item.target.runId ||
           item.ref.rowIndex !== item.target.rowIndex)) ||
       (item.target.kind === 'search-hit'
         ? item.matchOffset === undefined || item.matchLength === undefined
@@ -207,17 +213,33 @@ export type InvestigationCapture = Omit<
 >;
 export type InvestigationLanding =
   | { kind: 'memory-artifact'; target: MemoryTarget; artifact: MemoryArtifact }
-  | { kind: 'wechat-record'; evidenceId: string; target: WechatRowTarget; row: WechatRow; run: WechatRun }
+  | {
+      kind: 'wechat-record';
+      evidenceId: string;
+      target: WechatRowTarget;
+      row: WechatRow;
+      run: WechatRun;
+    }
   | {
       kind: 'file';
       evidenceId: string;
       node: import('./index').FileRecord;
       preview?: import('./index').Preview;
     }
-  | { kind: 'synthesis-native'; evidenceId: string; event: import('./synthesis').SynthesisNativeEvent }
+  | {
+      kind: 'synthesis-native';
+      evidenceId: string;
+      event: import('./synthesis').SynthesisNativeEvent;
+    }
   | { kind: 'synthesis'; itemId: string; citation: z.infer<typeof investigationSynthesisCitation> }
   | { kind: 'note'; noteId: string }
-  | { kind: 'wi-derived'; reportId: string; event: { title: string; detail: string; time: string }; sha256: string; index: number }
+  | {
+      kind: 'wi-derived';
+      reportId: string;
+      event: { title: string; detail: string; time: string };
+      sha256: string;
+      index: number;
+    }
   | { kind: 'search-hit'; evidenceId: string; hit: import('./index').SearchLocation }
   | { kind: 'timeline-event'; evidenceId: string; event: import('./timeline').TimelineEvent }
   | {

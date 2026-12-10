@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import InvestigationAdd from './InvestigationAdd.vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { AppRequest, BookmarkExportResult, BookmarkLocation, CaseBookmark } from '@contracts';
+import type { AppRequest, BookmarkExportResult, CaseBookmark } from '@contracts';
 import { bridge, invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import UiCallout from '../ui/UiCallout.vue';
@@ -28,7 +28,7 @@ onBeforeUnmount(() => {
 });
 
 async function load() {
-  const result = await invoke<CaseBookmark[]>({ operation: 'bookmarks.list', caseId });
+  const result = await invoke({ operation: 'bookmarks.list', caseId });
   if (current()) {
     items.value = result;
     const available = new Set(result.map((item) => item.id));
@@ -64,7 +64,7 @@ function exportSelected() {
     const destination = await bridge.chooseExportFile('mailuo-bookmarks.html');
     if (!destination || !current() || readOnly.value) return;
     try {
-      const result = await invoke<BookmarkExportResult>({
+      const result = await invoke({
         operation: 'bookmarks.export',
         caseId,
         bookmarkIds,
@@ -85,7 +85,7 @@ function exportSelected() {
 }
 function locate(item: CaseBookmark) {
   return action(async () => {
-    const location = await invoke<BookmarkLocation>({
+    const location = await invoke({
       operation: 'bookmarks.locate',
       caseId,
       bookmarkId: item.id,

@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
 import { readFile, writeFile } from 'node:fs/promises';
-import { resolve, join } from 'node:path';
+import { resolve } from 'node:path';
 const version = JSON.parse(await readFile('package.json', 'utf8')).version,
   live = JSON.parse(await readFile(`artifacts/collection-${version}-live-desktop.json`, 'utf8')),
   env = {

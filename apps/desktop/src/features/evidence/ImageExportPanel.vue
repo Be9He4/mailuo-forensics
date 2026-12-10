@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref } from 'vue';
-import type { BadRegions, TaskRecord } from '@contracts';
+import type { BadRegions } from '@contracts';
 import { bridge, invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
 import NativeExportResult from './NativeExportResult.vue';
@@ -18,7 +18,9 @@ const task = computed(() =>
     (row) => row.evidenceId === props.evidenceId && row.journalKind === 'image-export',
   ),
 );
-const running = computed(() => ['running', 'cancelling'].includes(task.value?.state ?? ''));
+const running = computed(() =>
+  ['queued', 'running', 'cancelling'].includes(task.value?.state ?? ''),
+);
 let current = true;
 onScopeDispose(() => {
   current = false;
@@ -39,7 +41,7 @@ async function act(work: () => Promise<void>) {
 function list() {
   faults.value = undefined;
   return act(async () => {
-    const value = await invoke<BadRegions>({
+    const value = await invoke({
       operation: 'evidence.badRegions',
       evidenceId: props.evidenceId,
     });
@@ -54,7 +56,7 @@ function choose() {
 }
 function start() {
   return act(async () => {
-    const result = await store.run<TaskRecord>({
+    const result = await store.run({
       operation: 'evidence.exportRaw',
       evidenceId: props.evidenceId,
       destination: destination.value,

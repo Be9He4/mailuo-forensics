@@ -1,3 +1,4 @@
+import { applicationInputs, nativeEvidenceInputs } from './architecture-inputs';
 /** Exercise physical source hashing with a fully allocated, reproducible RAW fixture. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -49,8 +50,8 @@ const inputPaths = [
   'scripts/verify-source-scale.ts',
   'scripts/synthetic-fat12.ts',
   'packages/adapters/src/source-hash.ts',
-  'packages/adapters/src/native-evidence.ts',
-  'packages/application/src/index.ts',
+  ...nativeEvidenceInputs,
+  ...applicationInputs,
   'packages/modules/evidence/src/evidence-hash.ts',
   'packages/modules/tasks/src/service.ts',
 ];

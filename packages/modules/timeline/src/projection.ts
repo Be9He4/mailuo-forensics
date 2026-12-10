@@ -64,15 +64,7 @@ export function projectTime(raw: unknown, nativeSeconds?: number): Time {
   };
 }
 
-export const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-export const compareEvents = (a: SynthesisEvent, b: SynthesisEvent) => {
-  if (a.sortEpochNs !== null && b.sortEpochNs !== null) {
-    const aa = BigInt(a.sortEpochNs),
-      bb = BigInt(b.sortEpochNs);
-    if (aa !== bb) return aa < bb ? -1 : 1;
-  } else if (a.sortEpochNs !== b.sortEpochNs) return a.sortEpochNs === null ? 1 : -1;
-  return compareText(a.sourceKey, b.sourceKey) || compareText(a.id, b.id);
-};
+export { compareEvents, compareText } from '@domain/event-order';
 
 export function selectEvents(events: readonly SynthesisEvent[], filter: SynthesisFilter) {
   const selected = new Set(filter.sources),
@@ -135,11 +127,7 @@ const csvCell = (v: unknown) => {
     '"'
   );
 };
-export function timelineCsv(events: readonly SynthesisEvent[]) {
-  return (
-    [
-      columns.join(','),
-      ...events.map((event) => columns.map((key) => csvCell(event[key])).join(',')),
-    ].join('\r\n') + '\r\n'
-  );
+export function* timelineCsv(events: readonly SynthesisEvent[]) {
+  yield columns.join(',') + '\r\n';
+  for (const event of events) yield columns.map((key) => csvCell(event[key])).join(',') + '\r\n';
 }

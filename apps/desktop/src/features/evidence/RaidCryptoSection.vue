@@ -5,12 +5,9 @@ import type {
   DerivedViewState,
   EvidenceRecord,
   FilevaultInventory,
-  RaidCryptoRequest,
   RaidStack,
   ShadowCopies,
-  TaskRecord,
   VmkScan,
-  VmkUnlock,
 } from '@contracts';
 import { bridge, invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
@@ -67,8 +64,10 @@ const exportTask = computed(() =>
     (t) => t.evidenceId === evidenceId && t.journalKind === 'bitlocker-export',
   ),
 );
-const running = computed(() => ['running', 'cancelling'].includes(exportTask.value?.state ?? ''));
-const call = <T,>(request: RaidCryptoRequest) => invoke<T>(request);
+const running = computed(() =>
+  ['queued', 'running', 'cancelling'].includes(exportTask.value?.state ?? ''),
+);
+const call = invoke;
 const optionalNumber = (value: unknown) => (typeof value === 'number' ? value : undefined);
 const inputRange = computed(() => optionalNumber(encryptedPart.value) === undefined);
 const canUnlock = computed(
@@ -82,11 +81,11 @@ const fileOptions = () => ({
 });
 function load() {
   return act(async () => {
-    const value = await call<DerivedViewState>({ operation: 'evidence.derivedViews', evidenceId });
+    const value = await call({ operation: 'evidence.derivedViews', evidenceId });
     if (!isActive()) return;
     views.value = value;
     if (props.category === 'bitlocker') {
-      const status = await invoke<BitlockerState>({ operation: 'bitlocker.status', evidenceId });
+      const status = await invoke({ operation: 'bitlocker.status', evidenceId });
       if (!isActive()) return;
       partitions.value = status;
       partitionId.value =
@@ -105,12 +104,12 @@ watch(
 
 async function changed(recoveryKey?: string) {
   if (!isActive()) return;
-  const state = await call<DerivedViewState>({ operation: 'evidence.derivedViews', evidenceId });
+  const state = await call({ operation: 'evidence.derivedViews', evidenceId });
   if (isActive()) emit('changed', state.selectedVolume, recoveryKey);
 }
 function selectView(viewId: string) {
   return act(async () => {
-    const state = await call<DerivedViewState>({
+    const state = await call({
       operation: 'evidence.selectDerivedView',
       evidenceId,
       viewId,
@@ -121,7 +120,7 @@ function selectView(viewId: string) {
 function inspect() {
   return act(async () => {
     inventory.value = undefined;
-    const result = await call<FilevaultInventory>({
+    const result = await call({
       operation: 'filevault.inspect',
       evidenceId,
       options: fileOptions(),
@@ -155,7 +154,7 @@ function unlock() {
 function listShadows() {
   return act(async () => {
     snapshots.value = undefined;
-    const result = await call<ShadowCopies>({ operation: 'shadowCopies.list', evidenceId });
+    const result = await call({ operation: 'shadowCopies.list', evidenceId });
     if (isActive()) snapshots.value = result;
   });
 }
@@ -170,7 +169,7 @@ function scan() {
   if (selected === undefined || !memoryEvidenceId.value) return;
   return act(async () => {
     candidates.value = undefined;
-    const result = await call<VmkScan>({
+    const result = await call({
       operation: 'bitlocker.scanVmks',
       evidenceId,
       partitionId: selected,
@@ -184,7 +183,7 @@ function unlockVmk(candidate = vmkHex.value) {
   if (selected === undefined || !candidate) return;
   return act(async () => {
     vmkHex.value = '';
-    const result = await call<VmkUnlock>({
+    const result = await call({
       operation: 'bitlocker.unlockVmk',
       evidenceId,
       partitionId: selected,
@@ -200,7 +199,7 @@ function exportImage() {
     const path = await bridge.chooseExportFile('bitlocker-plaintext.raw');
     if (!path || !isActive()) return;
     destination.value = path;
-    const task = await call<TaskRecord>({
+    const task = await call({
       operation: 'bitlocker.exportDecrypted',
       evidenceId,
       partitionId: selected,
@@ -222,7 +221,7 @@ function detect(degradedSets?: string[]) {
   const memberEvidenceIds = memberSlots.value.filter(Boolean);
   return act(async () => {
     raid.value = undefined;
-    const report = await call<RaidStack>({
+    const report = await call({
       operation: 'raid.detect',
       evidenceId,
       memberEvidenceIds,

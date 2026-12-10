@@ -41,7 +41,7 @@ onMounted(async () => {
   const current = view.begin();
   loading.value = true;
   try {
-    const value = await invoke<Streams>({ operation: 'files.streams', ...base() });
+    const value = await invoke({ operation: 'files.streams', ...base() });
     if (current()) list.value = value.filter((item) => item.name !== '');
   } catch (reason) {
     if (current()) error.value = String(reason);
@@ -61,7 +61,7 @@ async function select(stream: Streams[number]) {
   page.value = 0;
   mode.value = 'text';
   try {
-    const value = await invoke<StreamPreview>({
+    const value = await invoke({
       operation: 'files.streamPreview',
       ...base(),
       streamName: stream.name,
@@ -106,7 +106,7 @@ async function exportStream() {
   exportError.value = '';
   task.value = undefined;
   try {
-    let value = await invoke<TaskRecord>({
+    let value = await invoke({
       operation: 'files.streamExport',
       ...base(),
       streamName: selected.value.name,
@@ -125,7 +125,9 @@ async function exportStream() {
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
       if (!current()) break;
-      value = await invoke<TaskRecord>({ operation: 'tasks.get', taskId: value.id });
+      const next = await invoke({ operation: 'tasks.get', taskId: value.id });
+      if (!next) throw new Error('导出任务已不存在');
+      value = next;
       store.observeTask(value);
     }
   } catch (reason) {

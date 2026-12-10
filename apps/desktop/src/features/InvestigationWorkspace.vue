@@ -17,7 +17,6 @@ import {
   type InvestigationItem,
   type InvestigationLanding,
   type InvestigationNote,
-  type ReportExportReceipt,
   type ReportExportRequest,
 } from '@contracts';
 import { bridge, invoke } from '../lib/bridge';
@@ -28,7 +27,11 @@ import UiTabs from '../ui/UiTabs.vue';
 import { tabPanel } from '../ui/tab-panel';
 
 const props = defineProps<{ caseId: string; readOnly: boolean; noteId?: string }>();
-const emit = defineEmits<{ locate: [landing: InvestigationLanding]; noteOpened: []; workflows: [] }>();
+const emit = defineEmits<{
+  locate: [landing: InvestigationLanding];
+  noteOpened: [];
+  workflows: [];
+}>();
 const doc = shallowRef<InvestigationDocument>();
 const loading = ref(true);
 const busy = ref(false);
@@ -102,7 +105,7 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    doc.value = await invoke<InvestigationDocument>({
+    doc.value = await invoke({
       operation: 'investigation.get',
       caseId: props.caseId,
     });
@@ -137,7 +140,7 @@ async function run<T>(action: () => Promise<T>) {
   }
 }
 async function mutate(change: InvestigationChange, feedback?: string) {
-  const next = await invoke<InvestigationDocument>({
+  const next = await invoke({
     operation: 'investigation.change',
     caseId: props.caseId,
     change,
@@ -153,7 +156,7 @@ function chooseTab(value: string) {
 }
 async function refreshNotes() {
   await run(async () => {
-    doc.value = await invoke<InvestigationDocument>({ operation: 'investigation.get', caseId: props.caseId });
+    doc.value = await invoke({ operation: 'investigation.get', caseId: props.caseId });
   });
 }
 function editNote(value?: InvestigationNote) {
@@ -206,7 +209,7 @@ async function saveDialog() {
 }
 async function locate(id: string) {
   const result = await run(() =>
-    invoke<InvestigationLanding>({
+    invoke({
       operation: 'investigation.locate',
       caseId: props.caseId,
       itemId: id,
@@ -230,7 +233,7 @@ function pickDirectory() {
 }
 function exportReport() {
   void run(async () => {
-    const receipt = await invoke<ReportExportReceipt>({
+    const receipt = await invoke({
       operation: 'reports.export',
       caseId: props.caseId,
       destination: destination.value.trim(),
@@ -374,7 +377,13 @@ const dialogTitle = computed(() =>
           <p v-if="!doc.notes.length" class="investigation-empty">
             还没有调查笔记。撰写第一篇笔记，并选择调查篮里的原记录作为引用。
           </p>
-          <article v-for="entry in doc.notes" :key="entry.id" :id="'investigation-note-' + entry.id" tabindex="-1" class="investigation-record">
+          <article
+            v-for="entry in doc.notes"
+            :key="entry.id"
+            :id="'investigation-note-' + entry.id"
+            tabindex="-1"
+            class="investigation-record"
+          >
             <div class="investigation-row">
               <h3>{{ entry.title }}</h3>
               <div class="investigation-actions">
@@ -390,7 +399,10 @@ const dialogTitle = computed(() =>
                 </button>
               </div>
             </div>
-            <small v-if="entry.assistant" class="muted">智能辅助 · 人工已复核 · {{entry.assistant.model}} · {{entry.assistant.reviewedAt}}</small>
+            <small v-if="entry.assistant" class="muted"
+              >智能辅助 · 人工已复核 · {{ entry.assistant.model }} ·
+              {{ entry.assistant.reviewedAt }}</small
+            >
             <div v-if="entry.markdown" class="note-body">
               <template v-for="(line, index) in noteLines(entry.markdown)" :key="index">
                 <h4 v-if="line.heading">{{ line.text }}</h4>
@@ -677,7 +689,8 @@ const dialogTitle = computed(() =>
           <div class="modal-actions">
             <button class="button" type="button" :disabled="busy" @click="dismiss">取消</button>
             <button
-              class="button" :class="dialog === 'remove' ? 'danger' : 'primary'"
+              class="button"
+              :class="dialog === 'remove' ? 'danger' : 'primary'"
               :disabled="
                 busy ||
                 (dialog === 'note' && !note.title.trim()) ||

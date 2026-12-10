@@ -5,7 +5,7 @@ import {
 } from './workbench-navigation';
 /** Actual Electron/preload/IPC/SQLite/CLI iOS workflow; file dialogs choose owned fixtures. */
 import { _electron as electron, type Page } from 'playwright';
-import { mkdtemp, mkdir, cp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, cp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -78,7 +78,10 @@ async function historyLocate() {
   await panel.getByRole('button', { name: '查看命中', exact: true }).first().click();
 }
 try {
-  app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env });
+  app = await electron.launch({
+    args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')],
+    env,
+  });
   page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.getByRole('button', { name: '创建案件', exact: true }).first().click();
@@ -146,7 +149,10 @@ try {
   await page.getByRole('button', { name: '重新打开', exact: true }).click();
   await page.getByLabel('iOS 备份密码').waitFor();
   await app.close();
-  app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env });
+  app = await electron.launch({
+    args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')],
+    env,
+  });
   page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.getByRole('button', { name: '检材分析', exact: true }).click();

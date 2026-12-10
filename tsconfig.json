@@ -11,13 +11,13 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "types": ["node", "vite/client"],
-    "baseUrl": ".",
     "paths": {
-      "@contracts": ["packages/contracts/src/index.ts"],
-      "@domain/*": ["packages/domain/src/*"],
-      "@modules/*": ["packages/modules/*"],
-      "@adapters/*": ["packages/adapters/src/*"],
-      "@application": ["packages/application/src/index.ts"]
+      "@contracts": ["./packages/contracts/src/index.ts"],
+      "@domain/*": ["./packages/domain/src/*"],
+      "@modules/*": ["./packages/modules/*"],
+      "@adapters/*": ["./packages/adapters/src/*"],
+      "@application": ["./packages/application/src/index.ts"],
+      "@rich-profile": ["./apps/desktop/rich/standard.ts"]
     }
   },
   "include": [

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { AcquisitionReader } from '@modules/acquisition/src/reader';
+import { syntheticReport } from './report-fixture';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -790,3 +792,47 @@ it.each(['UTF-8', 'UTF-16le'] as const)(
     }
   },
 );
+
+it('releases the populated acquisition report reader through cases.close', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mailuo-close-report-'));
+  const app = await createApplication({
+    dataRoot: join(root, 'workspace'),
+    repoRoot: resolve('.'),
+  });
+  let reader: AcquisitionReader | undefined;
+  const original = AcquisitionReader.prototype.summary;
+  const observe = vi.spyOn(AcquisitionReader.prototype, 'summary').mockImplementation(function (
+    this: AcquisitionReader,
+    ...args
+  ) {
+    reader = this;
+    return original.apply(this, args);
+  });
+  try {
+    const { id: caseId } = unwrap<CaseRecord>(
+      await app.invoke({ operation: 'cases.create', name: 'Report cache' }),
+    );
+    const path = join(root, 'report.json');
+    await writeFile(path, JSON.stringify(syntheticReport()));
+    const { id: reportId } = unwrap<{ id: string }>(
+      await app.invoke({ operation: 'acquisition.import', caseId, path }),
+    );
+    unwrap(await app.invoke({ operation: 'acquisition.summary', caseId, reportId }));
+    expect(reader && Reflect.get(reader, 'cache')).toMatchObject({
+      raw: expect.any(String),
+      doc: expect.any(Object),
+    });
+    const task = unwrap<TaskRecord>(await app.invoke({ operation: 'cases.close', caseId }));
+    await expect
+      .poll(
+        async () =>
+          unwrap<TaskRecord>(await app.invoke({ operation: 'tasks.get', taskId: task.id })).state,
+      )
+      .toBe('succeeded');
+    expect(reader && Reflect.get(reader, 'cache')).toBeUndefined();
+  } finally {
+    observe.mockRestore();
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

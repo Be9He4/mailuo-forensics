@@ -21,7 +21,7 @@ defineProps<{ sources: { name: string; commit: string; license: string }[] }>();
         <li>@file-viewer/vue3、@file-viewer/vue3-full · Apache-2.0</li>
       </ul>
       <p class="muted">
-        预览渲染随附 PDF.js、draw.io、OpenCascade 及设计格式的 Worker、WASM 和字体资源。
+        标准版包含 PDF.js 等核心预览资源；完整版另含 draw.io、OpenCascade 及设计格式的离线模块。
         各自许可和署名随离线资源保存于 <code class="mono">file-viewer/</code>， 详见其中的
         <code class="mono">flyfish-viewer-assets.json</code> 和各资源目录的许可文件。
       </p>

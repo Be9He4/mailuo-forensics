@@ -274,16 +274,27 @@ try {
   // The scan may finish between showing the confirmation and accepting it.
   const stopped = cancelled.steps.findIndex((step) => step.state === 'cancelled');
   assert(stopped >= 0);
-  assert(cancelled.steps.slice(stopped + 1).every((step) => ['skipped', 'cancelled'].includes(step.state)));
+  assert(
+    cancelled.steps
+      .slice(stopped + 1)
+      .every((step) => ['skipped', 'cancelled'].includes(step.state)),
+  );
   assert.equal(
     (await call<TaskRecord>({ operation: 'tasks.get', taskId: cancelled.taskId })).state,
     'cancelled',
   );
   // A database copy published before cancellation is retained, but no encrypted
   // candidate or downstream basket output for this keyless run may be published.
-  const copiesAtCancel = await call<WechatRun[]>({ operation: 'wechat.runs', evidenceId: cancelId });
+  const copiesAtCancel = await call<WechatRun[]>({
+    operation: 'wechat.runs',
+    evidenceId: cancelId,
+  });
   if (cancelled.steps[stopped].id === 'scan') assert.equal(copiesAtCancel.length, 0);
-  assert(copiesAtCancel.every((copy) => ['MicroMsg.db', 'message_0.db', 'session.db'].includes(copy.database.name)));
+  assert(
+    copiesAtCancel.every((copy) =>
+      ['MicroMsg.db', 'message_0.db', 'session.db'].includes(copy.database.name),
+    ),
+  );
   assert.equal(cancelled.steps.find((step) => step.id === 'basket')?.artifacts.length, 0);
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   if (await page.getByTitle('切换深色主题').count()) await page.getByTitle('切换深色主题').click();
@@ -298,7 +309,9 @@ try {
   const restored = await workflowList();
   assert.deepEqual(restored.map((entry) => entry.state).sort(), ['cancelled', 'succeeded']);
   assert.deepEqual(
-    (await call<WechatRun[]>({ operation: 'wechat.runs', evidenceId: cancelId })).map((copy) => copy.id).sort(),
+    (await call<WechatRun[]>({ operation: 'wechat.runs', evidenceId: cancelId }))
+      .map((copy) => copy.id)
+      .sort(),
     copiesAtCancel.map((copy) => copy.id).sort(),
   );
   assert.equal(

@@ -1,19 +1,9 @@
 import type { CorrelationResult, SynthesisEvent, SynthesisLink } from '@contracts';
 import { invariant } from '@domain/errors';
-import { compareEvents, compareText } from '../../timeline/src/projection';
+import { compareEvents, compareText } from '@domain/event-order';
 
-export type CorrelationObject = SynthesisLink & {
-  path?: string;
-  name?: string;
-  hashes?: { sha256?: string; md5?: string };
-  /** Algorithm-prefixed strings observed in content, never computed file digests. */
-  hashMentions?: string[];
-  accounts?: string[];
-  sids?: string[];
-  network?: string[];
-  pid?: string;
-  commandLine?: string;
-};
+import type { CorrelationObject } from '@domain/correlation-object';
+export type { CorrelationObject } from '@domain/correlation-object';
 const owner = (s: SynthesisLink) => s.evidenceId ?? s.reportId ?? s.memoryImageId ?? 'human';
 const cross = (sources: readonly SynthesisLink[]) => new Set(sources.map(owner)).size >= 2;
 const normalize = (v: string) => v.trim().toLowerCase();
@@ -234,8 +224,11 @@ export function correlate(
     const localSid = key.startsWith('sid:') && !key.startsWith('sid:S-1-5-21-');
     if (localSid) flags.push('内建或非账户域 SID 可能跨主机重复');
     if (dimension === 'process')
-      flags.push(key.startsWith('pid:') ? 'PID 可复用或跨主机重复；需核对镜像名、时间与主机。'
-        : '相同命令行是候选线索；不证明同一进程。');
+      flags.push(
+        key.startsWith('pid:')
+          ? 'PID 可复用或跨主机重复；需核对镜像名、时间与主机。'
+          : '相同命令行是候选线索；不证明同一进程。',
+      );
     if (dimension === 'network') flags.push('共享指标仅是线索；不证明同一主机或通信行为');
     const conflict = hashes.length > 0 || sidConflict || shaConflict;
     const ambiguous = flags.length > 0;
@@ -253,7 +246,9 @@ export function correlate(
         path: '匹配归一化完整路径或文件名',
         account: '匹配完整 SID 或归一化账户名称（保留域限定）',
         network: '匹配 IP、域名或端口指标',
-        process: key.startsWith('pid:') ? '匹配离线镜像与其他来源中的 PID' : '匹配保留大小写的命令行',
+        process: key.startsWith('pid:')
+          ? '匹配离线镜像与其他来源中的 PID'
+          : '匹配保留大小写的命令行',
       } as const
     )[dimension as Exclude<typeof dimension, 'time'>];
     publish(

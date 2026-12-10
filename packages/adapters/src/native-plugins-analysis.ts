@@ -1,3 +1,4 @@
+import type { NativeReply as Reply } from '@domain/native-result';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative } from 'node:path';
 import { z } from 'zod';
@@ -100,11 +101,15 @@ export async function runPluginAnalysis(
   }
   switch (request.operation) {
     case 'evidence.detectOs':
-      return checked(detectedOsSchema, await send('images os detect'));
+      return checked(detectedOsSchema, await send('images os detect')) satisfies Reply<
+        typeof request.operation
+      >;
     case 'evidence.detectPlatform':
-      return checked(detectedPlatformSchema, await send('images platform detect'));
+      return checked(detectedPlatformSchema, await send('images platform detect')) satisfies Reply<
+        typeof request.operation
+      >;
     case 'plugins.list':
-      return list();
+      return list() satisfies Reply<typeof request.operation>;
     case 'plugins.install': {
       invariant(
         isAbsolute(request.archive) && extname(request.archive).toLowerCase() === '.lcpkg',
@@ -117,7 +122,7 @@ export async function runPluginAnalysis(
       return checked(
         pluginInstallSchema,
         await send('plugins create', { archive: request.archive }, false),
-      );
+      ) satisfies Reply<typeof request.operation>;
     }
     case 'plugins.uninstall':
       invariant(request.confirmed, 'CONFIRM_REQUIRED', '请确认卸载插件');
@@ -125,16 +130,21 @@ export async function runPluginAnalysis(
       return checked(
         z.null(),
         await send('plugins delete', { pluginId: request.pluginId }, false, { force: true }),
-      );
+      ) satisfies Reply<typeof request.operation>;
     case 'plugins.restart':
       return checked(
         z.null(),
         await send('plugins restart', { pluginId: request.pluginId }, false),
-      );
+      ) satisfies Reply<typeof request.operation>;
     case 'plugins.functions':
-      return checked(pluginFunctionsSchema, await send('plugins functions list', {}, false));
+      return checked(
+        pluginFunctionsSchema,
+        await send('plugins functions list', {}, false),
+      ) satisfies Reply<typeof request.operation>;
     case 'plugins.systems':
-      return checked(pluginSystemsSchema, await send('plugins systems list'));
+      return checked(pluginSystemsSchema, await send('plugins systems list')) satisfies Reply<
+        typeof request.operation
+      >;
     case 'plugins.tasksList': {
       const rows = checked(
         z.array(
@@ -146,10 +156,12 @@ export async function runPluginAnalysis(
       );
       return rows
         .filter((row) => row.source === 'plugin' && row.imageId === imageId)
-        .map((row) => checked(nativePluginTaskSchema, row));
+        .map((row) => checked(nativePluginTaskSchema, row)) satisfies Reply<
+        typeof request.operation
+      >;
     }
     case 'plugins.taskGet':
-      return getTask(request.taskId);
+      return getTask(request.taskId) satisfies Reply<typeof request.operation>;
     case 'plugins.taskCreate': {
       const { function: analyzer, nodeId, fileName, systemId, options } = request;
       return checked(
@@ -161,7 +173,7 @@ export async function runPluginAnalysis(
           systemId,
           options,
         }),
-      );
+      ) satisfies Reply<typeof request.operation>;
     }
     case 'plugins.taskStart':
     case 'plugins.taskCancel':
@@ -178,17 +190,17 @@ export async function runPluginAnalysis(
           false,
           deleting ? { force: true } : undefined,
         ),
-      );
+      ) satisfies Reply<typeof request.operation>;
     }
     case 'plugins.setPostActions':
       return checked(
         z.null(),
         await send('plugins post-actions update', { actionsJson: request.actionsJson }),
-      );
+      ) satisfies Reply<typeof request.operation>;
     case 'analysis.tree':
       return checked(analysisTreeSchema, await send('analysis tree get', {}, false)).filter(
         (node) => node.imageId === imageId,
-      );
+      ) satisfies Reply<typeof request.operation>;
     case 'analysis.records': {
       const { runId, recordType, legacy, keyword, sort, descending, skip, limit } = request;
       return checked(
@@ -203,17 +215,17 @@ export async function runPluginAnalysis(
           skip: BigInt(skip),
           limit: BigInt(limit),
         }),
-      );
+      ) satisfies Reply<typeof request.operation>;
     }
     case 'analysis.recordDetail':
       return checked(
         analysisDetailSchema.nullable(),
         await send('analysis records get', { recordId: request.recordId }),
-      );
+      ) satisfies Reply<typeof request.operation>;
     case 'analysis.runAudit':
       return checked(
         analysisAuditSchema.nullable(),
         await send('analysis runs get', { runId: request.runId }),
-      );
+      ) satisfies Reply<typeof request.operation>;
   }
 }

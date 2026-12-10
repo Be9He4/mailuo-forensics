@@ -4,7 +4,7 @@ import { basename, isAbsolute, join, relative, resolve, sep, win32 } from 'node:
 import { createHash } from 'node:crypto';
 import type { DirectoryPort } from '@domain/ports';
 import type { FilePage, FileRecord, Preview, SourceFingerprint } from '@contracts';
-import { AppError, invariant } from '@domain/errors';
+import { invariant } from '@domain/errors';
 
 function inside(root: string, target: string): boolean {
   const path = relative(root, target);
@@ -126,8 +126,12 @@ export class LocalDirectoryAdapter implements DirectoryPort {
       const stat = await handle.stat({ bigint: true });
       const current = await lstat(await this.locate(root, path), { bigint: true });
       invariant(
-        stat.isFile() && current.isFile() && current.ino === stat.ino && current.dev === stat.dev &&
-          current.size === stat.size && current.mtimeNs === stat.mtimeNs,
+        stat.isFile() &&
+          current.isFile() &&
+          current.ino === stat.ino &&
+          current.dev === stat.dev &&
+          current.size === stat.size &&
+          current.mtimeNs === stat.mtimeNs,
         'SOURCE_CHANGED',
         '引用目标不是可确认的普通文件',
       );

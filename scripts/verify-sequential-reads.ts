@@ -1,3 +1,4 @@
+import { applicationInputs } from './architecture-inputs';
 /** Exercise disk admission through normal app operations using only owned Windows fixtures. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -43,7 +44,7 @@ const inputs = await Promise.all(
   [
     cli,
     pinned,
-    'packages/application/src/index.ts',
+    ...applicationInputs,
     'packages/adapters/src/source-disk.ts',
     'packages/modules/tasks/src/sequential-reads.ts',
     'packages/modules/tasks/src/service.ts',
@@ -79,7 +80,7 @@ async function advancing(ids: string[]) {
   while (performance.now() < deadline) {
     const workspace = await call<Workspace>({ operation: 'workspace.get' });
     const tasks = ids.map((id) => workspace.tasks.find((task) => task.id === id));
-    for (const task of tasks) assert(task?.state === 'running');
+    for (const task of tasks) assert(task && ['queued', 'running'].includes(task.state));
     if (tasks.every((task) => BigInt(task!.progress) > 0n))
       return tasks.map((task) => task!.progress);
     await delay(5);
@@ -151,9 +152,16 @@ try {
     { operation: 'evidence.hash', evidenceId: a.id, scope: 'source-file' },
     'FILE_TASK_BUSY',
   );
-  await expectBusy({ operation: 'evidence.hash', evidenceId: b.id, scope: 'source-file' });
-  await expectBusy({ operation: 'evidence.hash', evidenceId: b.id, scope: 'logical-disk' });
-  await expectBusy(scan);
+  for (const scope of ['source-file', 'logical-disk'] as const) {
+    const queued = await call<TaskRecord>({ operation: 'evidence.hash', evidenceId: b.id, scope });
+    assert.equal(queued.state, 'queued');
+    assert.equal(
+      (await call<TaskRecord>({ operation: 'tasks.cancel', taskId: queued.id })).state,
+      'cancelled',
+    );
+  }
+  const search = await call<TaskRecord>(scan);
+  assert.equal(search.state, 'queued');
   await expectBusy(recover);
   const close = await call<TaskRecord>({ operation: 'cases.close', caseId: a.caseId });
   assert.equal((await waitFileTask(app, close.id)).state, 'succeeded');
@@ -161,7 +169,6 @@ try {
   assert.equal(stopped.state, 'cancelled');
   assert.equal(stopped.result, undefined);
 
-  const search = await call<TaskRecord>(scan);
   assert.equal((await waitFileTask(app, search.id)).state, 'succeeded');
   const page = await call<SearchPage>({
     operation: 'searches.page',

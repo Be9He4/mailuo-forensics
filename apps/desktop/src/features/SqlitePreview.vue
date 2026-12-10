@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount, computed } from 'vue';
-import type { SqliteReadResult } from '../../../../packages/contracts/src/index';
+import type { SqliteReadResult } from '@contracts';
 import SourceRefDetails from './SourceRefDetails.vue';
 import { BridgeError, invoke } from '../lib/bridge';
 import { presentSqliteError } from '../lib/error-present';
@@ -112,7 +112,7 @@ async function schema() {
   sort.value = '';
   offset.value = '0';
   try {
-    const r = await invoke<SqliteReadResult>({
+    const r = await invoke({
       operation: 'files.sqliteSchema',
       evidenceId: props.evidenceId,
       path: props.path,
@@ -138,7 +138,7 @@ async function rows(next = '0') {
   recovery.value = undefined;
   recoveryPage.value = 0;
   try {
-    const r = await invoke<SqliteReadResult>({
+    const r = await invoke({
       operation: 'files.sqliteRows',
       evidenceId: props.evidenceId,
       path: props.path,
@@ -176,7 +176,7 @@ async function recover() {
   recovery.value = undefined;
   recoveryPage.value = 0;
   try {
-    const r = await invoke<SqliteReadResult>({
+    const r = await invoke({
       operation: 'files.sqliteRecovery',
       evidenceId: props.evidenceId,
       path: props.path,

@@ -1,12 +1,11 @@
 /** Real CLI + production application, independent full NTFS ciphertext fixture. */
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, cp, readdir, stat, utimes } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, readdir, stat, utimes } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createApplication } from '@application';
-import { LovelyCarveSession } from '@adapters/lovelycarve';
 import { syntheticFat12 } from './synthetic-fat12';
 
 const version = JSON.parse(await readFile(resolve('package.json'), 'utf8')).version as string;
@@ -24,8 +23,7 @@ fat.copy(mixed, start * 512);
 const source = join(root, 'mixed.img');
 await writeFile(source, mixed);
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
-const before = sha(mixed),
-  cli = resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe');
+const before = sha(mixed);
 const work = join(root, 'workspace');
 let app = await createApplication({ dataRoot: work, repoRoot: resolve('.') });
 const data = (r: any): any => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef } from 'vue';
 import { FolderOpen } from '@lucide/vue';
-import type { EvidenceRecord } from '../../../../../packages/contracts/src/index';
+import type { EvidenceRecord } from '@contracts';
 import { bridge } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
 
@@ -32,7 +32,7 @@ async function chooseNativeDirectory() {
 
 async function submit() {
   if (store.loading) return;
-  const record = await store.run<EvidenceRecord>({
+  const record = await store.run({
     operation: nativeMode.value ? 'evidence.addNative' : 'evidence.addDirectory',
     caseId: store.activeCaseId,
     path: sourcePath.value,

@@ -1,9 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
-import type {
-  EvidenceOperationPage,
-  FileOperationPage,
-} from '../../../../../packages/contracts/src/index';
+import type { EvidenceOperationPage, FileOperationPage } from '@contracts';
 import { invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
 import FileModifiedTime from '../FileModifiedTime.vue';
@@ -33,7 +30,7 @@ async function loadEvidenceHistory() {
     evidenceHistory.value = null;
     return;
   }
-  const result = await store.run<EvidenceOperationPage>({
+  const result = await store.run({
     operation: 'evidence.operations',
     evidenceId: id,
     page: evidenceHistoryPage.value,
@@ -51,7 +48,7 @@ async function loadHistory() {
     return;
   }
   try {
-    const result = await invoke<FileOperationPage>({
+    const result = await invoke({
       operation: 'files.operations',
       caseId: store.activeCaseId,
       evidenceId: id,

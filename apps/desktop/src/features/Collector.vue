@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
-import type { CollectionJob } from '../../../../packages/contracts/src/index';
+import type { CollectionJob } from '@contracts';
 import CollectionDiagnostics from './CollectionDiagnostics.vue';
 import { collectionDetailPage } from './collection-diagnostics';
 import { invoke } from '../lib/bridge';
@@ -52,7 +52,7 @@ async function refresh() {
   const owner = generation;
   const current = ++request;
   try {
-    const r = await invoke<{ items: CollectionJob[]; total: number }>({
+    const r = await invoke({
       operation: 'acquisition.collections',
       caseId: props.caseId,
       page: page.value,
@@ -131,7 +131,7 @@ async function more(reset = false) {
     log.value = '';
   }
   try {
-    const r = await invoke<{ text: string; nextOffset: string }>({
+    const r = await invoke({
       operation: 'acquisition.collectionLogs',
       caseId: props.caseId,
       runId: id,

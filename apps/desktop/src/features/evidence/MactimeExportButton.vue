@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { mactimeReceiptTask } from './e2-browse-view';
 import { computed, ref } from 'vue';
-import type { TaskRecord } from '@contracts';
 import { bridge } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
 import NativeExportResult from './NativeExportResult.vue';
@@ -16,7 +15,7 @@ const activeExport = computed(() =>
     (t) =>
       t.evidenceId === props.evidenceId &&
       t.journalKind === 'mactime-export' &&
-      ['running', 'cancelling'].includes(t.state),
+      ['queued', 'running', 'cancelling'].includes(t.state),
   ),
 );
 const task = computed(() => mactimeReceiptTask(store.workspace?.tasks, startedId.value));
@@ -26,7 +25,7 @@ function start() {
     const { evidenceId, nodeId } = props;
     const destination = await bridge.chooseExportFile('timeline.body');
     if (!destination || !isActive()) return;
-    const result = await store.run<TaskRecord>({
+    const result = await store.run({
       operation: 'files.mactimeExport',
       evidenceId,
       nodeId,

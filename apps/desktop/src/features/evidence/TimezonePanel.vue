@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { TimezoneScope, TimezoneState } from '../../../../../packages/contracts/src/index';
+import type { TimezoneScope, TimezoneState } from '@contracts';
 import { timezoneLabel } from '../file-time';
 import UiCallout from '../../ui/UiCallout.vue';
 import UiDisclosure from '../../ui/UiDisclosure.vue';

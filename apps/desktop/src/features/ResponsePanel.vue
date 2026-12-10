@@ -5,7 +5,6 @@ import type {
   WiResponseHost,
   WiResponsePreflight,
   WiResponseTarget,
-  WiResponseTargetInventory,
 } from '@contracts';
 import { invoke } from '../lib/bridge';
 import UiDialog from '../ui/UiDialog.vue';
@@ -77,11 +76,9 @@ async function run(fn: () => Promise<void>) {
 }
 onMounted(() =>
   run(async () => {
-    const mode = await invoke<{ responseAvailable: boolean; responseFilePickerAvailable: boolean }>(
-      {
-        operation: 'wiMode.get',
-      },
-    );
+    const mode = await invoke({
+      operation: 'wiMode.get',
+    });
     available.value = mode.responseAvailable;
     filePickerAvailable.value = mode.responseFilePickerAvailable;
   }),
@@ -95,7 +92,7 @@ function enter() {
   const confirmed = host.value;
   if (!confirmed) return;
   return run(async () => {
-    const entry = await invoke<{ sessionId: string }>({ operation: 'wiMode.enter', confirmed });
+    const entry = await invoke({ operation: 'wiMode.enter', confirmed });
     session.value = entry.sessionId;
     await loadTargets();
   });
@@ -107,7 +104,7 @@ async function loadTargets() {
   targetRef.value = '';
   action.value = undefined;
   snapshot.value = undefined;
-  const inventory = await invoke<WiResponseTargetInventory>({
+  const inventory = await invoke({
     operation: 'response.targets',
     sessionId: session.value,
     includeWarnings: true,
@@ -118,7 +115,7 @@ async function loadTargets() {
 function pickFile() {
   return run(async () => {
     snapshot.value = undefined;
-    const target = await invoke<WiResponseTarget | null>({
+    const target = await invoke({
       operation: 'response.pickFile',
       sessionId: session.value,
     });

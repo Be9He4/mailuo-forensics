@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { Preview } from '../../../../packages/contracts/src/index';
+import type { Preview } from '@contracts';
 const props = defineProps<{ preview: Preview; offset: string; length: string }>();
 const rows = computed(() =>
   (props.preview.hex.match(/.{1,32}/g) ?? []).map((hex, row) => ({

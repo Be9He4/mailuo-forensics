@@ -1,7 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { join } from 'node:path';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { StringDecoder } from 'node:string_decoder';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '@domain/errors';
 import { parseLosslessJson, stringifyLosslessJson } from '@domain/json';
@@ -26,8 +25,8 @@ export class LovelyCarveSession {
   private process?: ChildProcessWithoutNullStreams;
   private pending = new Map<string, Pending>();
   private queue: Promise<unknown> = Promise.resolve();
-  private buffer = '';
-  private readonly decoder = new StringDecoder('utf8');
+  private fragments: Buffer[] = [];
+  private bytes = 0;
   private diagnostics = '';
   private invalid = false;
   private protocolVerified = false;
@@ -76,7 +75,10 @@ export class LovelyCarveSession {
       context?.assertCurrent?.();
       return this.send(command, args, timeoutMs, context);
     });
-    this.queue = result.catch(() => undefined);
+    this.queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   }
   private async describe(args: Record<string, unknown>): Promise<unknown> {
@@ -138,7 +140,7 @@ export class LovelyCarveSession {
         done();
       }),
     );
-    child.stdout.on('data', (chunk: Buffer) => this.consume(this.decoder.write(chunk)));
+    child.stdout.on('data', (chunk: Buffer) => this.consume(chunk));
     child.stderr.on('data', (chunk: Buffer) => {
       this.diagnostics = (this.diagnostics + chunk.toString('utf8')).slice(-16_384);
     });
@@ -154,16 +156,27 @@ export class LovelyCarveSession {
     child.stdin.on('error', (error) => this.fail(new AppError('ENGINE_STDIN', error.message)));
     return child;
   }
-  private consume(chunk: string): void {
-    this.buffer += chunk;
-    while (this.buffer.includes('\n')) {
-      const end = this.buffer.indexOf('\n');
-      const line = this.buffer.slice(0, end);
-      this.buffer = this.buffer.slice(end + 1);
-      if (Buffer.byteLength(line) > maxLineBytes) {
+  private consume(chunk: Buffer): void {
+    for (let at = 0; !this.invalid && at < chunk.length; ) {
+      const newline = chunk.indexOf(10, at);
+      const end = newline < 0 ? chunk.length : newline;
+      this.bytes += end - at;
+      if (this.bytes > maxLineBytes) {
         this.invalidate('ENGINE_PROTOCOL', '引擎响应超过行长度限制');
         return;
       }
+      const fragment = chunk.subarray(at, end);
+      if (newline < 0) {
+        this.fragments.push(fragment);
+        return;
+      }
+      const frame = this.fragments.length
+        ? Buffer.concat([...this.fragments, fragment], this.bytes)
+        : fragment;
+      this.fragments = [];
+      this.bytes = 0;
+      at = end + 1;
+      const line = frame.toString('utf8');
       if (!line.trim()) continue;
       let response: Record<string, unknown>;
       try {
@@ -193,8 +206,6 @@ export class LovelyCarveSession {
         return;
       }
     }
-    if (Buffer.byteLength(this.buffer) > maxLineBytes)
-      this.invalidate('ENGINE_PROTOCOL', '引擎响应超过行长度限制');
   }
   private async send(
     command: string,
@@ -226,6 +237,8 @@ export class LovelyCarveSession {
   }
   private fail(error: Error): void {
     this.invalid = true;
+    this.fragments = [];
+    this.bytes = 0;
     for (const entry of this.pending.values()) {
       clearTimeout(entry.timer);
       entry.reject(error);

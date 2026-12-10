@@ -1,7 +1,4 @@
-import {
-  wiWorkerSourceHasIssue,
-  type WiWorkerDiagnostics,
-} from '../../../../packages/contracts/src/wininspect-worker';
+import { wiWorkerSourceHasIssue, type WiWorkerDiagnostics } from '@contracts';
 
 type Source = WiWorkerDiagnostics['sources'][number];
 export type DiagnosticStageFilter = 'all' | Source['stage'];

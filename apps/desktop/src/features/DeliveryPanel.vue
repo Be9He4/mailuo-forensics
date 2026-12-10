@@ -6,8 +6,7 @@ import {
   type DeliveryInfo,
   type DeliveryPage,
   type DeliverySection,
-  type TaskRecord,
-} from '../../../../packages/contracts/src/index';
+} from '@contracts';
 import { invoke, bridge } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import { formatDisplayTime } from '../lib/format';
@@ -173,12 +172,11 @@ function formatScalar(value: unknown): string {
     }
     return `${value.length} 项（见原始记录）`;
   }
-  const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined);
+  const entries = Object.entries(value as Record<string, unknown>).filter(
+    ([, v]) => v !== undefined,
+  );
   if (!entries.length) return '—';
-  if (
-    entries.length <= 4 &&
-    entries.every(([, v]) => v === null || typeof v !== 'object')
-  ) {
+  if (entries.length <= 4 && entries.every(([, v]) => v === null || typeof v !== 'object')) {
     return entries.map(([k, v]) => `${k}=${v}`).join(' · ');
   }
   return `${entries.length} 项字段（见原始记录）`;
@@ -210,13 +208,18 @@ function entryRows(entry: DeliveryEntry) {
         if (subVal && typeof subVal === 'object' && !Array.isArray(subVal)) continue;
         const compound = `${key}.${subKey}`;
         rows.push({
-          label: subFieldLabels[compound] ?? (key === 'sourceFingerprint' ? compound : (fieldLabels[subKey] ?? compound)),
+          label:
+            subFieldLabels[compound] ??
+            (key === 'sourceFingerprint' ? compound : (fieldLabels[subKey] ?? compound)),
           value: formatScalar(subVal),
           mono:
             monoFields.has(subKey) ||
-            ['sourceFingerprint.path', 'sourceFingerprint.device', 'sourceFingerprint.fileId', 'sourceFingerprint.capturedAt'].includes(
-              compound,
-            ),
+            [
+              'sourceFingerprint.path',
+              'sourceFingerprint.device',
+              'sourceFingerprint.fileId',
+              'sourceFingerprint.capturedAt',
+            ].includes(compound),
         });
       }
       continue;
@@ -273,7 +276,7 @@ async function load() {
   preview.value = undefined;
   if (!snap) return;
   try {
-    const result = await invoke<DeliveryPage>({
+    const result = await invoke({
       operation: 'delivery.page',
       caseId,
       snapshotId: snap.snapshotId,
@@ -293,7 +296,7 @@ async function prepare() {
   const g = generation;
   const caseId = store.activeCaseId;
   try {
-    const result = await invoke<DeliveryInfo>({ operation: 'delivery.prepare', caseId });
+    const result = await invoke({ operation: 'delivery.prepare', caseId });
     if (g !== generation || caseId !== store.activeCaseId) return;
     info.value = result;
     await load();
@@ -322,7 +325,7 @@ async function exportSummary() {
   try {
     const destination = await bridge.chooseDirectory();
     if (!destination || g !== generation || caseId !== store.activeCaseId) return;
-    const task = await invoke<TaskRecord>({
+    const task = await invoke({
       operation: 'delivery.export',
       caseId,
       snapshotId: snap.snapshotId,
@@ -400,14 +403,12 @@ async function exportSummary() {
               <span
                 :class="[
                   'tiny-dot',
-                  s === 'gaps' && info.counts[s] > 0
-                    ? 'amber'
-                    : info.counts[s] > 0
-                      ? ''
-                      : 'muted',
+                  s === 'gaps' && info.counts[s] > 0 ? 'amber' : info.counts[s] > 0 ? '' : 'muted',
                 ]"
               ></span>
-              {{ s === 'gaps' && info.counts[s] > 0 ? '需关注' : info.counts[s] > 0 ? '已记录' : '空' }}
+              {{
+                s === 'gaps' && info.counts[s] > 0 ? '需关注' : info.counts[s] > 0 ? '已记录' : '空'
+              }}
             </span>
           </button>
         </div>
@@ -447,7 +448,11 @@ async function exportSummary() {
             <div class="delivery-pager">
               <button class="button small" :disabled="page === 0" @click="turn(-1)">上一页</button>
               <span class="muted mono">第 {{ page + 1 }} 页 · 共 {{ preview.total }} 条</span>
-              <button class="button small" :disabled="(page + 1) * 50 >= preview.total" @click="turn(1)">
+              <button
+                class="button small"
+                :disabled="(page + 1) * 50 >= preview.total"
+                @click="turn(1)"
+              >
                 下一页
               </button>
             </div>

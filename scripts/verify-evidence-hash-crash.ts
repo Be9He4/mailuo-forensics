@@ -1,3 +1,4 @@
+import { applicationInputs } from './architecture-inputs';
 /** Process-exit tests at physical read and committed logical-hash boundaries. */
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
@@ -93,7 +94,7 @@ const inputs = await Promise.all(
     runner,
     'scripts/synthetic-fat12.ts',
     'scripts/verify-file-operations.ts',
-    'packages/application/src/index.ts',
+    ...applicationInputs,
     'packages/adapters/src/evidence-hash-journal.ts',
     'packages/adapters/src/sqlite.ts',
     'packages/modules/evidence/src/evidence-hash.ts',

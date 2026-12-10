@@ -10,7 +10,6 @@ import type {
   RecoveryPage,
   RecoveryPreview,
   RecoveryScan,
-  TaskRecord,
 } from '@contracts';
 import { bridge, invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
@@ -82,7 +81,7 @@ onScopeDispose(() => {
 
 function listScans() {
   return act(async () => {
-    const rows = await invoke<RecoveryHistoryRow[]>({
+    const rows = await invoke({
       operation: 'recovery.history',
       evidenceId: props.evidenceId,
     });
@@ -161,7 +160,7 @@ async function act(work: () => Promise<void>) {
 
 async function loadPage(history: (string | undefined)[]) {
   if (!scan.value) return;
-  results.value = await invoke<RecoveryPage>({
+  results.value = await invoke({
     operation: 'recovery.page',
     evidenceId: props.evidenceId,
     scanId: scan.value.scanId,
@@ -189,7 +188,7 @@ async function selectMode(value: RecoveryMode) {
 
 function refresh() {
   return act(async () => {
-    options.value = await invoke<RecoveryOptions>({
+    options.value = await invoke({
       operation: 'recovery.options',
       evidenceId: props.evidenceId,
     });
@@ -200,7 +199,7 @@ onMounted(refresh);
 
 function switchMode(value: RecoveryMode) {
   return act(async () => {
-    options.value = await invoke<RecoveryOptions>({
+    options.value = await invoke({
       operation: 'recovery.options',
       evidenceId: props.evidenceId,
     });
@@ -210,7 +209,7 @@ function switchMode(value: RecoveryMode) {
 
 async function startScan() {
   await act(async () => {
-    const result = await store.run<TaskRecord>({
+    const result = await store.run({
       operation: 'recovery.scan',
       evidenceId: props.evidenceId,
       mode: mode.value,
@@ -231,7 +230,7 @@ async function showPreview(item: RecoveryItem) {
   await act(async () => {
     if (!scan.value) return;
     preview.value = undefined;
-    const result = await invoke<RecoveryPreview>({
+    const result = await invoke({
       operation: 'recovery.preview',
       evidenceId: props.evidenceId,
       scanId: scan.value.scanId,
@@ -247,7 +246,7 @@ async function exportItem(item: RecoveryItem) {
     const destination = await bridge.chooseDirectory();
     if (!destination) return;
     exported.value = undefined;
-    const result = await store.run<TaskRecord>({
+    const result = await store.run({
       operation: 'recovery.export',
       evidenceId: props.evidenceId,
       scanId: scan.value.scanId,
@@ -262,7 +261,7 @@ async function exportItem(item: RecoveryItem) {
 watch(
   () => task.value?.state,
   async (state) => {
-    if (!state || state === 'running' || state === 'cancelling') return;
+    if (!state || ['queued', 'running', 'cancelling'].includes(state)) return;
     const completed = task.value;
     if (scanHistory.value) scanHistory.value = undefined;
     taskId.value = '';
@@ -282,27 +281,6 @@ watch(
   },
 );
 
-// Targeted task polling keeps pause/resume responsive without refreshing the whole workspace.
-watch(taskId, (id, _, onCleanup) => {
-  if (!id) return;
-  let timer: ReturnType<typeof setTimeout>;
-  let stopped = false;
-  onCleanup(() => {
-    stopped = true;
-    clearTimeout(timer);
-  });
-  async function poll() {
-    try {
-      const row = await invoke<TaskRecord>({ operation: 'tasks.get', taskId: id });
-      if (stopped) return;
-      store.observeTask(row);
-      if (['running', 'cancelling'].includes(row.state)) timer = setTimeout(poll, 100);
-    } catch (cause) {
-      if (!stopped) error.value = cause instanceof Error ? cause.message : String(cause);
-    }
-  }
-  void poll();
-});
 const hexLines = computed(
   () =>
     preview.value?.result.hex

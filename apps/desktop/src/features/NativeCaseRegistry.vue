@@ -83,28 +83,28 @@ async function refresh() {
   registry.value = undefined;
   errors.value = {};
   const selected = current.value;
-  async function fetch<T>(key: string, request: AppRequest, accept: (data: T) => void) {
+  async function fetch<const R extends AppRequest>(
+    key: string,
+    request: R,
+    accept: (data: import('@contracts').OperationResult<R>) => void,
+  ) {
     try {
-      const data = await invoke<T>(request);
+      const data = await invoke(request);
       if (valid()) accept(data);
     } catch (error) {
       if (valid()) errors.value[key] = String(error);
     }
   }
   await Promise.all([
-    fetch<NativeCaseRegistryItem[]>(
-      'registry',
-      { operation: 'cases.nativeList' },
-      (r) => (registry.value = r),
-    ),
+    fetch('registry', { operation: 'cases.nativeList' }, (r) => (registry.value = r)),
     selected &&
-      fetch<SessionImage[]>(
+      fetch(
         'images',
         { operation: 'evidence.nativeImages', evidenceId: selected.evidenceId },
         (r) => (images.value = r),
       ),
     selected?.state === 'loaded' &&
-      fetch<NativeLedgerSource[]>(
+      fetch(
         'ledger',
         { operation: 'cases.nativeEvidenceList', evidenceId: selected.evidenceId },
         (r) => (ledger.value = r),

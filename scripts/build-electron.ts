@@ -47,26 +47,43 @@ if (process.platform === 'win32' && process.arch === 'x64') {
 }
 
 const wechatName = process.platform === 'win32' ? 'mailuo-wechat-copy.exe' : 'mailuo-wechat-copy';
-const wechatSource = process.env.MAILUO_WECHAT_COPY_BUILD ?? '.work/wechat-copy/release/' + wechatName;
+const wechatSource =
+  process.env.MAILUO_WECHAT_COPY_BUILD ?? '.work/wechat-copy/release/' + wechatName;
 const wechatTarget = 'dist/native/' + wechatName;
 const helper = await lstat(wechatSource).catch((error: NodeJS.ErrnoException) => {
   if (error.code !== 'ENOENT' || process.env.MAILUO_WECHAT_COPY_BUILD) throw error;
   return undefined;
 });
 if (helper) {
-  if (!helper.isFile() || helper.isSymbolicLink()) throw new Error('微信副本解密工具必须是普通文件');
+  if (!helper.isFile() || helper.isSymbolicLink())
+    throw new Error('微信副本解密工具必须是普通文件');
   await mkdir(dirname(wechatTarget), { recursive: true });
   await copyFile(wechatSource, wechatTarget);
-  await copyFile('packages/adapters/native/wechat-copy/NOTICE.md', 'dist/native/wechat-copy-NOTICE.md');
-  await copyFile('third-party/LovelyCarve/src-tauri/vendor/sqlite-core/LICENSE', 'dist/native/wechat-copy-sqlite-core-LICENSE');
+  await copyFile(
+    'packages/adapters/native/wechat-copy/NOTICE.md',
+    'dist/native/wechat-copy-NOTICE.md',
+  );
+  await copyFile(
+    'third-party/LovelyCarve/src-tauri/vendor/sqlite-core/LICENSE',
+    'dist/native/wechat-copy-sqlite-core-LICENSE',
+  );
 } else {
   await unlink(wechatTarget).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
   });
 }
 
+const correlationWorker = await build({
+  entryPoints: ['packages/adapters/src/correlation-worker.ts'],
+  write: false,
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  target: 'node24',
+});
 await build({
   entryPoints: ['apps/desktop/electron/entry.ts'],
+  sourcemap: 'external',
   outfile: 'dist/main.cjs',
   bundle: true,
   platform: 'node',
@@ -74,11 +91,15 @@ await build({
   target: 'node24',
   external: ['electron'],
   // Source modules use import.meta.url; the CJS bundle locates native assets beside dist/main.cjs.
-  define: { 'import.meta.url': 'undefined' },
+  define: {
+    'import.meta.url': 'undefined',
+    MAILUO_CORRELATION_WORKER: JSON.stringify(correlationWorker.outputFiles[0].text),
+  },
   supported: { 'top-level-await': false },
 });
 await build({
   entryPoints: ['apps/desktop/electron/preload.ts'],
+  sourcemap: 'external',
   outfile: 'dist/preload.cjs',
   bundle: true,
   platform: 'node',

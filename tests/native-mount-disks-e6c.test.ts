@@ -168,7 +168,8 @@ it('decodes full u64 and u32 source fields without trusting rounded Numbers', ()
       nativeMountResponses['disks.list'].safeParse([{ ...wireDisk, sizeBytes: invalid }]).success,
     ).toBe(false);
   expect(
-    nativeMountResponses['disks.list'].safeParse([{ ...wireDisk, sectorSize: '4294967296' }]).success,
+    nativeMountResponses['disks.list'].safeParse([{ ...wireDisk, sectorSize: '4294967296' }])
+      .success,
   ).toBe(false);
   expect(() => requireWindowsMounts('linux')).toThrow(
     expect.objectContaining({ code: 'PLATFORM_UNSUPPORTED' }),

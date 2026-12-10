@@ -12,11 +12,10 @@ import { Search, RefreshCw, X } from '@lucide/vue';
 import type {
   NativeSearchHistoryRow,
   SearchRun,
-  SearchHistoryPage,
   SearchPage,
   SearchLocation,
   TaskRecord,
-} from '../../../../packages/contracts/src/index';
+} from '@contracts';
 import NativeExportResult from './evidence/NativeExportResult.vue';
 import { bridge, invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
@@ -95,7 +94,8 @@ function ticket() {
 
 const activeTask = computed(() =>
   store.workspace?.tasks.find(
-    (t) => t.evidenceId === props.evidenceId && ['running', 'cancelling'].includes(t.state),
+    (t) =>
+      t.evidenceId === props.evidenceId && ['queued', 'running', 'cancelling'].includes(t.state),
   ),
 );
 const running = computed(() => Boolean(activeTask.value));
@@ -105,7 +105,7 @@ const searching = computed(
       (t) =>
         t.evidenceId === props.evidenceId &&
         t.searchId &&
-        ['running', 'cancelling'].includes(t.state),
+        ['queued', 'running', 'cancelling'].includes(t.state),
     ) ?? false,
 );
 const unlocking = computed(
@@ -114,7 +114,7 @@ const unlocking = computed(
       (t) =>
         t.evidenceId === props.evidenceId &&
         t.unlock &&
-        ['running', 'cancelling'].includes(t.state),
+        ['queued', 'running', 'cancelling'].includes(t.state),
     ) ?? false,
 );
 
@@ -164,7 +164,7 @@ async function nativeAction(work: (current: () => boolean) => Promise<void>) {
 function nativeHistory() {
   return nativeAction(async (current) => {
     nativeRows.value = undefined;
-    const rows = await invoke<NativeSearchHistoryRow[]>({
+    const rows = await invoke({
       operation: 'searches.nativeHistory',
       evidenceId: props.evidenceId,
     });
@@ -176,7 +176,7 @@ function exportCsv(searchId: string) {
   return nativeAction(async (current) => {
     const destination = await bridge.chooseExportFile('search.csv');
     if (!destination || !current()) return;
-    const task = await store.run<TaskRecord>({
+    const task = await store.run({
       operation: 'searches.export',
       evidenceId: props.evidenceId,
       searchId,
@@ -217,7 +217,7 @@ async function history(current: () => boolean, index = 0) {
   const request = ++historyRequest;
   historyBusy.value = true;
   try {
-    const records = await invoke<SearchHistoryPage>({
+    const records = await invoke({
       operation: 'searches.historyPage',
       evidenceId: props.evidenceId,
       page: index,
@@ -252,7 +252,7 @@ async function loadPage() {
   loading.value = true;
   error.value = '';
   try {
-    const value = await invoke<SearchPage>({
+    const value = await invoke({
       operation: 'searches.page',
       pageSize: 50,
       searchId: id,
@@ -270,7 +270,11 @@ async function loadPage() {
 }
 
 async function loadFinished(task: TaskRecord, applies: () => boolean) {
-  if (!applies() || ['running', 'cancelling'].includes(task.state) || lastLoaded === task.id)
+  if (
+    !applies() ||
+    ['queued', 'running', 'cancelling'].includes(task.state) ||
+    lastLoaded === task.id
+  )
     return;
   lastLoaded = task.id;
   await history(applies);
@@ -287,7 +291,7 @@ async function start(record?: SearchRun) {
   rememberNativeSearch();
   loading.value = true;
   try {
-    const task = await invoke<TaskRecord>({
+    const task = await invoke({
       operation: 'searches.start',
       volumeKey: props.volumeKey,
       evidenceId: props.evidenceId,
@@ -331,7 +335,7 @@ async function locate(hit: string, action: SearchHitAction) {
   loading.value = true;
   error.value = '';
   try {
-    const value = await invoke<SearchLocation>({
+    const value = await invoke({
       operation: 'searches.locate',
       searchId: active.value,
       hit,
@@ -398,7 +402,8 @@ watch(
   () => store.workspace?.tasks.find((t) => t.id === active.value)?.state,
   async () => {
     const task = store.workspace?.tasks.find((t) => t.id === active.value);
-    if (!task || ['running', 'cancelling'].includes(task.state) || lastLoaded === task.id) return;
+    if (!task || ['queued', 'running', 'cancelling'].includes(task.state) || lastLoaded === task.id)
+      return;
     const applies = ticket();
     try {
       await loadFinished(task, applies);
@@ -564,7 +569,12 @@ watch(
                 {{ props.selectedNodeIds.has(hit.nodeId) ? '已加入' : '加批量' }}
               </button>
               <InvestigationAdd
-                :target="{ kind: 'search-hit', evidenceId: props.evidenceId, searchId: active, hit: hit.id }"
+                :target="{
+                  kind: 'search-hit',
+                  evidenceId: props.evidenceId,
+                  searchId: active,
+                  hit: hit.id,
+                }"
                 compact
                 :disabled="running || loading || props.busy"
               />

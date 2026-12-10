@@ -1,3 +1,4 @@
+import type { NativeReply as Reply } from '@domain/native-result';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open as openFile } from 'node:fs/promises';
@@ -169,13 +170,15 @@ export async function runRaidCrypto(
         await withOptions(action.options, sources, (options) =>
           rootCall('filevault get', { options }),
         ),
-      );
+      ) satisfies Reply<typeof action.operation>;
     case 'bitlocker.scanVmks': {
       return withFileSource(sources.get(action.memoryEvidenceId)!, (memoryPath) =>
         scanNativeVmks(
-          (args) => rootCall('bitlocker vmks scan', args), action.partitionId, memoryPath,
+          (args) => rootCall('bitlocker vmks scan', args),
+          action.partitionId,
+          memoryPath,
         ),
-      );
+      ) satisfies Reply<typeof action.operation>;
     }
     case 'encryptedVolumes.unlock': {
       const kind = 'encrypted-unlocked';
@@ -210,14 +213,14 @@ export async function runRaidCrypto(
           encrypted: { scheme, sourceOffset, sourceLength, volumeKey },
         }),
       });
-      return result;
+      return result satisfies Reply<typeof action.operation>;
     }
     case 'shadowCopies.list': {
       const bundle = await sessionFor('shadow-copy', true);
       return checked(
         shadowCopies,
         await call(bundle.session, 'shadow-copies list', { imageId: bundle.parent!.id }),
-      );
+      ) satisfies Reply<typeof action.operation>;
     }
     case 'shadowCopies.open': {
       const kind = 'shadow-copy';
@@ -245,7 +248,7 @@ export async function runRaidCrypto(
         view: view(kind, image, `卷影副本 ${origin.partitionId} / ${origin.index}`, { shadowCopy }),
       };
       activate(kind, bundle, selected);
-      return image;
+      return image satisfies Reply<typeof action.operation>;
     }
     case 'bitlocker.unlockVmk': {
       const kind = 'bitlocker-unlocked';
@@ -275,7 +278,7 @@ export async function runRaidCrypto(
         selectedVolume: `part:${action.partitionId}`,
         view: view(kind, bundle.parent!, `BitLocker 明文分区 ${action.partitionId}`),
       });
-      return result;
+      return result satisfies Reply<typeof action.operation>;
     }
     case 'raid.detect':
     case 'raid.assemble': {
@@ -337,7 +340,7 @@ export async function runRaidCrypto(
           '阵列字节数不符',
         );
         activate(kind, bundle, selected);
-        return report;
+        return report satisfies Reply<typeof action.operation>;
       }
       const report = checked(
         raidStack,
@@ -369,7 +372,7 @@ export async function runRaidCrypto(
         }
       }
       if (bundle.views.length) activate(kind, bundle, bundle.views[0]!);
-      return report;
+      return report satisfies Reply<typeof action.operation>;
     }
   }
 }

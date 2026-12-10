@@ -83,7 +83,7 @@ export class WindowsCollector implements CollectorPort {
       });
       const stop = () => {
         if (child.pid && child.exitCode === null && child.signalCode === null && !stopping)
-          stopping = new Promise<void>((done, reject) =>
+          stopping = new Promise<void>((done) =>
             execFile(
               'taskkill',
               ['/PID', String(child.pid), '/T', '/F'],

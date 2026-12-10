@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { ref, computed, watch, onBeforeUnmount, onMounted } from 'vue';
-import type { RichPreviewInfo, TaskRecord } from '../../../../packages/contracts/src/index';
+import { ref, computed, watch, onBeforeUnmount, onDeactivated, inject, type Ref } from 'vue';
+import type { RichPreviewInfo, TaskRecord } from '@contracts';
 import { invoke } from '../lib/bridge';
-const props = defineProps<{ evidenceId: string; path: string; revision: number }>();
+declare const __OMITTED_RICH_EXTENSIONS__: readonly string[];
+const props = defineProps<{ evidenceId: string; path: string; revision: number; name?: string }>();
+const omittedExtension = computed(() => {
+  const extension = /\.([^.]+)$/.exec(info.value?.name ?? props.name ?? '')?.[1].toLowerCase();
+  return extension && __OMITTED_RICH_EXTENSIONS__.includes(extension) ? extension : undefined;
+});
 const info = ref<RichPreviewInfo>(),
   busy = ref(false),
   error = ref(''),
   task = ref<TaskRecord>(),
   frame = ref<HTMLIFrameElement>(),
   nonce = ref('');
+const theme = inject<Ref<'dark' | 'light'>>('workspaceTheme', ref('dark'));
+let feedback: MessagePort | undefined;
 let generation = 0,
   lease: { caseId: string; id: string } | undefined;
 const frameUrl = computed(() =>
@@ -16,12 +23,14 @@ const frameUrl = computed(() =>
 );
 async function close() {
   generation++;
+  feedback?.close();
+  feedback = undefined;
   info.value = undefined;
   busy.value = false;
   task.value = undefined;
   const old = lease;
+  lease = undefined;
   if (old) await invoke({ operation: 'files.richRelease', caseId: old.caseId, previewId: old.id });
-  if (lease === old) lease = undefined;
 }
 watch(
   () => [props.evidenceId, props.path, props.revision],
@@ -32,17 +41,18 @@ watch(
   { flush: 'sync' },
 );
 async function prepare() {
+  const g = generation + 1;
   try {
     await close();
   } catch (e) {
     error.value = String(e);
     return;
   }
-  const g = generation;
+  if (generation !== g) return;
   busy.value = true;
   error.value = '';
   try {
-    const created = await invoke<TaskRecord & { previewId: string }>({
+    const created = await invoke({
       operation: 'files.richPrepare',
       evidenceId: props.evidenceId,
       path: props.path,
@@ -59,7 +69,7 @@ async function prepare() {
     lease = { caseId: created.caseId, id: created.previewId };
     task.value = created;
     while (g === generation) {
-      const current = await invoke<TaskRecord | null>({
+      const current = await invoke({
         operation: 'tasks.get',
         taskId: created.id,
       });
@@ -81,7 +91,7 @@ async function prepare() {
       }
       if (!['running', 'cancelling'].includes(current.state))
         throw new Error(current.error ?? `预览任务${current.state}`);
-      await new Promise((done) => setTimeout(done, 100));
+      await new Promise((done) => setTimeout(done, 400));
     }
   } catch (e) {
     if (g === generation) {
@@ -92,29 +102,33 @@ async function prepare() {
     if (g === generation) busy.value = false;
   }
 }
-function message(event: MessageEvent) {
-  if (
-    event.source !== frame.value?.contentWindow ||
-    event.origin !== 'mailuo-preview://app' ||
-    event.data?.nonce !== nonce.value
-  )
-    return;
-  if (event.data.kind === 'mailuo-rich-ready' && info.value)
-    frame.value?.contentWindow?.postMessage(
-      {
-        kind: 'mailuo-rich-open',
-        nonce: nonce.value,
-        size: info.value.size,
-        url: `mailuo-preview://content/${info.value.id}/${encodeURIComponent(info.value.name)}`,
-      },
-      'mailuo-preview://app',
-    );
-  if (event.data.kind === 'mailuo-rich-error')
-    error.value = String(event.data.message).slice(0, 2000);
+function openFrame() {
+  const target = frame.value?.contentWindow;
+  if (!target || !info.value) return;
+  feedback?.close();
+  const channel = new MessageChannel(),
+    g = generation;
+  feedback = channel.port1;
+  feedback.onmessage = (event) => {
+    if (g === generation && typeof event.data === 'string') error.value = event.data.slice(0, 2000);
+  };
+  target.postMessage(
+    {
+      kind: 'mailuo-rich-open',
+      theme: theme.value,
+      nonce: nonce.value,
+      size: info.value.size,
+      url: `mailuo-preview://content/${info.value.id}/${encodeURIComponent(info.value.name)}`,
+    },
+    'mailuo-preview://app',
+    [channel.port2],
+  );
 }
-onMounted(() => window.addEventListener('message', message));
+watch(theme, (value) => feedback?.postMessage(value));
+onDeactivated(() => {
+  void close().catch(() => {});
+});
 onBeforeUnmount(() => {
-  window.removeEventListener('message', message);
   void close().catch(() => {});
 });
 </script>
@@ -123,7 +137,10 @@ onBeforeUnmount(() => {
     <p>
       按文件原类型预览。渲染器与资源均在本机，内容来自核验后的临时副本；关闭或切换文件时释放。导出文件沿用上方案件导出入口。
     </p>
-    <button class="button" :disabled="busy" @click="prepare">准备原类型预览</button>
+    <p v-if="omittedExtension" role="status">
+      当前构建未包含 .{{ omittedExtension }} 的离线渲染模块，请使用完整预览构建。
+    </p>
+    <button v-else class="button" :disabled="busy" @click="prepare">准备原类型预览</button>
     <button class="button" v-if="busy || info" @click="close().catch((e) => (error = String(e)))">
       {{ busy ? '取消预览准备' : '关闭原类型预览' }}
     </button>
@@ -133,12 +150,13 @@ onBeforeUnmount(() => {
       <p class="rich-info">
         {{ info.name }} · {{ info.size }} 字节 · 副本 SHA-256 {{ info.sha256 }}
       </p>
-      <p v-if="info.size === '0'">空文件，无可渲染内容。</p>
+      <p v-if="!omittedExtension && info.size === '0'">空文件，无可渲染内容。</p>
       <iframe
-        v-else
+        v-else-if="!omittedExtension"
         ref="frame"
         :key="info.id"
         :src="frameUrl"
+        @load="openFrame"
         title="原类型文件预览"
         sandbox="allow-scripts allow-same-origin allow-forms"
       />

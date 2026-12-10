@@ -6,7 +6,6 @@ import {
   providerLabels,
   type AssistantBatch,
   type AssistantConfig,
-  type AssistantDocument,
   type AssistantKind,
   type AssistantPreview,
   type AssistantRow,
@@ -48,11 +47,7 @@ async function act(f: () => Promise<void>) {
 }
 function load() {
   return act(async () => {
-    const data = await invoke<{
-      config: AssistantConfig;
-      rows: AssistantRow[];
-      batches: AssistantBatch[];
-    }>({ operation: 'assistant.get', caseId: props.caseId });
+    const data = await invoke({ operation: 'assistant.get', caseId: props.caseId });
     config.value = data.config;
     redact.value = data.config.provider === 'remote-openai-optin';
     rows.value = data.rows;
@@ -96,7 +91,7 @@ function generate() {
       const token =
         p.provider === 'remote-openai-optin'
           ? (
-              await invoke<{ token: string }>({
+              await invoke({
                 operation: 'assistant.confirm',
                 caseId: props.caseId,
                 previewId: p.id,
@@ -105,7 +100,7 @@ function generate() {
             ).token
           : undefined;
       if (!active) return;
-      const next = await invoke<AssistantBatch>({
+      const next = await invoke({
         operation: 'assistant.generate',
         caseId: props.caseId,
         previewId: p.id,
@@ -125,14 +120,17 @@ async function stopGeneration() {
   const id = cancelId.value;
   cancelId.value = '';
   if (!id || id !== running.value) return;
-  try { await invoke({ operation: 'assistant.cancel', caseId: props.caseId, previewId: id }); }
-  catch (cause) { if (active) error.value = cause; }
+  try {
+    await invoke({ operation: 'assistant.cancel', caseId: props.caseId, previewId: id });
+  } catch (cause) {
+    if (active) error.value = cause;
+  }
 }
 function review(id: string, decision: 'accepted' | 'rejected') {
   const item = batch.value?.items.find((i) => i.id === id);
   if (!item) return;
   return act(async () => {
-    const doc = await invoke<AssistantDocument>({
+    const doc = await invoke({
       operation: 'assistant.review',
       caseId: props.caseId,
       draftId: id,
@@ -210,9 +208,7 @@ const categories = { basket: '调查篮', correlation: '关联', note: '笔记',
       >
         {{ preview.provider === 'remote-openai-optin' ? '复核外发载荷' : '生成草稿' }}
       </button>
-      <button v-if="running" class="button" @click="cancelId = running">
-        取消生成
-      </button>
+      <button v-if="running" class="button" @click="cancelId = running">取消生成</button>
     </section>
     <p v-if="message" role="status">{{ message }}</p>
     <section v-if="batch" class="review">
@@ -275,11 +271,7 @@ const categories = { basket: '调查篮', correlation: '关联', note: '笔记',
               @click="review(item.id, 'accepted')"
             >
               采纳为调查笔记</button
-            ><button
-              class="button"
-              :disabled="readOnly || busy"
-              @click="rejectId = item.id"
-            >
+            ><button class="button" :disabled="readOnly || busy" @click="rejectId = item.id">
               拒绝草稿
             </button>
           </div> </template
@@ -307,11 +299,27 @@ const categories = { basket: '调查篮', correlation: '关联', note: '笔记',
         >
       </article>
     </section>
-    <UiDialog v-if="cancelId" title="取消本次生成？" danger confirm-label="确认取消" @dismiss="cancelId = ''" @confirm="stopGeneration">
+    <UiDialog
+      v-if="cancelId"
+      title="取消本次生成？"
+      danger
+      confirm-label="确认取消"
+      @dismiss="cancelId = ''"
+      @confirm="stopGeneration"
+    >
       <template #description>请求将停止；已发送的内容不能撤回。已保存的草稿保持不变。</template>
     </UiDialog>
-    <UiDialog v-if="rejectId" title="拒绝这条草稿？" danger confirm-label="确认拒绝"
-      @dismiss="rejectId = ''" @confirm="review(rejectId, 'rejected'); rejectId = ''">
+    <UiDialog
+      v-if="rejectId"
+      title="拒绝这条草稿？"
+      danger
+      confirm-label="确认拒绝"
+      @dismiss="rejectId = ''"
+      @confirm="
+        review(rejectId, 'rejected');
+        rejectId = '';
+      "
+    >
       <template #description>草稿将标为已拒绝，不能再采纳为调查笔记。原记录保持不变。</template>
     </UiDialog>
     <UiDialog

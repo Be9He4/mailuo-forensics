@@ -22,7 +22,7 @@ async function open() {
   loading.value = true;
   dialog.value?.showModal();
   try {
-    const value = await invoke<DirStats>({
+    const value = await invoke({
       operation: 'files.dirStats',
       evidenceId: props.evidenceId,
       path: props.path,

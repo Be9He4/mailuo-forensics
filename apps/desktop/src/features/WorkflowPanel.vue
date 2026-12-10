@@ -6,14 +6,14 @@ import {
   workflowLabels,
   type AcquisitionRecord,
   type EvidenceRecord,
-  type TaskRecord,
   type WorkflowInput,
   type WorkflowRun,
   type WorkflowStep,
   type WorkflowTemplate,
 } from '@contracts';
 import { formatDisplayTime } from '../lib/format';
-import { invoke } from '../lib/bridge';
+import { activityRefresh } from '../lib/activity-refresh';
+import { bridge, onEvent, invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import UiDialog from '../ui/UiDialog.vue';
 
@@ -55,9 +55,19 @@ const stateLabel: Record<WorkflowStep['state'], string> = {
   cancelled: '已取消',
 };
 const artifactLabels: Record<string, string> = {
-  evidence:'检材',platform:'平台识别',index:'文件索引','source-sha256':'源文件 SHA-256',timeline:'时间线',
-  'wi-report':'原始采集报告','wi-analysis':'离线研判',correlation:'跨来源关联','report-draft':'调查草稿',
-  'wechat-candidates':'数据库候选','wechat-copy':'分析副本','wechat-statistics':'微信记录统计','investigation-item':'调查篮引用',
+  evidence: '检材',
+  platform: '平台识别',
+  index: '文件索引',
+  'source-sha256': '源文件 SHA-256',
+  timeline: '时间线',
+  'wi-report': '原始采集报告',
+  'wi-analysis': '离线研判',
+  correlation: '跨来源关联',
+  'report-draft': '调查草稿',
+  'wechat-candidates': '数据库候选',
+  'wechat-copy': '分析副本',
+  'wechat-statistics': '微信记录统计',
+  'investigation-item': '调查篮引用',
 };
 const explanations = {
   triage: '只读打开 → 识别平台 → 建立索引 → 源文件校验 → NTFS 时间线',
@@ -71,28 +81,29 @@ const canStart = computed(
     Boolean(template.value === 'windows-report' ? chosenReport.value : chosenEvidence.value) &&
     (template.value !== 'wechat' || !key.value || /^[a-f\d]{64}$/i.test(key.value)),
 );
-let timer: ReturnType<typeof setInterval> | undefined;
-let disposed = false,
-  reading = false;
+
+let disposed = false;
 async function refresh() {
-  if (reading || disposed || !props.caseId) return;
-  reading = true;
+  if (disposed || !props.caseId) return;
   try {
-    const found = await invoke<WorkflowRun[]>({ operation: 'workflow.list', caseId: props.caseId });
+    const found = await invoke({ operation: 'workflow.list', caseId: props.caseId });
     if (!disposed) runs.value = found;
   } catch (e) {
     if (!disposed) error.value = e;
-  } finally {
-    reading = false;
   }
 }
-onMounted(() => {
-  void refresh();
-  timer = setInterval(() => void refresh(), 900);
+const updates = activityRefresh(
+  refresh,
+  () => !bridge.onEvent && runs.value.some((run) => run.state === 'running'),
+);
+const unsubscribe = onEvent((kind) => {
+  if (kind === 'workflow.updated') updates.invalidate();
 });
+onMounted(updates.invalidate);
 onScopeDispose(() => {
   disposed = true;
-  clearInterval(timer);
+  updates.stop();
+  unsubscribe();
   key.value = '';
 });
 
@@ -114,7 +125,7 @@ async function start() {
             key: secret ? { kind: 'raw', value: secret, preset: preset.value } : undefined,
           };
   try {
-    const result = await invoke<{ runId: string; task: TaskRecord }>({
+    const result = await invoke({
       operation: 'workflow.start',
       caseId: props.caseId,
       input,
@@ -122,7 +133,7 @@ async function start() {
     store.observeTask(result.task);
     confirmCancel.value = false;
     selection.value = result.runId;
-    await refresh();
+    updates.invalidate();
   } catch (e) {
     error.value = e;
   } finally {
@@ -133,12 +144,12 @@ async function cancel() {
   if (cancelling.value || !detail.value) return;
   cancelling.value = true;
   try {
-    const task = await invoke<TaskRecord>({
+    const task = await invoke({
       operation: 'tasks.cancel',
       taskId: detail.value.taskId,
     });
     store.observeTask(task);
-    await refresh();
+    updates.invalidate();
   } catch (e) {
     error.value = e;
   } finally {
@@ -165,7 +176,8 @@ async function cancel() {
       >
       <label v-if="template === 'windows-report'"
         >已导入报告
-        <select class="input"
+        <select
+          class="input"
           aria-label="已导入报告"
           :value="chosenReport"
           @change="reportId = ($event.target as HTMLSelectElement).value"
@@ -178,7 +190,8 @@ async function cancel() {
       </label>
       <label v-else
         >检材
-        <select class="input"
+        <select
+          class="input"
           aria-label="检材"
           :value="chosenEvidence"
           @change="evidenceId = ($event.target as HTMLSelectElement).value"
@@ -189,7 +202,8 @@ async function cancel() {
       </label>
       <template v-if="template === 'wechat'">
         <label
-          >数据库密钥（可选）<input class="input"
+          >数据库密钥（可选）<input
+            class="input"
             v-model="key"
             type="password"
             autocomplete="off"
@@ -203,7 +217,11 @@ async function cancel() {
           </select></label
         >
         <label
-          >入篮关键词<input class="input" v-model="keyword" maxlength="256" placeholder="留空则不自动入篮"
+          >入篮关键词<input
+            class="input"
+            v-model="keyword"
+            maxlength="256"
+            placeholder="留空则不自动入篮"
         /></label>
       </template>
       <button class="button primary" :disabled="!canStart"><Play :size="14" />启动工作流</button>
@@ -211,7 +229,15 @@ async function cancel() {
     </form>
     <UiOperationError v-if="error" :cause="error" />
     <div v-if="shown.length" class="workflow-runs">
-      <button v-for="run in shown" :key="run.id" class="workflow-run" @click="confirmCancel = false; selection = run.id">
+      <button
+        v-for="run in shown"
+        :key="run.id"
+        class="workflow-run"
+        @click="
+          confirmCancel = false;
+          selection = run.id;
+        "
+      >
         <span
           ><b>{{ workflowLabels[run.template] }}</b
           ><small>{{ formatDisplayTime(run.createdAt) }}</small></span
@@ -263,8 +289,17 @@ async function cancel() {
         </button>
         <button class="button" @click="selection = ''">关闭</button>
       </div>
-      <UiDialog v-if="confirmCancel && detail.state === 'running'" title="停止本次工作流？" danger confirm-label="确认取消"
-        @dismiss="confirmCancel = false" @confirm="confirmCancel = false; cancel()">
+      <UiDialog
+        v-if="confirmCancel && detail.state === 'running'"
+        title="停止本次工作流？"
+        danger
+        confirm-label="确认取消"
+        @dismiss="confirmCancel = false"
+        @confirm="
+          confirmCancel = false;
+          cancel();
+        "
+      >
         <template #description>已完成的步骤保留，后续步骤不再执行。</template>
       </UiDialog>
     </UiDialog>

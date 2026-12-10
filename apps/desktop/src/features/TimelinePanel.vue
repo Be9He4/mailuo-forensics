@@ -6,12 +6,11 @@ import { computed, onScopeDispose, ref, watch } from 'vue';
 import type {
   FileRecord,
   Preview,
-  TaskRecord,
   TimelineFilter,
   TimelinePage,
   TimelineStatus,
   UsnPage,
-} from '../../../../packages/contracts/src/index';
+} from '@contracts';
 import { bridge, invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 import UiCallout from '../ui/UiCallout.vue';
@@ -34,7 +33,11 @@ const usnColumns: DataTableColumn[] = [
   { key: 'ref', label: '历史引用' },
 ];
 
-const props = defineProps<{ evidenceId: string; active: boolean; landing?: SynthesisNativeEvent }>();
+const props = defineProps<{
+  evidenceId: string;
+  active: boolean;
+  landing?: SynthesisNativeEvent;
+}>();
 const emit = defineEmits<{ locate: [node: FileRecord, preview?: Preview] }>();
 const store = useWorkspace();
 const tab = ref('events');
@@ -100,7 +103,7 @@ async function act(run: (ticket: number) => Promise<void>) {
   }
 }
 async function loadEvents(index: number, query: TimelineFilter, ticket: number) {
-  const result = await invoke<TimelinePage>({
+  const result = await invoke({
     operation: 'timeline.page',
     evidenceId: props.evidenceId,
     filter: { ...query },
@@ -114,7 +117,7 @@ async function loadEvents(index: number, query: TimelineFilter, ticket: number) 
 }
 function refresh() {
   return act(async (ticket) => {
-    const value = await invoke<TimelineStatus>({
+    const value = await invoke({
       operation: 'timeline.status',
       evidenceId: props.evidenceId,
     });
@@ -164,7 +167,7 @@ async function startTask(operation: 'timeline.build' | 'timeline.export') {
         destination: output,
       } as const;
     }
-    const result = await store.run<TaskRecord>(request);
+    const result = await store.run(request);
     if (!result) throw new Error(store.error);
     if (!disposed) taskId.value = result.id;
   });
@@ -191,7 +194,7 @@ watch(
 );
 function goToSource(nodeId: string) {
   return act(async (ticket) => {
-    const result = await invoke<{ node: FileRecord; preview?: Preview }>({
+    const result = await invoke({
       operation: 'timeline.locate',
       evidenceId: props.evidenceId,
       nodeId,
@@ -201,7 +204,7 @@ function goToSource(nodeId: string) {
 }
 function loadJournal(history: (string | undefined)[] = [undefined]) {
   return act(async (ticket) => {
-    const result = await invoke<UsnPage>({
+    const result = await invoke({
       operation: 'timeline.usn',
       evidenceId: props.evidenceId,
       volume: volume.value,
@@ -323,10 +326,22 @@ watch(
 
       <section v-if="landing" class="notice" aria-label="已定位时间线事件">
         <strong>已定位时间线事件</strong>
-        <p v-if="landing.kind === 'plugin'">插件投影{{ landing.runId ? ' · 运行 ' + landing.runId : '' }}</p>
+        <p v-if="landing.kind === 'plugin'">
+          插件投影{{ landing.runId ? ' · 运行 ' + landing.runId : '' }}
+        </p>
         <p>{{ landing.action }} · {{ landing.content }}</p>
-        <p class="mono">{{ landing.source }} · {{ landing.sourceId }} · {{ landing.originalTime ?? landing.epochSeconds }}</p>
-        <button v-if="landing.nodeId && !landing.deleted" class="button small" :disabled="busy" @click="goToSource(landing.nodeId)">定位来源文件</button>
+        <p class="mono">
+          {{ landing.source }} · {{ landing.sourceId }} ·
+          {{ landing.originalTime ?? landing.epochSeconds }}
+        </p>
+        <button
+          v-if="landing.nodeId && !landing.deleted"
+          class="button small"
+          :disabled="busy"
+          @click="goToSource(landing.nodeId)"
+        >
+          定位来源文件
+        </button>
       </section>
       <template v-if="events && !running">
         <UiDataTable :columns="timelineColumns" wrap-class="timeline-scroll">
@@ -354,8 +369,15 @@ watch(
               </td>
               <td>
                 <InvestigationAdd
-                  :target="{ kind: 'timeline-event', evidenceId, eventId: event.id, epochSeconds: event.epochSeconds, eventKind: event.kind }"
-                  :disabled="busy" compact
+                  :target="{
+                    kind: 'timeline-event',
+                    evidenceId,
+                    eventId: event.id,
+                    epochSeconds: event.epochSeconds,
+                    eventKind: event.kind,
+                  }"
+                  :disabled="busy"
+                  compact
                 />
                 <button
                   v-if="event.nodeId && !event.deleted"

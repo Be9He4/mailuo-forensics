@@ -99,7 +99,10 @@ try {
     .getByRole('button', { name: /^原报告发现 · 1/ })
     .click();
   await page.getByText('原报告保存的发现', { exact: true }).waitFor();
-  await page.locator('.report-sections').getByRole('button', { name: /^时间线 · 1/ }).click();
+  await page
+    .locator('.report-sections')
+    .getByRole('button', { name: /^时间线 · 1/ })
+    .click();
   await page.getByText('原报告保存的时间线', { exact: true }).waitFor();
   checks.push('固定参考时钟、规则版本和双 SHA-256 可见；派生发现／时间线独立，原报告发现仍可浏览');
 

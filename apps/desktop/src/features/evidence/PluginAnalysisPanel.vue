@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref } from 'vue';
 import type {
-  CaseRuntime,
   DetectedOs,
   DetectedPlatform,
   FileRecord,
@@ -50,12 +49,12 @@ async function run(action: 'runtime' | 'open' | 'evidence.detectOs' | 'evidence.
   error.value = '';
   try {
     if (action === 'runtime') {
-      const r = await invoke<CaseRuntime>({ operation: 'cases.runtime', caseId: props.caseId });
+      const r = await invoke({ operation: 'cases.runtime', caseId: props.caseId });
       if (!current()) return;
       runtime.value = r.native.find((item) => item.evidenceId === base.evidenceId);
       if (!runtime.value) throw new Error('未找到此检材的原生案件状态。');
     } else if (action === 'open') {
-      const r = await invoke<NativeCaseRuntime>({
+      const r = await invoke({
         operation: 'cases.nativeOpen',
         caseId: props.caseId,
         ...base,
@@ -66,15 +65,15 @@ async function run(action: 'runtime' | 'open' | 'evidence.detectOs' | 'evidence.
       }
     } else {
       if (action === 'evidence.detectOs') {
-        const r = await invoke<DetectedOs>({ operation: action, ...base });
+        const r = await invoke({ operation: action, ...base });
         if (!current()) return;
         os.value = r;
       } else {
-        const r = await invoke<DetectedPlatform>({ operation: action, ...base });
+        const r = await invoke({ operation: action, ...base });
         if (!current()) return;
         platform.value = r;
       }
-      const r = await invoke<PluginSystems>({ operation: 'plugins.systems', ...base });
+      const r = await invoke({ operation: 'plugins.systems', ...base });
       if (current()) systems.value = r;
     }
   } catch (reason) {

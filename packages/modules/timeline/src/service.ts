@@ -9,7 +9,7 @@ import type {
   SynthesisLink,
 } from '@contracts';
 import { invariant } from '@domain/errors';
-import { correlate, type CorrelationObject } from '../../investigation/src/correlation';
+import type { CorrelationObject } from '@domain/correlation-object';
 import { selectEvents, timelineCsv } from './projection';
 
 type Input = {
@@ -19,6 +19,8 @@ type Input = {
   warnings: string[];
 };
 type State = {
+  filtered?: { key: string; value: ReturnType<typeof selectEvents> };
+  calculating?: AbortController;
   snapshot: SynthesisSnapshot;
   input: Input;
   run?: {
@@ -30,31 +32,106 @@ type State = {
   index: Map<string, SynthesisEvent>;
 };
 type Request<O extends SynthesisRequest['operation']> = Extract<SynthesisRequest, { operation: O }>;
-const serialize = (v: unknown) => JSON.stringify(v) + '\n';
+// Only collections grow with the snapshot. Stream their elements (including result sources).
+function* jsonArray<T>(
+  items: Iterable<T>,
+  encode: (item: T) => Iterable<string> = (item) => [JSON.stringify(item)],
+) {
+  yield '[';
+  let first = true;
+  for (const item of items) {
+    if (!first) yield ',';
+    first = false;
+    yield* encode(item);
+  }
+  yield ']';
+}
+function* timelineJson(
+  snapshot: SynthesisSnapshot,
+  filter: Request<'synthesis.export'>['filter'],
+  unmerged: number,
+  items: SynthesisEvent[],
+) {
+  yield JSON.stringify({ version: 1, snapshot, filter, unmerged }).slice(0, -1) + ',"events":';
+  yield* jsonArray(items);
+  yield '}\n';
+}
+function* correlationJson(state: State, run: NonNullable<State['run']>) {
+  yield JSON.stringify({
+    version: 1,
+    engine: 'ex02/1',
+    snapshot: state.snapshot,
+    run: run.detail,
+    includeNotes: run.includeNotes,
+  }).slice(0, -1) + ',"input":{"objects":';
+  function* included<T extends { human?: boolean }>(xs: T[]) {
+    for (const x of xs) if (run.includeNotes || !x.human) yield x;
+  }
+  yield* jsonArray(included(state.input.objects));
+  yield ',"events":';
+  yield* jsonArray(included(state.input.events));
+  yield '},"results":';
+  yield* jsonArray(run.results, function* (result) {
+    yield '{';
+    let first = true;
+    for (const [key, value] of Object.entries(result)) {
+      if (value === undefined) continue;
+      yield (first ? '' : ',') + JSON.stringify(key) + ':';
+      first = false;
+      if (key === 'sources') yield* jsonArray(result.sources);
+      else yield JSON.stringify(value);
+    }
+    yield '}';
+  });
+  yield '}\n';
+}
 
 export class SynthesisService {
   // The fixed inputs are session-local. Export is explicit and only creates new artifacts.
+  private readonly captures = new Map<string, symbol>();
   private readonly states = new Map<string, State>();
   constructor(
     private readonly ports: {
+      correlate(
+        objects: CorrelationObject[],
+        events: SynthesisEvent[],
+        seconds: number,
+        notes: boolean,
+        signal: AbortSignal,
+      ): Promise<CorrelationResult[]>;
       read(caseId: string): Promise<Input>;
       write(
         destination: string,
         id: string,
         artifact: {
           name: 'timeline.csv' | 'timeline.json' | 'correlation.json';
-          content: string;
+          content: Iterable<string>;
         },
       ): Promise<SynthesisReceipt>;
       id(): string;
       now(): string;
     },
   ) {}
-  clear(caseId: string) {
+  clear(caseId?: string) {
+    if (caseId === undefined) {
+      this.captures.clear();
+      for (const key of this.states.keys()) this.clear(key);
+      return;
+    }
+    this.captures.delete(caseId);
+    this.states.get(caseId)?.calculating?.abort();
     this.states.delete(caseId);
   }
   async capture(caseId: string) {
-    const input = await this.ports.read(caseId);
+    const token = Symbol();
+    this.captures.set(caseId, token);
+    let input: Input;
+    try {
+      input = await this.ports.read(caseId);
+      invariant(this.captures.get(caseId) === token, 'SYNTHESIS_STALE', '读取期间快照已失效');
+    } finally {
+      if (this.captures.get(caseId) === token) this.captures.delete(caseId);
+    }
     const snapshot: SynthesisSnapshot = {
       caseId,
       snapshotId: this.ports.id(),
@@ -64,9 +141,9 @@ export class SynthesisService {
       objectCount: input.objects.length,
       warnings: input.warnings,
     };
-    this.states.delete(caseId);
+    this.clear(caseId);
     // Bound snapshots without indexing evidence or keeping a cache for every previously opened case.
-    if (this.states.size >= 2) this.states.delete(this.states.keys().next().value!);
+    if (this.states.size >= 2) this.clear(this.states.keys().next().value!);
     this.states.set(caseId, {
       input,
       snapshot,
@@ -87,9 +164,15 @@ export class SynthesisService {
     invariant(state.run?.detail.runId === id, 'SYNTHESIS_STALE', '此关联运行已失效，请重新计算');
     return state.run;
   }
+  private selected(state: State, filter: Request<'synthesis.timeline'>['filter']) {
+    const key = JSON.stringify(filter);
+    if (state.filtered?.key !== key)
+      state.filtered = { key, value: selectEvents(state.input.events, filter) };
+    return state.filtered.value;
+  }
   timeline(request: Request<'synthesis.timeline'>) {
-    const { input } = this.require(request.caseId, request.snapshotId);
-    const { items, unmerged } = selectEvents(input.events, request.filter);
+    const state = this.require(request.caseId, request.snapshotId);
+    const { items, unmerged } = this.selected(state, request.filter);
     return {
       items: items.slice(request.page * request.pageSize, (request.page + 1) * request.pageSize),
       total: items.length,
@@ -97,8 +180,8 @@ export class SynthesisService {
     };
   }
   export(request: Request<'synthesis.export'>) {
-    const { input, snapshot } = this.require(request.caseId, request.snapshotId);
-    const { items, unmerged } = selectEvents(input.events, request.filter);
+    const state = this.require(request.caseId, request.snapshotId);
+    const { items, unmerged } = this.selected(state, request.filter);
     return this.ports.write(
       request.destination,
       this.ports.id(),
@@ -106,24 +189,30 @@ export class SynthesisService {
         ? { name: 'timeline.csv', content: timelineCsv(items) }
         : {
             name: 'timeline.json',
-            content: serialize({
-              version: 1,
-              snapshot,
-              filter: request.filter,
-              unmerged,
-              events: items,
-            }),
+            content: timelineJson(state.snapshot, request.filter, unmerged, items),
           },
     );
   }
-  correlate(request: Request<'synthesis.correlate'>) {
+  async correlate(request: Request<'synthesis.correlate'>, signal?: AbortSignal) {
     const state = this.require(request.caseId, request.snapshotId);
     const { windowSeconds, includeNotes } = request;
-    const results = correlate(
-      state.input.objects.filter((x) => includeNotes || !x.human),
-      state.input.events.filter((x) => includeNotes || !x.human),
-      windowSeconds,
-    );
+    state.calculating?.abort();
+    const controller = (state.calculating = new AbortController());
+    const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    let results: CorrelationResult[];
+    try {
+      results = await this.ports.correlate(
+        state.input.objects,
+        state.input.events,
+        windowSeconds,
+        includeNotes,
+        active,
+      );
+      active.throwIfAborted();
+      this.require(request.caseId, request.snapshotId);
+    } finally {
+      if (state.calculating === controller) state.calculating = undefined;
+    }
     const detail: CorrelationRun = {
       runId: this.ports.id(),
       windowSeconds,
@@ -148,18 +237,7 @@ export class SynthesisService {
     const run = this.run(state, request.runId);
     return this.ports.write(request.destination, this.ports.id(), {
       name: 'correlation.json',
-      content: serialize({
-        version: 1,
-        engine: 'ex02/1',
-        snapshot: state.snapshot,
-        run: run.detail,
-        includeNotes: run.includeNotes,
-        input: {
-          objects: state.input.objects.filter((x) => run.includeNotes || !x.human),
-          events: state.input.events.filter((x) => run.includeNotes || !x.human),
-        },
-        results: run.results,
-      }),
+      content: correlationJson(state, run),
     });
   }
   item(request: Request<'synthesis.add' | 'synthesis.locate'>): {

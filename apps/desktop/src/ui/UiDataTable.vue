@@ -70,7 +70,11 @@ function colStyle(col: DataTableColumn) {
 
 <template>
   <div
-    :class="['ui-table-wrap', { bordered, flush: !bordered, nowrap, resizing: Boolean(resizingKey) }, wrapClass]"
+    :class="[
+      'ui-table-wrap',
+      { bordered, flush: !bordered, nowrap, resizing: Boolean(resizingKey) },
+      wrapClass,
+    ]"
     :style="maxHeight ? { maxHeight } : undefined"
   >
     <table :class="['ui-table', 'data-table', tableClass]">

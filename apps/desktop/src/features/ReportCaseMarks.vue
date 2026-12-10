@@ -6,8 +6,7 @@ import {
   type ReportSection,
   type WiMark,
   type WiMarksAction,
-  type WiMarksDocument,
-} from '../../../../packages/contracts/src/index';
+} from '@contracts';
 import { invoke } from '../lib/bridge';
 import UiDialog from '../ui/UiDialog.vue';
 
@@ -49,7 +48,7 @@ async function request(action: WiMarksAction) {
   busy.value = true;
   error.value = '';
   try {
-    const doc = await invoke<WiMarksDocument>({
+    const doc = await invoke({
       operation: 'acquisition.marks',
       caseId: props.record.caseId,
       reportId: props.record.id,

@@ -133,7 +133,10 @@ export class AtomicCaseDocument<T extends { caseId: string }> {
   private enqueue<T>(action: () => Promise<T>) {
     const job = this.pending.then(() => this.guarded(action));
     // Serialize the next operation without retaining this caller's document/result.
-    this.pending = job.then(() => undefined, () => undefined);
+    this.pending = job.then(
+      () => undefined,
+      () => undefined,
+    );
     return job;
   }
 

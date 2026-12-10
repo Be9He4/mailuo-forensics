@@ -26,7 +26,10 @@ let swap = false,
   failOpen = false;
 const native = new NativeEvidenceAdapter(
   workspace,
-  resolve(process.env.MAILUO_LC_CLI ?? 'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+  resolve(
+    process.env.MAILUO_LC_CLI ??
+      'third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe',
+  ),
   (exe, cwd) => {
     const session = new LovelyCarveSession(exe, { cwd });
     const send = session.request.bind(session);

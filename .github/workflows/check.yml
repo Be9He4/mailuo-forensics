@@ -12,14 +12,31 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+    env:
+      MAILUO_SYNTHETIC_ONLY: '1'
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Preserve source and patch line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: npm install --global pnpm@11.25.0 --ignore-scripts
       - run: pnpm install --frozen-lockfile
+      - name: Restore approved patches (no native compilation)
+        run: python3 scripts/bootstrap_upstream.py --no-inventory
+      - run: python3 scripts/upstream_patches.py
+      - run: pnpm format:check
+      - run: pnpm lint
       - run: pnpm check
+      - run: pnpm acceptance:check
+      - run: pnpm test:acceptance
+      - run: pnpm test:release-assembly
   # Native readers, Windows live collection, GUI, drivers and full parity need
   # dedicated environment-specific jobs. Passing this job does not verify them.

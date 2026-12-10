@@ -257,7 +257,15 @@ describe('file row context menu', () => {
       inBatch: false,
     });
     const byId = new Map(items.map((i) => [i.id, i]));
-    for (const id of ['preview', 'hex', 'props', 'toggle-batch', 'hash-file', 'export-file', 'bookmark']) {
+    for (const id of [
+      'preview',
+      'hex',
+      'props',
+      'toggle-batch',
+      'hash-file',
+      'export-file',
+      'bookmark',
+    ]) {
       expect(byId.get(id)?.disabled).toBe(true);
     }
     expect(byId.get('copy-name')?.disabled).toBeFalsy();

@@ -2,7 +2,6 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import {
   nativeVolumeSnapshots,
-  type CaseRuntime,
   type DockerIndexStatus,
   type DriveLetterReport,
   type EvidenceInfo,
@@ -45,7 +44,7 @@ const imageHashRunning = computed(
       (task) =>
         task.evidenceId === evidenceId &&
         task.journalKind === 'image-multi-hash' &&
-        (task.state === 'running' || task.state === 'cancelling'),
+        ['queued', 'running', 'cancelling'].includes(task.state),
     ) ?? false,
 );
 const info = shallowRef<EvidenceInfo>();
@@ -107,14 +106,14 @@ const treeRows = computed(() => {
 function readInfo() {
   return act(async () => {
     info.value = undefined;
-    const data = await invoke<EvidenceInfo>({ operation: 'evidence.info', evidenceId });
+    const data = await invoke({ operation: 'evidence.info', evidenceId });
     if (isActive()) info.value = data;
   });
 }
 function readLetters() {
   return act(async () => {
     driveLetters.value = undefined;
-    const data = await invoke<DriveLetterReport>({
+    const data = await invoke({
       operation: 'evidence.driveLetters',
       evidenceId,
     });
@@ -124,7 +123,7 @@ function readLetters() {
 function readTree() {
   return act(async () => {
     tree.value = undefined;
-    const data = await invoke<EvidenceTree>({
+    const data = await invoke({
       operation: 'files.tree',
       evidenceId,
       parentId: props.directoryPath || undefined,
@@ -140,7 +139,7 @@ async function readIndexes() {
   snapshots.value = undefined;
   indexCaseState.value = 'checking';
   indexLocked.value = false;
-  const r = await invoke<CaseRuntime>({ operation: 'cases.runtime', caseId: props.source.caseId });
+  const r = await invoke({ operation: 'cases.runtime', caseId: props.source.caseId });
   if (!isActive()) return;
   const current = r.native.find((item) => item.evidenceId === evidenceId);
   if (!current) throw new Error('未找到此检材的原生案件状态。');
@@ -148,7 +147,7 @@ async function readIndexes() {
   indexCaseState.value = current.state === 'loaded' ? 'opened' : 'unmounted';
   indexLocked.value = current.locked === true;
   if (!indexCaseOpen.value) return;
-  const native = await invoke<EvidenceInfo>({ operation: 'evidence.info', evidenceId });
+  const native = await invoke({ operation: 'evidence.info', evidenceId });
   if (!isActive()) return;
   info.value = native;
   snapshots.value = nativeVolumeSnapshots
@@ -168,7 +167,7 @@ function openCase() {
 function lookup() {
   return act(async () => {
     match.value = undefined;
-    const result = await invoke<string | null>({
+    const result = await invoke({
       operation: 'indexes.lookupMeta',
       evidenceId,
       query: {
@@ -200,7 +199,7 @@ function drop() {
 function dockerRequest(build: boolean) {
   return act(async () => {
     docker.value = undefined;
-    const data = await invoke<DockerIndexStatus>({
+    const data = await invoke({
       operation: build ? 'evidence.dockerBuild' : 'evidence.dockerStatus',
       evidenceId,
       rootId: dockerTarget.value,
@@ -211,7 +210,7 @@ function dockerRequest(build: boolean) {
 function runAudit() {
   return act(async () => {
     audit.value = undefined;
-    const data = await invoke<IosAuditReport>({ operation: 'ios.audit', evidenceId });
+    const data = await invoke({ operation: 'ios.audit', evidenceId });
     if (isActive()) audit.value = data;
   });
 }

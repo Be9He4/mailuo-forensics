@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import type {
-  BundleRecord,
-  AttachmentPage,
-  CollectionRunRecord,
-} from '../../../../packages/contracts/src/index';
+import type { BundleRecord, AttachmentPage, CollectionRunRecord } from '@contracts';
 import { invoke } from '../lib/bridge';
 import { formatDisplayTime } from '../lib/format';
 import { useWorkspace } from '../stores/workspace';
@@ -60,7 +56,7 @@ async function refresh() {
   const owner = generation;
   const current = ++listGeneration;
   try {
-    const result = await invoke<BundleRecord[]>({
+    const result = await invoke({
       operation: 'acquisition.bundles',
       caseId: props.caseId,
       reportId: props.reportId,
@@ -127,7 +123,7 @@ async function details(clear: boolean) {
   busy.value = true;
   if (clear) listing.value = null;
   try {
-    const value = await invoke<{ record: BundleRecord; run?: CollectionRunRecord }>({
+    const value = await invoke({
       operation: 'acquisition.bundle',
       caseId: props.caseId,
       bundleId: id,
@@ -148,7 +144,7 @@ async function loadPage() {
   const current = ++pageGeneration;
   const id = selected.value;
   try {
-    const value = await invoke<AttachmentPage>({
+    const value = await invoke({
       operation: 'acquisition.attachments',
       caseId: props.caseId,
       bundleId: id,

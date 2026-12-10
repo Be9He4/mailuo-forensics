@@ -1,3 +1,4 @@
+import type { NativeReply as Reply } from '@domain/native-result';
 import {
   nativeUnsigned,
   timelineTypes,
@@ -180,9 +181,13 @@ export async function readTimelineStatistics(
   );
   switch (request.operation) {
     case 'timeline.types':
-      return checkedNativeReply(timelineTypes, await query('timeline types list'));
+      return checkedNativeReply(timelineTypes, await query('timeline types list')) satisfies Reply<
+        typeof request.operation
+      >;
     case 'timeline.range':
-      return checkedNativeReply(timelineRange, await query('timeline range get'));
+      return checkedNativeReply(timelineRange, await query('timeline range get')) satisfies Reply<
+        typeof request.operation
+      >;
     case 'timeline.buckets':
       return checkedNativeReply(
         timelineBuckets,
@@ -191,6 +196,6 @@ export async function readTimelineStatistics(
           limit: request.limit,
           offset: request.offset,
         }),
-      );
+      ) satisfies Reply<typeof request.operation>;
   }
 }

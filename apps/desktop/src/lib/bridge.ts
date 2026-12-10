@@ -1,4 +1,4 @@
-import type { AppBridge, AppRequest, AppResponse } from '../../../../packages/contracts/src/index';
+import type { OperationResult, AppBridge, AppRequest, AppResponse } from '@contracts';
 declare global {
   interface Window {
     mailuo?: AppBridge;
@@ -6,7 +6,7 @@ declare global {
 }
 
 export const bridge: AppBridge = window.mailuo ?? {
-  async invoke(request: AppRequest): Promise<AppResponse> {
+  async invoke<R extends AppRequest>(request: R): Promise<AppResponse<OperationResult<R>>> {
     const response = await fetch('/api/invoke', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -37,8 +37,12 @@ export class BridgeError extends Error {
   }
 }
 
-export async function invoke<T>(request: AppRequest): Promise<T> {
+export async function invoke<const R extends AppRequest>(request: R): Promise<OperationResult<R>> {
   const response = await bridge.invoke(request);
   if (!response.ok) throw new BridgeError(response.error);
-  return response.data as T;
+  return response.data;
+}
+
+export function onEvent(listener: (kind: import('@contracts').DesktopEvent) => void) {
+  return bridge.onEvent?.(listener) ?? (() => {});
 }

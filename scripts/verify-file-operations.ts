@@ -1,6 +1,6 @@
 /** Real CLI file jobs; oracles are independent Node buffers and fixture recipes. */
 import assert from 'node:assert/strict';
-import { cp, mkdir, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createApplication, type Application } from '@application';
@@ -30,7 +30,7 @@ export async function waitFileTask(
       (t) => t.id === taskId,
     )!;
     observe?.(task);
-    if (!['running', 'cancelling'].includes(task.state)) return task;
+    if (!['queued', 'running', 'cancelling'].includes(task.state)) return task;
     await new Promise<void>((r) => setTimeout(r, 40));
   }
   throw new Error('File task did not finish');

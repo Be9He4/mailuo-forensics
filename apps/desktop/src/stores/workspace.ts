@@ -4,10 +4,9 @@ import type {
   AppRequest,
   BookmarkLocation,
   InvestigationLanding,
-  CaseRecord,
   TaskRecord,
   Workspace,
-} from '../../../../packages/contracts/src/index';
+} from '@contracts';
 import { invoke } from '../lib/bridge';
 import type { QuickSearch, SearchView } from '../lib/search-state';
 
@@ -45,13 +44,16 @@ export const useWorkspace = defineStore('workspace', () => {
     () => workspace.value?.acquisitions.filter((item) => item.caseId === activeCaseId.value) ?? [],
   );
 
+  let refreshVersion = 0;
   async function refresh() {
+    const version = ++refreshVersion;
     const includeStatic = cachedCapabilities === null || cachedBaseline === null;
-    const result = await invoke<Workspace>({
+    const result = await invoke({
       operation: 'workspace.get',
       includeStatic,
       taskDetails: false,
     });
+    if (version !== refreshVersion) return;
     if (includeStatic) {
       cachedCapabilities = result.capabilities;
       cachedBaseline = result.baseline;
@@ -64,11 +66,13 @@ export const useWorkspace = defineStore('workspace', () => {
       activeCaseId.value = result.cases.find((item) => !item.archivedAt)?.id ?? '';
   }
 
-  async function run<T>(request: AppRequest): Promise<T | undefined> {
+  async function run<const R extends AppRequest>(
+    request: R,
+  ): Promise<import('@contracts').OperationResult<R> | undefined> {
     loading.value = true;
     error.value = '';
     try {
-      const result = await invoke<T>(request);
+      const result = await invoke(request);
       await refresh();
       return result;
     } catch (reason) {
@@ -88,7 +92,7 @@ export const useWorkspace = defineStore('workspace', () => {
   }
 
   async function createCase(name: string) {
-    const result = await run<CaseRecord>({ operation: 'cases.create', name });
+    const result = await run({ operation: 'cases.create', name });
     if (result) activeCaseId.value = result.id;
     return result;
   }

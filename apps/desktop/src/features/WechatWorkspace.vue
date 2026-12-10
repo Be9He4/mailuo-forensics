@@ -7,7 +7,6 @@ import type {
   WechatCandidate,
   WechatFilter,
   WechatKey,
-  WechatPage,
   WechatRow,
   WechatRowTarget,
   WechatRun,
@@ -97,7 +96,7 @@ async function action(work: () => Promise<void>) {
 }
 async function query(p = 0, applied = filter.value) {
   if (!selected.value) return;
-  const result = await invoke<WechatPage>({
+  const result = await invoke({
     operation: 'wechat.page',
     evidenceId: props.evidenceId,
     runId: selected.value.id,
@@ -116,7 +115,7 @@ async function getSessions(p = 0) {
     sessions.value = [];
     return;
   }
-  const result = await invoke<WechatPage>({
+  const result = await invoke({
     operation: 'wechat.page',
     evidenceId: props.evidenceId,
     runId: sessionDb.value,
@@ -147,7 +146,7 @@ async function select(run: WechatRun, preferred?: WechatTable) {
   await query();
 }
 async function refreshRuns() {
-  runs.value = await invoke<WechatRun[]>({
+  runs.value = await invoke({
     operation: 'wechat.runs',
     evidenceId: props.evidenceId,
   });
@@ -167,7 +166,7 @@ watch(
 async function discover() {
   await action(async () => {
     candidatesOpen.value = true;
-    scan.value = await invoke<WechatScan>({
+    scan.value = await invoke({
       operation: 'wechat.scan',
       evidenceId: props.evidenceId,
     });
@@ -178,7 +177,7 @@ async function prepare(item: WechatCandidate, key?: WechatKey) {
   const scanId = scan.value?.id;
   if (!scanId) return;
   await action(async () => {
-    const run = await invoke<WechatRun>({
+    const run = await invoke({
       operation: 'wechat.prepare',
       evidenceId: props.evidenceId,
       scanId,
@@ -264,7 +263,7 @@ async function preview(row: WechatRow) {
 }
 async function exportRows(format: 'csv' | 'json') {
   await action(async () => {
-    const output = await invoke<{ path: string; count: number }>({
+    const output = await invoke({
       operation: 'wechat.export',
       evidenceId: props.evidenceId,
       runId: selected.value!.id,
@@ -312,7 +311,8 @@ async function exportRows(format: 'csv' | 'json') {
           <span
             ><b>{{ db.name }}</b
             ><small
-              >{{ db.path }} · {{ db.source.volumeKey === 'directory' ? '目录检材' : db.source.volumeKey }} ·
+              >{{ db.path }} ·
+              {{ db.source.volumeKey === 'directory' ? '目录检材' : db.source.volumeKey }} ·
               {{ db.cipher === 'plaintext' ? 'SQLite 文件头' : '格式未知' }}</small
             ><small v-if="db.sidecars.length">有非空旁车日志 · 不支持直接解析</small></span
           >
@@ -328,7 +328,8 @@ async function exportRows(format: 'csv' | 'json') {
         <h3><Database :size="15" />分析副本</h3>
         <label
           >已保存数据库
-          <select class="input"
+          <select
+            class="input"
             :value="selected?.id"
             :disabled="busy"
             @change="
@@ -421,8 +422,11 @@ async function exportRows(format: 'csv' | 'json') {
           <strong>调查引用 · {{ pinned.sourceRef.table }} / rowid {{ pinned.rowId }}</strong>
           <p>{{ pinned.text || '无明文内容' }}</p>
           <small
-            >{{ pinned.sourceRef.displayPath }} · {{ pinned.sourceRef.volumeKey === 'directory' ? '目录检材' : pinned.sourceRef.volumeKey }} ·
-            {{ displayTime(pinned) }}</small
+            >{{ pinned.sourceRef.displayPath }} ·
+            {{
+              pinned.sourceRef.volumeKey === 'directory' ? '目录检材' : pinned.sourceRef.volumeKey
+            }}
+            · {{ displayTime(pinned) }}</small
           >
         </article>
         <p v-if="!rows.length" class="muted">当前查询没有记录。</p>
@@ -453,7 +457,8 @@ async function exportRows(format: 'csv' | 'json') {
             }}）</small
           >
           <small
-            >{{ row.sourceRef.displayPath }} · {{ row.sourceRef.volumeKey === 'directory' ? '目录检材' : row.sourceRef.volumeKey }} ·
+            >{{ row.sourceRef.displayPath }} ·
+            {{ row.sourceRef.volumeKey === 'directory' ? '目录检材' : row.sourceRef.volumeKey }} ·
             {{ row.sourceRef.table }} / rowid {{ row.rowId
             }}<template v-if="row.localId"> · localId {{ row.localId }}</template
             ><template v-if="row.msgSvrId"> · MsgSvrID {{ row.msgSvrId }}</template></small
@@ -523,7 +528,8 @@ async function exportRows(format: 'csv' | 'json') {
           </select></label
         >
         <label
-          >数据库密钥<input class="input"
+          >数据库密钥<input
+            class="input"
             v-model="credential"
             type="password"
             autocomplete="off"

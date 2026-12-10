@@ -69,7 +69,7 @@ function run(callback: () => Promise<void>) {
 }
 async function readMounts() {
   rows.value = undefined;
-  const response = await invoke<NativeMountDiskResult<'mounts.list'>>({
+  const response = await invoke({
     operation: 'mounts.list',
     evidenceId: props.evidenceId,
   });
@@ -80,7 +80,7 @@ onMounted(() => run(readMounts));
 function readPoints(choose: boolean) {
   return run(async () => {
     if (choose) {
-      const response = await invoke<string>({
+      const response = await invoke({
         operation: 'mounts.pointsGet',
         evidenceId: props.evidenceId,
       });
@@ -92,7 +92,7 @@ function readPoints(choose: boolean) {
     } else {
       points.value = [];
       if (mountPoint.value !== folder.value) mountPoint.value = '';
-      const response = await invoke<string[]>({
+      const response = await invoke({
         operation: 'mounts.pointsList',
         evidenceId: props.evidenceId,
       });
@@ -115,7 +115,7 @@ function approve() {
   confirmation.value = undefined;
   return run(async () => {
     if (request.operation === 'mounts.pointsCreate') {
-      const response = await invoke<string>(request);
+      const response = await invoke(request);
       if (!isActive()) return;
       folder.value = mountPoint.value = response;
       status.value = '已创建空文件夹挂载点。';

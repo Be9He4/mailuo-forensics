@@ -1,4 +1,4 @@
-import type { EvidenceRecord, FileRecord } from '../../../../../packages/contracts/src/index';
+import type { EvidenceRecord, FileRecord } from '@contracts';
 import type { UiMenuItem } from '../../ui/UiMenu.vue';
 
 export type EvidenceMenuAction =
@@ -135,7 +135,11 @@ export function buildFileRowMenuItems(item: FileRecord, state: FileRowMenuState)
         id: 'export-dir',
         label: '递归导出此目录',
         disabled:
-          !item.readable || state.browseBusy || state.nativeFileBusy || state.loading || state.released,
+          !item.readable ||
+          state.browseBusy ||
+          state.nativeFileBusy ||
+          state.loading ||
+          state.released,
         dividerBefore: true,
       });
     }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, open, rmdir, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, rmdir, unlink } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { idSchema, type EvidenceRecord } from '@contracts';
 import { invariant } from '@domain/errors';
@@ -25,7 +25,10 @@ export class ReportOutputAdapter implements ReportOutputPort {
   writeSynthesis(
     destination: string,
     id: string,
-    artifact: { name: 'timeline.csv' | 'timeline.json' | 'correlation.json'; content: string },
+    artifact: {
+      name: 'timeline.csv' | 'timeline.json' | 'correlation.json';
+      content: Iterable<string>;
+    },
   ) {
     return this.publish(destination, id, [artifact], 'synthesis', [
       'timeline.csv',
@@ -45,7 +48,7 @@ export class ReportOutputAdapter implements ReportOutputPort {
   private async publish<N extends string>(
     destination: string,
     reportId: string,
-    files: readonly { name: N; content: string }[],
+    files: readonly { name: N; content: string | Iterable<string> }[],
     prefix: 'report' | 'synthesis' | 'memory',
     allowed: readonly N[],
   ) {
@@ -83,27 +86,63 @@ export class ReportOutputAdapter implements ReportOutputPort {
       );
       await checkedOutputDirectory(directory, protectedSources());
     };
-    async function writeFile<F extends N | 'manifest_sha256.txt'>(name: F, content: string) {
+    async function writeFile<F extends N | 'manifest_sha256.txt'>(
+      name: F,
+      content: string | Iterable<string>,
+    ) {
       await assertPath();
       invariant(
         name === 'manifest_sha256.txt' || allowed.some((value) => value === name),
         'REPORT_OUTPUT_PATH',
         '无效的报告文件名',
       );
-      const handle = await open(join(directory, name), 'wx', 0o600);
+      const path = join(directory, name);
+      const handle = await open(path, prefix === 'synthesis' ? 'wx+' : 'wx', 0o600);
       created.push(name);
-      const data = Buffer.from(content);
+      const hash = createHash('sha256');
+      let bytes = 0n;
       try {
-        await handle.writeFile(data);
+        let batch = '';
+        const flush = async () => {
+          const data = Buffer.from(batch);
+          await handle.writeFile(data);
+          hash.update(data);
+          bytes += BigInt(data.length);
+          batch = '';
+        };
+        for (const part of typeof content === 'string' ? [content] : content) {
+          batch += part;
+          if (batch.length >= 64 * 1024) await flush();
+        }
+        if (batch) await flush();
         await handle.sync();
+        const sha256 = hash.digest('hex');
+        if (prefix === 'synthesis') {
+          const readback = createHash('sha256');
+          const written = await handle.stat({ bigint: true });
+          const block = Buffer.allocUnsafe(64 * 1024);
+          let at = 0;
+          for (;;) {
+            const { bytesRead } = await handle.read(block, 0, block.length, at);
+            if (!bytesRead) break;
+            readback.update(block.subarray(0, bytesRead));
+            at += bytesRead;
+          }
+          const published = await lstat(path, { bigint: true });
+          invariant(
+            published.isFile() &&
+              sameWorkerFile(written, published) &&
+              published.size === bytes &&
+              BigInt(at) === bytes &&
+              readback.digest('hex') === sha256,
+            'REPORT_OUTPUT_VERIFY',
+            '导出文件回读校验失败',
+          );
+        }
+        return { name, bytes: String(bytes), sha256 };
       } finally {
         await handle.close();
       }
-      return {
-        name,
-        bytes: String(data.length),
-        sha256: createHash('sha256').update(data).digest('hex'),
-      };
     }
     try {
       const artifacts = [];

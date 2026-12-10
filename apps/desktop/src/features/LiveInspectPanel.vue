@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
-import type { WiLiveRequest, WiLiveResult } from '../../../../packages/contracts/src/index';
+import type { WiLiveRequest, WiLiveResult } from '@contracts';
 import { invoke } from '../lib/bridge';
 
 const emit = defineEmits<{ activate: []; leave: [] }>();
@@ -71,7 +71,7 @@ async function run(request: WiLiveRequest) {
     preview.value = undefined;
   }
   try {
-    const result = await invoke<WiLiveResult>({ operation: 'acquisition.liveInspect', request });
+    const result = await invoke({ operation: 'acquisition.liveInspect', request });
     if (owner !== epoch) return;
     switch (result.kind) {
       case 'probe':

@@ -26,7 +26,6 @@ page.setDefaultTimeout(20_000);
 const pageErrors: string[] = [];
 page.on('pageerror', (error) => pageErrors.push(error.message));
 const button = (name: string) => page.getByRole('button', { name, exact: true });
-const tab = (name: string) => page.locator('.ui-tab').filter({ hasText: new RegExp(`^${name}$`) });
 async function call<T>(request: AppRequest) {
   const response = await page.evaluate((body) => window.mailuo!.invoke(body), request);
   assert(response.ok, response.ok ? '' : JSON.stringify(response.error));

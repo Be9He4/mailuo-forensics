@@ -1,3 +1,4 @@
+import type { NativeReply as Reply } from '@domain/native-result';
 import { randomUUID } from 'node:crypto';
 import {
   contentStat,
@@ -78,7 +79,7 @@ export async function runInspectTools(
     case 'evidence.info': {
       const info = checked(evidenceInfo, await send(cmd));
       invariant(info.id === context.imageId, 'ENGINE_SCHEMA', '原生检材信息与当前会话不符');
-      return info;
+      return info satisfies Reply<typeof request.operation>;
     }
     case 'evidence.multiHash': {
       const { algorithms, readFaultPolicy } = request;
@@ -101,21 +102,26 @@ export async function runInspectTools(
         'IMAGE_HASH_READ_FAULT',
         '严格读取检测到坏区，不能发布哈希',
       );
-      return result;
+      return result satisfies Reply<typeof request.operation>;
     }
     case 'evidence.driveLetters':
-      return checked(driveLetterReport, await send(cmd, {}, { timeout: 120_000 }));
+      return checked(driveLetterReport, await send(cmd, {}, { timeout: 120_000 })) satisfies Reply<
+        typeof request.operation
+      >;
     case 'files.textPreview': {
       const data = checked(
         decodedText,
         await send(cmd, { nodeId: request.nodeId, maxBytes: request.maxBytes }),
       );
-      return { ...data, truncated: BigInt(context.fileSize!) > BigInt(request.maxBytes) };
+      return {
+        ...data,
+        truncated: BigInt(context.fileSize!) > BigInt(request.maxBytes),
+      } satisfies Reply<typeof request.operation>;
     }
     case 'files.contentStat': {
       const data = checked(contentStat, await send(cmd, { nodeId: request.nodeId }));
       invariant(data.nodeId === request.nodeId, 'ENGINE_SCHEMA', '内容探针回执的节点不匹配');
-      return data;
+      return data satisfies Reply<typeof request.operation>;
     }
     case 'files.qrScan':
       return checked(
@@ -125,12 +131,12 @@ export async function runInspectTools(
           { nodeId: request.nodeId, expectedCount: request.expectedCount },
           { timeout: 120_000 },
         ),
-      );
+      ) satisfies Reply<typeof request.operation>;
     case 'files.ocrScan':
       return checked(
         ocrScanResult,
         await send(cmd, { nodeId: request.nodeId }, { timeout: 120_000 }),
-      );
+      ) satisfies Reply<typeof request.operation>;
     case 'files.tree': {
       const data = checked(
         evidenceTree,
@@ -146,7 +152,7 @@ export async function runInspectTools(
         ),
       );
       invariant(data.items.length <= request.limit, 'ENGINE_SCHEMA', '目录树回执超过请求限额');
-      return data;
+      return data satisfies Reply<typeof request.operation>;
     }
     case 'indexes.lookupMeta': {
       const { volId, metaAddr, metaAddrHigh, fullPath } = request.query;
@@ -165,20 +171,22 @@ export async function runInspectTools(
           },
           { includeImage: false },
         ),
-      );
+      ) satisfies Reply<typeof request.operation>;
     }
     case 'indexes.delete':
       return checked(
         indexDeleteAck,
         await send(cmd, { volumeKey: request.volumeKey }, { force: true }),
-      );
+      ) satisfies Reply<typeof request.operation>;
     case 'ios.audit':
-      return checked(iosAuditReport, await send(cmd, {}, { timeout: 30 * 60_000 }));
+      return checked(iosAuditReport, await send(cmd, {}, { timeout: 30 * 60_000 })) satisfies Reply<
+        typeof request.operation
+      >;
     case 'evidence.dockerStatus':
     case 'evidence.dockerBuild':
       return checked(
         dockerIndexStatus,
         await send(cmd, { rootId: request.rootId }, { timeout: 30 * 60_000 }),
-      );
+      ) satisfies Reply<typeof request.operation>;
   }
 }

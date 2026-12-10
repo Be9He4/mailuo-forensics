@@ -8,6 +8,12 @@ export class OfflineReportService {
     private readonly offline: ReportOfflinePort,
   ) {}
 
+  run<A extends WiOfflineAction>(
+    caseId: string,
+    reportId: string,
+    action: A,
+    signal?: AbortSignal,
+  ): Promise<Extract<import('@contracts').WiOfflineResult, { kind: A['kind'] }>>;
   run(caseId: string, reportId: string, action: WiOfflineAction, signal?: AbortSignal) {
     const saved = this.repository.getAcquisition(caseId, reportId);
     invariant(saved, 'REPORT_NOT_FOUND', '该案件下没有这份报告');

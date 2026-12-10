@@ -13,7 +13,10 @@ const report = syntheticReport(),
 await writeFile(path, raw);
 const env = { ...process.env, MAILUO_DATA_ROOT: join(root, 'workspace') } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
-let app = await electron.launch({ args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')], env });
+let app = await electron.launch({
+  args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')],
+  env,
+});
 let page = await app.firstWindow();
 const errors: string[] = [];
 const checks: string[] = [];

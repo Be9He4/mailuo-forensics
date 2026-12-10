@@ -16,7 +16,10 @@ export class EvidenceService {
     private readonly now: () => string,
     private readonly native: NativeEvidencePort,
   ) {}
-  nativeExport(request: import('@contracts').NativeExportRequest, signal?: AbortSignal) {
+  nativeExport<R extends import('@contracts').NativeExportRequest>(
+    request: R,
+    signal?: AbortSignal,
+  ) {
     const record = this.require(request.evidenceId);
     if (record.kind !== 'native' || !this.native.nativeExport)
       throw new AppError('NOT_NATIVE', '此操作需要原生检材');
@@ -136,7 +139,7 @@ export class EvidenceService {
       ? this.native.preview(record, path, offset, length)
       : this.directories.preview(record.sourcePath, path, offset, length);
   }
-  async pluginAnalysis(request: import('@contracts').PluginAnalysisRequest) {
+  async pluginAnalysis<R extends import('@contracts').PluginAnalysisRequest>(request: R) {
     const record = this.require(request.evidenceId);
     if (record.kind !== 'native') throw new AppError('NOT_NATIVE', '插件分析需要原生检材');
     if (!this.native.pluginAnalysis)
@@ -151,8 +154,8 @@ export class EvidenceService {
       throw new AppError('NATIVE_FILE_REQUIRED', '请选择指纹已登记的原生普通文件');
     return record;
   }
-  raidCrypto(
-    request: import('@contracts').RaidCryptoRequest,
+  raidCrypto<R extends import('@contracts').RaidCryptoRequest>(
+    request: R,
     sourceIds: string[] = [],
     signal?: AbortSignal,
   ) {
@@ -165,14 +168,14 @@ export class EvidenceService {
       throw new AppError('RAID_CRYPTO_UNSUPPORTED', '原生 RAID 与加密卷接口不可用');
     return this.native.raidCrypto(record, request, sources, signal);
   }
-  inspectTools(request: import('@contracts').EvidenceInspectRequest) {
+  inspectTools<R extends import('@contracts').EvidenceInspectRequest>(request: R) {
     const record = this.require(request.evidenceId);
     if (record.kind !== 'native') throw new AppError('NOT_NATIVE', '检材检视需要原生检材');
     if (!this.native.inspectTools)
       throw new AppError('INSPECT_UNSUPPORTED', '此原生适配器不支持检材检视');
     return this.native.inspectTools(record, request);
   }
-  caseFacts(request: import('@contracts').CaseFactsRequest) {
+  caseFacts<R extends import('@contracts').CaseFactsRequest>(request: R) {
     const record = this.require(request.evidenceId);
     if (record.kind !== 'native') throw new AppError('NOT_NATIVE', '案件事实需要原生检材');
     if (!this.native.caseFacts)
@@ -185,7 +188,7 @@ export class EvidenceService {
       throw new AppError('NOT_NATIVE', '此操作需要原生检材');
     return record;
   }
-  browseTools(request: import('@contracts').BrowseToolsRequest) {
+  browseTools<R extends import('@contracts').BrowseToolsRequest>(request: R) {
     return this.native.browseTools!(this.requireBrowseTools(request.evidenceId), request);
   }
   requireFilesystemForensics(id: string) {
@@ -194,7 +197,7 @@ export class EvidenceService {
       throw new AppError('NOT_NATIVE', '文件系统取证需要已打开的原生检材');
     return record;
   }
-  async filesystemForensics(request: import('@contracts').FilesystemForensicsRequest) {
+  async filesystemForensics<R extends import('@contracts').FilesystemForensicsRequest>(request: R) {
     const record = this.requireFilesystemForensics(request.evidenceId);
     return this.native.filesystemForensics!(record, request);
   }
@@ -210,13 +213,29 @@ export class EvidenceService {
       throw new AppError('NOT_NATIVE', '显示时区设置需要原生检材');
     return this.native.timezonesSet(record, zone, scope);
   }
-  async investigationFile(id: string, path: string): Promise<{ node: import('@contracts').FileRecord; identity?: string; displayPath?: string; volumeLabel?: string }> {
+  async investigationFile(
+    id: string,
+    path: string,
+  ): Promise<{
+    node: import('@contracts').FileRecord;
+    identity?: string;
+    displayPath?: string;
+    volumeLabel?: string;
+  }> {
     const record = await this.prepared(id);
     if (record.kind === 'native') {
-      invariant(this.native.investigationFile, 'FILE_REFERENCE_UNAVAILABLE', '此引擎不支持文件引用');
+      invariant(
+        this.native.investigationFile,
+        'FILE_REFERENCE_UNAVAILABLE',
+        '此引擎不支持文件引用',
+      );
       return this.native.investigationFile(record, path);
     }
-    invariant(this.directories.reference, 'FILE_REFERENCE_UNAVAILABLE', '此目录读取器不支持文件引用');
+    invariant(
+      this.directories.reference,
+      'FILE_REFERENCE_UNAVAILABLE',
+      '此目录读取器不支持文件引用',
+    );
     return this.directories.reference(record.sourcePath, path);
   }
   async fileMetadata(id: string, path: string) {
@@ -241,19 +260,27 @@ export class EvidenceService {
       throw new AppError('UNSUPPORTED_OPERATION', 'CSV结构化预览需要登记原生检材并选择文件');
     return this.native.csv(record, path, delimiter);
   }
-  async realm(id: string, path: string, options: import('@contracts').RealmReadOptions) {
+  async realm<O extends import('@contracts').RealmReadOptions>(
+    id: string,
+    path: string,
+    options: O,
+  ) {
     const record = await this.withFingerprint(this.require(id));
     if (record.kind !== 'native' || !this.native.realm)
       throw new AppError('UNSUPPORTED_OPERATION', 'Realm 分析需要通过原生检材入口登记并选择文件');
     return this.native.realm(record, path, options);
   }
-  async bcp(id: string, request: Parameters<NonNullable<NativeEvidencePort['bcp']>>[1]) {
+  async bcp<R extends import('@contracts').BcpReadRequest>(id: string, request: R) {
     const e = await this.withFingerprint(this.require(id));
     if (e.kind !== 'native' || !this.native.bcp)
       throw new AppError('UNSUPPORTED_OPERATION', 'BCP需要通过原生目录检材入口登记根目录');
     return this.native.bcp(e, request);
   }
-  async sqlite(id: string, path: string, options: import('@contracts').SqliteReadOptions) {
+  async sqlite<O extends import('@contracts').SqliteReadOptions>(
+    id: string,
+    path: string,
+    options: O,
+  ) {
     const record = await this.withFingerprint(this.require(id));
     if (record.kind !== 'native' || !this.native.sqlite)
       throw new AppError('UNSUPPORTED_OPERATION', 'SQLite 分析需要通过原生检材入口登记并选择文件');

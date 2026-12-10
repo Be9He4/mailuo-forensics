@@ -1,4 +1,4 @@
-import type { TaskRecord } from '../../../../packages/contracts/src/index';
+import type { TaskRecord } from '@contracts';
 import { formatBytesDisplay } from './format';
 
 export type TaskOutcomeDisplay = {
@@ -7,12 +7,13 @@ export type TaskOutcomeDisplay = {
 };
 
 export function isTerminalTask(task: TaskRecord): boolean {
-  return task.state !== 'running' && task.state !== 'cancelling';
+  return task.state !== 'queued' && task.state !== 'running' && task.state !== 'cancelling';
 }
 
 export function taskStateText(task: TaskRecord) {
   if (task.batch && task.state === 'failed' && task.batch.succeeded) return '部分失败';
   const labels: Record<TaskRecord['state'], string> = {
+    queued: '排队中',
     running: '运行中',
     cancelling: '正在取消',
     succeeded: '成功',
@@ -91,6 +92,7 @@ function formatJsonResult(
 }
 
 export function describeTaskOutcome(task: TaskRecord): TaskOutcomeDisplay {
+  if (task.state === 'queued') return { summary: '等待磁盘读取槽位' };
   if (task.batch) {
     const base = `${task.batch.completed} / ${task.batch.total} 已处理 · 成功 ${task.batch.succeeded} · 失败 ${task.batch.failed} · 取消 ${task.batch.cancelled}`;
     const summary =
@@ -117,7 +119,9 @@ export function describeTaskOutcome(task: TaskRecord): TaskOutcomeDisplay {
   if (task.searchId) {
     const unit = task.progressUnit === 'entries' ? '条目' : '文件';
     const hasTotal = Boolean(task.total && task.total !== '0');
-    const count = hasTotal ? `${task.progress} / ${task.total} ${unit}` : `${task.progress} ${unit}`;
+    const count = hasTotal
+      ? `${task.progress} / ${task.total} ${unit}`
+      : `${task.progress} ${unit}`;
     if (!terminal) {
       const total = hasTotal ? task.total : '—';
       return { summary: `${task.stage ?? '准备搜索'} · ${task.progress} / ${total} ${unit}` };

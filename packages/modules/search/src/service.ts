@@ -1,8 +1,8 @@
 import type { SearchRun } from '@contracts';
 import type { NativeSearchPort, WorkspaceRepository } from '@domain/ports';
 import { AppError, errorMessage, invariant } from '@domain/errors';
-import type { EvidenceService } from '@modules/evidence/src/service';
-import type { TaskService } from '@modules/tasks/src/service';
+import type { EvidenceService } from '@modules/evidence';
+import type { DiskAdmission, TaskService } from '@modules/tasks';
 
 export class SearchService {
   constructor(
@@ -20,6 +20,7 @@ export class SearchService {
     query: string,
     encoding: SearchRun['encoding'],
     volumeKey?: string,
+    disk?: DiskAdmission,
   ) {
     const source = this.evidence.require(evidenceId);
     invariant(source.kind === 'native', 'NOT_NATIVE', '搜索入口需要原生检材');
@@ -36,41 +37,46 @@ export class SearchService {
       sourceFingerprint: source.sourceFingerprint,
       baseline: this.baseline,
     };
-    this.repository.saveSearch(run);
-    return this.tasks.startSearch(run, async (signal, progress) => {
-      let result: SearchRun;
-      let current = run;
-      try {
-        const prepared = await this.evidence.prepared(evidenceId);
-        result = await this.native.search(
-          prepared,
-          { ...run, sourceFingerprint: prepared.sourceFingerprint },
-          signal,
-          progress,
-          (updated) => {
-            current = updated;
-            this.repository.saveSearch(updated);
-          },
-        );
-      } catch (error) {
-        result = {
-          ...current,
-          state:
-            error instanceof AppError && error.code === 'TASK_CANCELLED' ? 'cancelled' : 'failed',
-          error: errorMessage(error),
-        };
-      }
-      result.finishedAt = this.now();
-      try {
-        this.repository.saveSearch(result);
-      } catch (error) {
-        throw new AppError(
-          'SEARCH_SAVE_FAILED',
-          `搜索摘要保存失败；原生命中可能已保存：${errorMessage(error)}`,
-        );
-      }
-      return result;
-    });
+    if (!disk) this.repository.saveSearch(run);
+    return this.tasks.startSearch(
+      run,
+      async (signal, progress) => {
+        if (disk) this.repository.saveSearch(run);
+        let result: SearchRun;
+        let current = run;
+        try {
+          const prepared = await this.evidence.prepared(evidenceId);
+          result = await this.native.search(
+            prepared,
+            { ...run, sourceFingerprint: prepared.sourceFingerprint },
+            signal,
+            progress,
+            (updated) => {
+              current = updated;
+              this.repository.saveSearch(updated);
+            },
+          );
+        } catch (error) {
+          result = {
+            ...current,
+            state:
+              error instanceof AppError && error.code === 'TASK_CANCELLED' ? 'cancelled' : 'failed',
+            error: errorMessage(error),
+          };
+        }
+        result.finishedAt = this.now();
+        try {
+          this.repository.saveSearch(result);
+        } catch (error) {
+          throw new AppError(
+            'SEARCH_SAVE_FAILED',
+            `搜索摘要保存失败；原生命中可能已保存：${errorMessage(error)}`,
+          );
+        }
+        return result;
+      },
+      disk,
+    );
   }
   history(evidenceId: string) {
     this.evidence.require(evidenceId);

@@ -1,3 +1,4 @@
+import { applicationInputs, nativeEvidenceInputs } from './architecture-inputs';
 /** P1-09 current-host checks through the application and fixed resident CLI. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -30,9 +31,9 @@ const paths = [
   'scripts/audit-delivery.ts',
   'tests/bundle-fixture.ts',
   'tests/report-fixture.ts',
-  'packages/application/src/index.ts',
+  ...applicationInputs,
   'packages/adapters/src/output-path.ts',
-  'packages/adapters/src/native-evidence.ts',
+  ...nativeEvidenceInputs,
   'packages/adapters/src/lovelycarve.ts',
   'packages/adapters/src/batch-output.ts',
   'packages/adapters/src/directory-output.ts',

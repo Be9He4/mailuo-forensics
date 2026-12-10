@@ -76,6 +76,10 @@ async function decrypt(
       signal.removeEventListener('abort', abort);
     }
     signal.throwIfAborted();
+    if (code === 2) throw new AppError('WECHAT_INPUT', '密钥格式或兼容预设无效');
+    if (code === 4) throw new AppError('WECHAT_PAGE_CORRUPT', '数据库页结构或完整性校验失败');
+    if (code === 5) throw new AppError('WECHAT_COPY_IO', '副本读取或写入失败');
+    if (code === 6) throw new AppError('WECHAT_SIZE', '数据库页数超出 SQLCipher 可寻址范围');
     if (code === 3)
       throw new AppError('WECHAT_KEY_REJECTED', 'SQLCipher 未能验证密钥或兼容参数；未发布明文副本');
     invariant(code === 0, 'WECHAT_HELPER', '副本解密工具未能运行或读取副本，请检查安装与权限');

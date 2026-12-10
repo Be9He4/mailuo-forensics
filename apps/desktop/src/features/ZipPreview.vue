@@ -69,7 +69,7 @@ function open(entry: ZipPreviewEntry) {
   mode.value = 'text';
   hexPage.value = 0;
   void read(async () => {
-    const response = await invoke<ZipMemberResult>({
+    const response = await invoke({
       operation: 'files.zipMember',
       evidenceId: props.evidenceId,
       path: props.path,

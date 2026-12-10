@@ -31,12 +31,12 @@ async function load(nextStack = [undefined] as (string | undefined)[], summary =
   error.value = '';
   try {
     if (summary) {
-      const value = await invoke<Ext4Journal>({ operation: 'files.ext4Journal', ...base() });
+      const value = await invoke({ operation: 'files.ext4Journal', ...base() });
       if (!current()) return;
       journal.value = value;
     }
     const cursor = nextStack.at(-1);
-    const value = await invoke<Ext4JournalBlocks>({
+    const value = await invoke({
       operation: 'files.ext4JournalBlocks',
       ...base(),
       pageSize: 25,

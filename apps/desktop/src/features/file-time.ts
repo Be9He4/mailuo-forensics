@@ -1,4 +1,4 @@
-import type { FileRecord, TimezoneSelection } from '../../../../packages/contracts/src/index';
+import type { FileRecord, TimezoneSelection } from '@contracts';
 
 const labels: Record<string, string> = {
   evidence: '检材识别',

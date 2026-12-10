@@ -1,7 +1,7 @@
 import type { EvidenceRecord } from '@contracts';
 import type { RichPreviewPort } from '@domain/ports';
 import { AppError } from '@domain/errors';
-import type { TaskService } from '@modules/tasks/src/service';
+import type { TaskService } from '@modules/tasks';
 export class RichPreviewService {
   private leases = new Map<string, { caseId: string; evidenceId: string; taskId: string }>();
   constructor(

@@ -6,7 +6,7 @@ import type {
   ReportPage,
   ReportDetail,
   ReportField,
-} from '../../../../packages/contracts/src/index';
+} from '@contracts';
 import { invoke } from '../lib/bridge';
 import UiCallout from '../ui/UiCallout.vue';
 import UiDataTable, { type DataTableColumn } from '../ui/UiDataTable.vue';
@@ -16,7 +16,12 @@ import ReportCaseMarks from './ReportCaseMarks.vue';
 import ReportOfflineActions from './ReportOfflineActions.vue';
 
 const marks = ref<InstanceType<typeof ReportCaseMarks>>();
-const props = defineProps<{ caseId: string; reportId: string; landing?: {section: ReportSection; index: number}; derivedLanding?: Extract<import('@contracts').InvestigationLanding, { kind: 'wi-derived' }> }>();
+const props = defineProps<{
+  caseId: string;
+  reportId: string;
+  landing?: { section: ReportSection; index: number };
+  derivedLanding?: Extract<import('@contracts').InvestigationLanding, { kind: 'wi-derived' }>;
+}>();
 const summary = ref<ReportSummary | null>(null);
 const section = ref<ReportSection | 'overview'>('overview');
 const listing = ref<ReportPage | null>(null);
@@ -78,7 +83,7 @@ watch(
     busy.value = true;
     error.value = '';
     try {
-      const value = await invoke<ReportSummary>({
+      const value = await invoke({
         operation: 'acquisition.summary',
         caseId: props.caseId,
         reportId: props.reportId,
@@ -96,7 +101,8 @@ watch(
           if (current === generation && section.value === props.landing.section) {
             await openRow(props.landing.index);
             await nextTick();
-            if (current === generation) document.querySelector('.report-detail')?.scrollIntoView({ block: 'nearest' });
+            if (current === generation)
+              document.querySelector('.report-detail')?.scrollIntoView({ block: 'nearest' });
           }
         }
       }
@@ -126,7 +132,7 @@ async function loadPage() {
   listing.value = null;
   error.value = '';
   try {
-    const value = await invoke<ReportPage>({
+    const value = await invoke({
       operation: 'acquisition.page',
       caseId: props.caseId,
       reportId: props.reportId,
@@ -182,7 +188,7 @@ async function openRow(index: number) {
   detailBusy.value = true;
   error.value = '';
   try {
-    const value = await invoke<ReportDetail>({
+    const value = await invoke({
       operation: 'acquisition.row',
       caseId: props.caseId,
       reportId: props.reportId,
@@ -208,7 +214,7 @@ async function showRaw() {
   rawBusy.value = true;
   error.value = '';
   try {
-    const value = await invoke<{ raw: string }>({
+    const value = await invoke({
       operation: 'acquisition.raw',
       caseId: props.caseId,
       reportId: props.reportId,
@@ -276,8 +282,14 @@ function riskBadgeTone(colKey: string, val: string): string {
     <section v-if="derivedLanding" id="wi-derived-landing" tabindex="-1" class="report-detail">
       <h3>W3 派生时间线 · {{ derivedLanding.event.title }}</h3>
       <p>{{ derivedLanding.event.detail }}</p>
-      <p>源时间：<time>{{ derivedLanding.event.time }}</time> · 行号（从 0 起）：{{ derivedLanding.index }}</p>
-      <p>派生文件 SHA-256：<code style="overflow-wrap: anywhere">{{ derivedLanding.sha256 }}</code></p>
+      <p>
+        源时间：<time>{{ derivedLanding.event.time }}</time> · 行号（从 0 起）：{{
+          derivedLanding.index
+        }}
+      </p>
+      <p>
+        派生文件 SHA-256：<code style="overflow-wrap: anywhere">{{ derivedLanding.sha256 }}</code>
+      </p>
     </section>
     <div class="section-heading">
       <h2>结构化报告浏览</h2>
@@ -538,7 +550,12 @@ function riskBadgeTone(colKey: string, val: string): string {
                 <div class="report-tools">
                   <InvestigationAdd
                     v-if="!detail.row.issues.some((row) => row.field === '$row')"
-                    :target="{ kind: 'wi-record', reportId, section: detail.section, index: detail.row.index }"
+                    :target="{
+                      kind: 'wi-record',
+                      reportId,
+                      section: detail.section,
+                      index: detail.row.index,
+                    }"
                   />
                   <button
                     v-if="!detail.row.issues.some((row) => row.field === '$row')"

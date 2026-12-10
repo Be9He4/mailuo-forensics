@@ -1,3 +1,13 @@
+import * as jobs from './native-evidence-jobs';
+import type { NativeReply as Reply } from '@domain/native-result';
+import type { NativeOperationResult } from '@domain/native-result';
+import * as previews from './native-evidence-previews';
+import * as browse from './native-evidence-browse';
+import * as inspection from './native-evidence-inspection';
+import * as storage from './native-evidence-storage';
+import * as timeline from './native-evidence-timeline';
+import * as search from './native-evidence-search';
+import { NativeNodeCache } from './native-node-cache';
 import {
   nativeCaseProfile,
   nativeCaseRegistry,
@@ -14,7 +24,6 @@ import {
   sourceState,
   workspacePath,
 } from './native-case-system';
-import { NativeSqliteError } from './native-sqlite-error';
 import {
   assertRaidCryptoFile,
   cryptoTimeout,
@@ -30,37 +39,23 @@ import {
   type SourceView,
 } from '@contracts';
 import { NativeMediaLeases } from './native-media';
-import { recognitionBuild, recognitionInputMaxBytes } from '@contracts';
-import { inspectCommands, runInspectTools, type InspectSend } from './native-inspect-tools';
-import { caseFactsCommands, runCaseFacts } from './native-case-facts';
-import { browseCommands, runBrowseTools } from './native-browse-tools';
-import { flatPage, locateResult, type BrowseToolsRequest } from '@contracts';
-import { appendFile, lstat, mkdir, realpath } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
+import { inspectCommands } from './native-inspect-tools';
+import { caseFactsCommands } from './native-case-facts';
+import { browseCommands } from './native-browse-tools';
+import { type BrowseToolsRequest } from '@contracts';
+import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import {
-  caseFactsWrites,
-  imageRelativePath,
-  nativeSignedAddress,
-  nativeVolumeSnapshots,
   type EvidenceInspectRequest,
   type CaseFactsRequest,
-  pluginCaseWrites,
   badRegionsSchema,
   nativeRawResult,
   type NativeExportRequest,
-  realmDigestSchema,
-  realmRowsSchema,
   type RealmReadOptions,
   type RealmReadResult,
 } from '@contracts';
-import {
-  sqliteDigestSchema,
-  sqliteRowsSchema,
-  sqliteRecoverySchema,
-  type SqliteReadOptions,
-  type SqliteReadResult,
-} from '@contracts';
+import { type SqliteReadOptions, type SqliteReadResult } from '@contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import type {
   EvidenceRecord,
@@ -82,36 +77,19 @@ import type {
   PluginAnalysisRequest,
 } from '@contracts';
 import type { MountPathPolicy, NativeEvidencePort } from '@domain/ports';
-import { NativeMountSession, requireWindowsMounts, runMountDisk } from './native-mount-disks';
-import { AppError, EvidenceHashError, invariant } from '@domain/errors';
+import { NativeMountSession } from './native-mount-disks';
+import { AppError, invariant } from '@domain/errors';
 import { LovelyCarveSession } from './lovelycarve';
-import { needsPluginCase, pluginSessionEnv, runPluginAnalysis } from './native-plugins-analysis';
+import { pluginSessionEnv } from './native-plugins-analysis';
 import { fingerprintKey } from '@domain/source-fingerprint';
 import { NativeSearchAdapter, nativeCasePath } from './native-search';
-import { readBcp, type BcpCache } from './native-bcp';
-import { readStructuredResult, structuredCommands } from './native-structured-preview';
+import { structuredCommands } from './native-structured-preview';
 import type { StructuredPreviewRequest, StructuredPreviewResult } from '@contracts';
-import { csvTableSchema, csvDelimiterSchema, type CsvReadResult } from '@contracts';
+import { type CsvReadResult } from '@contracts';
 import { checkedOutputPath } from './output-path';
 import { runNativeSearchHistory } from './native-search-history';
 import { NativeRecovery } from './native-recovery';
-import {
-  databaseSource,
-  sqliteRowSources,
-  sqliteRecoverySource,
-  realmRowSource,
-} from './database-source-ref';
-import {
-  synthesisNativeStatus,
-  toSynthesisNativePage,
-  nativeTimelineBuild,
-  nativeTimelineExport,
-  timelineQuery,
-  readTimelineStatistics,
-  toTimelinePage,
-  toTimelineStatus,
-  toUsnPage,
-} from './native-timeline';
+import { synthesisNativeStatus } from './native-timeline';
 import { iosStatus, sourceView, iosUnlockJob } from './native-ios';
 import {
   hasBitlocker,
@@ -120,163 +98,159 @@ import {
   bitlockerStatus,
   bitlockerUnlockJob,
 } from './native-bitlocker';
-
 import {
-  timestampDisplaySchema,
   timezoneSavedSchema,
   timezoneStateSchema,
   type TimezoneScope,
   type FileTimestampDisplay,
 } from '@contracts';
-import {
-  filesystemForensicsCommands,
-  readDirStats,
-  readExt4Journal,
-  readExt4JournalBlocks,
-  readStreamExportBytes,
-  readStreamPreview,
-  readStreams,
-} from './native-filesystem-forensics';
 import type { FilesystemForensicsRequest } from '@contracts';
-import { modifiedTime, nativeNodeTimes, pageNodeDisplay } from './native-timezone';
-
-const u64 = z
-  .union([z.string().regex(/^\d+$/), z.number().int().nonnegative().refine(Number.isSafeInteger)])
-  .transform(String)
-  .refine((value) => BigInt(value) <= 18446744073709551615n);
-const nodeSchema = z
-  .object({
-    id: z.string().min(1),
-    name: z.string(),
-    kind: z.enum(['dir', 'file', 'symlink', 'unallocated']),
-    size: u64,
-    deleted: z.boolean(),
-    parentId: z.string().nullable().optional(),
-    ...nativeNodeTimes,
-  })
-  .passthrough();
-const pageSchema = z
-  .object({
-    items: z.array(nodeSchema).max(500),
-    timestampDisplay: timestampDisplaySchema.optional(),
-    nextCursor: z.string().nullable(),
-    total: z.number().int().nonnegative().refine(Number.isSafeInteger).nullable().optional(),
-    truncated: z.boolean(),
-  })
-  .passthrough();
-
-type SessionState = {
-  bcp?: BcpCache;
-  bcpEpoch?: number;
-  selectedVolume?: string;
-  viewEpoch?: number;
-  bde?: Map<number, { locked: boolean; metadata: unknown }>;
-  generation: number;
-  session: LovelyCarveSession;
-  imageId: string;
-  rootImageId: string;
-  rootOpened: unknown;
-  unlocked?: { id: string; opened: unknown };
-  recovery?: { imageId: string; operation: NativeRecovery };
-  refreshDirectory: boolean;
-  nodes: Map<string, z.infer<typeof nodeSchema>>;
-  locatedDirs: Set<string>;
-  nodePaths: Map<string, string>;
-  identity: string;
-  descriptor: unknown;
-  opened: unknown;
-  caseReady: boolean;
-  baseContext?: { session: LovelyCarveSession; caseReady: boolean; bde?: SessionState['bde'] };
-  activeDerived?: DerivedKind;
-  derivedView?: SourceView;
-  derived?: Map<DerivedKind, DerivedSession>;
-  refreshing: boolean;
-};
-type OutputParent = { path: string; device: string; fileId: string };
-function sourcePathKey(path: string): string {
-  if (process.platform !== 'win32') return path;
-  if (path.startsWith('\\\\?\\UNC\\')) path = '\\\\' + path.slice(8);
-  else if (path.startsWith('\\\\?\\')) path = path.slice(4);
-  return win32.normalize(path).toLowerCase();
-}
-const openedIdentitySchema = z
-  .object({
-    path: z.string().min(1),
-    device: z.string().regex(/^\d+$/),
-    fileId: z.string().regex(/^\d+$/),
-  })
-  .passthrough();
-
-function contains(root: string, target: string): boolean {
-  const value = relative(root, target);
-  return value === '' || (!isAbsolute(value) && value !== '..' && !value.startsWith(`..${sep}`));
-}
-function checked<T>(schema: z.ZodType<T>, raw: unknown): T {
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success)
-    throw new AppError('ENGINE_SCHEMA', `原生返回不符合固定版本契约：${parsed.error.message}`);
-  return parsed.data;
-}
-
-/** Fixed native operations scoped to registered evidence, never arbitrary CLI dispatch. */
+import { modifiedTime } from './native-timezone';
+import {
+  u64,
+  nodeSchema,
+  nodeIdentity,
+  matchesNodeReceipt,
+  SessionState,
+  OutputParent,
+  sourcePathKey,
+  openedIdentitySchema,
+  contains,
+  checked,
+} from './native-evidence-state';
 export class NativeEvidenceAdapter implements NativeEvidencePort {
+  private fileJobPort() {
+    return {
+      state: this.state.bind(this),
+      sessions: this.sessions,
+      jobs: this.jobs,
+      releaseGeneration: this.releaseGeneration.bind(this),
+      identity: this.identity.bind(this),
+      currentView: this.currentView.bind(this),
+      assertDerivedSources: this.assertDerivedSources.bind(this),
+      assertNodeInView: this.assertNodeInView.bind(this),
+      fileNode: this.fileNode.bind(this),
+      displayPath: this.displayPath.bind(this),
+      source: this.source.bind(this),
+      nodeDisplays: this.nodeDisplays,
+    };
+  }
+  private previewsPort() {
+    return {
+      assertNodeInView: this.assertNodeInView.bind(this),
+      currentView: this.currentView.bind(this),
+      displayPath: this.displayPath.bind(this),
+      fileNode: this.fileNode.bind(this),
+      identity: this.identity.bind(this),
+      readable: this.readable.bind(this),
+      refreshedFolderNodes: this.refreshedFolderNodes,
+      request: this.request.bind(this),
+      restoreNode: this.restoreNode.bind(this),
+      sessions: this.sessions,
+      source: this.source.bind(this),
+      state: this.state.bind(this),
+    };
+  }
+  private browsePort() {
+    return {
+      assertNodeInView: this.assertNodeInView.bind(this),
+      bookmarkHostFile: this.bookmarkHostFile.bind(this),
+      context: this.context.bind(this),
+      currentView: this.currentView.bind(this),
+      ensureResident: this.ensureResident.bind(this),
+      fileNode: this.fileNode.bind(this),
+      list: this.list.bind(this),
+      nodeDisplays: this.nodeDisplays,
+      request: this.request.bind(this),
+      source: this.source.bind(this),
+      state: this.state.bind(this),
+    };
+  }
+  private inspectionPort() {
+    return {
+      assertNativeCase: this.assertNativeCase.bind(this),
+      assertNodeInView: this.assertNodeInView.bind(this),
+      caseRuntime: this.caseRuntime.bind(this),
+      context: this.context.bind(this),
+      currentView: this.currentView.bind(this),
+      dataRoot: this.dataRoot,
+      displayPath: this.displayPath.bind(this),
+      ensureResident: this.ensureResident.bind(this),
+      fileNode: this.fileNode.bind(this),
+      mediaLeases: this.mediaLeases,
+      releaseGeneration: this.releaseGeneration.bind(this),
+      request: this.request.bind(this),
+      sessions: this.sessions,
+    };
+  }
+  private storagePort() {
+    return {
+      assertDerivedSources: this.assertDerivedSources.bind(this),
+      assertNodeInView: this.assertNodeInView.bind(this),
+      caseMetadata: this.caseMetadata,
+      caseRuntime: this.caseRuntime.bind(this),
+      isClosed: () => this.closed,
+      currentView: this.currentView.bind(this),
+      dataRoot: this.dataRoot,
+      executable: this.executable,
+      nextGeneration: () => ++this.generation,
+      identity: this.identity.bind(this),
+      mountSessions: this.mountSessions,
+      release: this.release.bind(this),
+      releaseGeneration: this.releaseGeneration.bind(this),
+      retiring: this.retiring,
+      searchAdapter: this.searchAdapter,
+      sessionFactory: this.sessionFactory.bind(this),
+      sessions: this.sessions,
+      state: this.state.bind(this),
+    };
+  }
+  private timelinePort() {
+    return {
+      cancellableRequest: this.cancellableRequest.bind(this),
+      context: this.context.bind(this),
+      currentView: this.currentView.bind(this),
+      nodeDisplays: this.nodeDisplays,
+      openCase: this.openCase.bind(this),
+      preview: this.preview.bind(this),
+      request: this.request.bind(this),
+      searchAdapter: this.searchAdapter,
+      source: this.source.bind(this),
+      state: this.state.bind(this),
+      synthesisStatus: this.synthesisStatus.bind(this),
+      synthesisTimeline: this.synthesisTimeline.bind(this),
+      workflowRead: this.workflowRead.bind(this),
+    };
+  }
+  private searchPort() {
+    return {
+      assertNodeInView: this.assertNodeInView.bind(this),
+      context: this.context.bind(this),
+      currentView: this.currentView.bind(this),
+      identity: this.identity.bind(this),
+      jobs: this.jobs,
+      locateSearchRecord: this.locateSearchRecord.bind(this),
+      mountSessions: this.mountSessions,
+      openCase: this.openCase.bind(this),
+      preview: this.preview.bind(this),
+      refreshedFolderNodes: this.refreshedFolderNodes,
+      releaseGeneration: this.releaseGeneration.bind(this),
+      request: this.request.bind(this),
+      requireView: this.requireView.bind(this),
+      searchAdapter: this.searchAdapter,
+      sessions: this.sessions,
+      state: this.state.bind(this),
+    };
+  }
+
   private readonly mountSessions = new WeakMap<LovelyCarveSession, NativeMountSession>();
 
   async physicalDisks() {
-    requireWindowsMounts();
-    invariant(!this.closed, 'ENGINE_SESSION_CLOSED', '原生适配器已关闭');
-    // Enumeration probes device geometry. Never promote its returned paths to image sources.
-    const session = this.sessionFactory(this.executable, this.dataRoot);
-    try {
-      const disks = await runMountDisk(session, 'disks.list');
-      invariant(
-        disks.length,
-        'DISK_ENUMERATION_INCONCLUSIVE',
-        '原生引擎未返回可见磁盘，且会略过无法打开的设备；请检查设备和当前权限。',
-      );
-      return disks;
-    } finally {
-      await session.close().catch((error) => console.error('物理磁盘枚举会话清理失败', error));
-    }
+    return storage.physicalDisks(this.storagePort());
   }
 
   async mounts(evidence: EvidenceRecord, request: NativeMountRequest, paths: MountPathPolicy) {
-    requireWindowsMounts();
-    const { state, assertCurrent } = await this.currentView(evidence);
-    const { session, imageId } = state;
-    const current = () => {
-      assertCurrent();
-      invariant(
-        !this.closed && state.session === session,
-        'NATIVE_VIEW_CHANGED',
-        '原生挂载会话已切换',
-      );
-    };
-    if (request.operation === 'mounts.create') {
-      this.assertNodeInView(state, request.nodeId);
-      await this.assertDerivedSources(state);
-      invariant(
-        (await this.identity(evidence)) === state.identity,
-        'SOURCE_CHANGED',
-        '检材已变化，请释放会话后重新打开',
-      );
-    }
-    current();
-    const mounts =
-      this.mountSessions.get(session) ??
-      new NativeMountSession(session, async (message) => {
-        console.error(message);
-        try {
-          await appendFile(
-            join(this.dataRoot, 'mount-cleanup.jsonl'),
-            JSON.stringify({ at: new Date().toISOString(), evidenceId: evidence.id, message }) + '\n',
-          );
-        } catch (error) {
-          console.error('无法写入挂载清理日志', error);
-        }
-      });
-    this.mountSessions.set(session, mounts);
-    return mounts.invoke(request, imageId, current, paths);
+    return storage.mounts(this.storagePort(), evidence, request, paths);
   }
   private readonly mediaLeases = new NativeMediaLeases();
   // Folder node IDs are stable relative paths across a search refresh. Keep
@@ -292,6 +266,9 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     invariant(!this.closed, 'ENGINE_SESSION_CLOSED', '原生适配器已关闭');
     return (this.caseSystemSession ??= this.sessionFactory(this.executable, this.dataRoot));
   }
+  nativeSystem<R extends NativeSystemRequest>(
+    request: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
   async nativeSystem(request: NativeSystemRequest) {
     const session = this.caseSystemControl();
     try {
@@ -310,6 +287,11 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       mapCaseSystemError(error);
     }
   }
+  nativeCaseSystem<R extends NativeScopedCaseRequest>(
+    evidence: EvidenceRecord,
+    request: R,
+    registeredSources: readonly string[],
+  ): Promise<NativeOperationResult<R['operation']>>;
   async nativeCaseSystem(
     evidence: EvidenceRecord,
     request: NativeScopedCaseRequest,
@@ -480,148 +462,16 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     );
   }
   async caseRuntime(evidence: EvidenceRecord): Promise<import('@contracts').NativeCaseRuntime> {
-    const directory = nativeCasePath(this.dataRoot, evidence),
-      base = {
-        ...this.caseMetadata.get(evidence.id),
-        caseId: evidence.caseId,
-        evidenceId: evidence.id,
-        directory,
-        locked: null,
-      };
-    try {
-      const entry = this.sessions.get(evidence.id);
-      if (!entry) {
-        try {
-          await lstat(join(directory, 'case.db'));
-          return { ...base, state: 'unloaded' };
-        } catch (error) {
-          if ((error as { code?: string }).code === 'ENOENT')
-            return { ...base, state: 'not-created' };
-          throw error;
-        }
-      }
-      const state = await entry.ready;
-      const primary = state.baseContext ?? state;
-      if (!primary.caseReady)
-        return { ...base, state: 'not-created', generation: state.generation };
-      const record = z
-        .object({
-          id: z.string(),
-          dir: z.string(),
-          locked: z.boolean(),
-          createdAt: z.string(),
-          updatedAt: z.string(),
-        })
-        .passthrough()
-        .parse(await primary.session.request('cases get'));
-      invariant(
-        (await realpath(record.dir)).toLowerCase() === (await realpath(directory)).toLowerCase(),
-        'CASE_IDENTITY',
-        '原生案件目录与登记映射不一致',
-      );
-      invariant(
-        !base.nativeCaseId || base.nativeCaseId === record.id,
-        'CASE_IDENTITY',
-        '原生案件身份与本次运行已读取的案件不一致',
-      );
-      this.caseMetadata.set(evidence.id, {
-        nativeCaseId: record.id,
-        createdAt: record.createdAt,
-        updatedAt: record.updatedAt,
-      });
-      return {
-        ...base,
-        state: 'loaded',
-        generation: state.generation,
-        nativeCaseId: record.id,
-        locked: record.locked,
-        createdAt: record.createdAt,
-        updatedAt: record.updatedAt,
-        record,
-      };
-    } catch (error) {
-      return {
-        ...base,
-        state: 'error',
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
+    return storage.caseRuntime(this.storagePort(), evidence);
   }
   async openCase(evidence: EvidenceRecord) {
-    const state = await this.state(evidence);
-    invariant(!state.activeDerived, 'DERIVED_VIEW_READ_ONLY', '请切回原始检材后打开原生案件');
-    if (!state.caseReady) {
-      await this.searchAdapter.openCase(state.session, evidence);
-      state.caseReady = true;
-      state.nodes.clear();
-      state.locatedDirs.clear();
-      state.nodePaths.clear();
-      state.generation = ++this.generation;
-      const entry = this.sessions.get(evidence.id);
-      if (entry) entry.generation = state.generation;
-    }
-    const result = await this.caseRuntime(evidence);
-    invariant(result.state === 'loaded', 'CASE_OPEN_FAILED', result.error ?? '原生案件未加载');
-    return result;
+    return storage.openCase(this.storagePort(), evidence);
   }
   async lockCase(evidence: EvidenceRecord, locked: boolean) {
-    const entry = this.sessions.get(evidence.id);
-    invariant(entry, 'CASE_NOT_OPEN', '请先打开原生派生案件');
-    const state = await entry.ready;
-    invariant(state.caseReady, 'CASE_NOT_OPEN', '请先打开原生派生案件');
-    const jobs = z
-      .array(z.object({ status: z.string() }).passthrough())
-      .parse(await state.session.request('tasks list'));
-    invariant(
-      !jobs.some((j) => ['running', 'queued', 'cancelling'].includes(j.status)),
-      'CASE_BUSY',
-      '原生任务尚未结束，请稍后锁定／解锁',
-    );
-    const before = await this.caseRuntime(evidence);
-    invariant(before.state === 'loaded', 'CASE_IDENTITY', before.error ?? '原生案件身份未知');
-    await state.session.request(locked ? 'cases lock' : 'cases unlock');
-    const result = await this.caseRuntime(evidence);
-    invariant(
-      result.state === 'loaded' &&
-        result.nativeCaseId === before.nativeCaseId &&
-        result.locked === locked,
-      'CASE_LOCK_VERIFY',
-      '原生案件锁回读不一致',
-    );
-    return result;
+    return storage.lockCase(this.storagePort(), evidence, locked);
   }
   async closeCase(evidence: EvidenceRecord) {
-    const dependents = [...this.sessions.entries()].filter(([id]) => id !== evidence.id);
-    for (const [id, candidate] of dependents) {
-      const state = await candidate.ready.catch(() => undefined);
-      if (
-        [...(state?.derived?.values() ?? [])].some((bundle) =>
-          bundle.sources.some((r) => r.id === evidence.id),
-        )
-      )
-        await this.releaseGeneration(id, candidate.generation);
-    }
-    const entry = this.sessions.get(evidence.id);
-    if (!entry) {
-      await this.retiring.get(evidence.id);
-      return;
-    }
-    let error: unknown;
-    try {
-      const state = await entry.ready;
-      const primary = state.baseContext ?? state;
-      if (primary.caseReady) {
-        // Native case close may unload the image before we can report share cleanup failures.
-        await this.mountSessions.get(primary.session)?.close();
-        await primary.session.request('cases close');
-        primary.caseReady = false;
-      }
-    } catch (e) {
-      error = e;
-    } finally {
-      await this.release(evidence.id);
-    }
-    if (error) throw error;
+    return storage.closeCase(this.storagePort(), evidence);
   }
   private readonly sessions = new Map<
     string,
@@ -724,7 +574,11 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     }
     return entry.ready;
   }
-  private async create(evidence: EvidenceRecord, generation: number, signal?: AbortSignal): Promise<SessionState> {
+  private async create(
+    evidence: EvidenceRecord,
+    generation: number,
+    signal?: AbortSignal,
+  ): Promise<SessionState> {
     await this.retiring.get(evidence.id);
     const identity = await this.identity(evidence);
     const expected =
@@ -734,7 +588,10 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     signal?.throwIfAborted();
     const session = this.sessionFactory(this.executable, cwd);
     let stopping: Promise<void> | undefined;
-    const abort = () => { stopping = session.stopRequest(); void stopping.catch(() => {}); };
+    const abort = () => {
+      stopping = session.stopRequest();
+      void stopping.catch(() => {});
+    };
     signal?.addEventListener('abort', abort, { once: true });
     try {
       const descriptor = await session.request('system get');
@@ -786,9 +643,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         rootImageId: opened.id,
         rootOpened: opened,
         refreshDirectory: expected.kind === 'directory' && !opened.iosBackup,
-        nodes: new Map(),
-        locatedDirs: new Set(),
-        nodePaths: new Map(),
+        nodes: new NativeNodeCache(nodeIdentity),
         identity,
         descriptor,
         opened,
@@ -842,8 +697,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     state.selectedVolume = `part:${partitionId}`;
     state.viewEpoch = (state.viewEpoch ?? 0) + 1;
     state.nodes.clear();
-    state.locatedDirs.clear();
-    state.nodePaths.clear();
+
     return bitlockerStatus(state);
   }
   async unlockBitlocker(
@@ -915,8 +769,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         '解锁所属会话已释放',
       );
       state.nodes.clear();
-      state.locatedDirs.clear();
-      state.nodePaths.clear();
+
       stage('已解锁，正在建立分区索引');
       return bitlockerStatus(state);
     })();
@@ -946,8 +799,6 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     state.imageId = view === 'original' ? state.rootImageId : state.unlocked!.id;
     state.opened = view === 'original' ? state.rootOpened : state.unlocked!.opened;
     state.nodes.clear();
-    state.locatedDirs.clear();
-    state.nodePaths.clear();
   }
   async iosView(
     evidence: EvidenceRecord,
@@ -1086,7 +937,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     invariant(!state.refreshing, 'EVIDENCE_REFRESHING', '检材目录正在刷新，请稍后浏览');
   }
   private displayPath(state: SessionState, nodeId: string): string {
-    const resolved = state.nodePaths.get(nodeId);
+    const resolved = state.nodes.path(nodeId);
     if (resolved) return resolved;
     const names: string[] = [];
     const seen = new Set<string>();
@@ -1202,13 +1053,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       'ENGINE_SESSION_CLOSED',
       '检材视图已变化，请重试',
     );
-    invariant(
-      state.nodes.has(nodeId) || state.nodes.size < 100000,
-      'NODE_LIMIT',
-      '会话缓存已满，请重新打开检材',
-    );
-    state.nodes.set(nodeId, entry);
-    state.nodePaths.set(nodeId, location.path);
+    state.nodes.set(nodeId, entry, location.path);
     const preview = await this.preview(evidence, nodeId, '0', 16384);
     invariant(
       (await this.sessionToken(evidence.id)) === token &&
@@ -1255,13 +1100,71 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       engine: { descriptor: state.descriptor, opened: state.opened },
     };
   }
+  private async ensureResident(
+    evidence: EvidenceRecord,
+    state: SessionState,
+    id: string,
+    assertCurrent: () => void,
+  ) {
+    if (
+      !state.nodes.get(id) &&
+      !state.nodes.isDirectory(id) &&
+      state.nodes.receipt(id) !== undefined
+    )
+      await this.restoreNode(evidence, state, id, assertCurrent);
+    assertCurrent();
+  }
+  private async restoreNode(
+    evidence: EvidenceRecord,
+    state: SessionState,
+    nodeId: string,
+    assertCurrent?: () => void,
+  ) {
+    const { generation, viewEpoch } = state;
+    const receipt = state.nodes.receipt(nodeId);
+    invariant(receipt !== undefined, 'NODE_CONTEXT', '节点未在当前会话中浏览');
+    const view = await this.currentView(evidence);
+    invariant(
+      view.state === state && generation === state.generation && viewEpoch === state.viewEpoch,
+      'NATIVE_VIEW_CHANGED',
+      '原生会话已变化',
+    );
+    const check = () => {
+      assertCurrent?.();
+      view.assertCurrent();
+    };
+    check();
+    this.assertNodeInView(state, nodeId);
+    const raw = await this.request(evidence, state, 'files get', { nodeId }, undefined, true, {
+      assertCurrent: check,
+    });
+    check();
+    const fresh = checked(nodeSchema, raw);
+    const { path, indexOnly } = checked(
+      z.object({ path: z.string(), indexOnly: z.boolean().optional() }),
+      raw,
+    );
+    invariant(
+      fresh.id === nodeId && !indexOnly && matchesNodeReceipt(fresh, receipt),
+      'SOURCE_CHANGED',
+      '重新定位的节点或元数据已变化，请重新枚举目录',
+    );
+    state.nodes.set(nodeId, fresh, path);
+    return fresh;
+  }
   private async fileNode(
     evidence: EvidenceRecord,
     state: SessionState,
     nodeId: string,
     assertCurrent?: () => void,
   ) {
-    let node = state.nodes.get(nodeId);
+    const cached = state.nodes.get(nodeId);
+    if (!cached) {
+      const restored = await this.restoreNode(evidence, state, nodeId, assertCurrent);
+      invariant(restored.kind === 'file', 'NODE_CONTEXT', '请选择普通文件');
+      return restored;
+    }
+    let node = cached;
     invariant(node?.kind === 'file', 'NODE_CONTEXT', '请先在当前会话目录中选择普通文件');
     const refreshed = this.refreshedFolderNodes.has(node);
     if (refreshed || assertCurrent || partitionView(state, evidence.id, nodeId)) {
@@ -1287,8 +1190,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
           'SOURCE_CHANGED',
           '搜索刷新后原文件已变化，请重新枚举目录并选择文件',
         );
-      state.nodes.set(nodeId, fresh);
-      state.nodePaths.set(nodeId, location.path);
+      state.nodes.set(nodeId, fresh, location.path);
       node = fresh;
     }
     return node;
@@ -1334,8 +1236,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     }
     state.viewEpoch = (state.viewEpoch ?? 0) + 1;
     state.nodes.clear();
-    state.locatedDirs.clear();
-    state.nodePaths.clear();
+
     state.bcp = undefined;
   }
   private derivedViews(evidence: EvidenceRecord, state: SessionState): DerivedViewState {
@@ -1356,6 +1257,12 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       selectedVolume: state.selectedVolume,
     };
   }
+  raidCrypto<R extends RaidCryptoRequest>(
+    evidence: EvidenceRecord,
+    request: R,
+    records: EvidenceRecord[],
+    signal?: AbortSignal,
+  ): Promise<NativeOperationResult<R['operation']>>;
   async raidCrypto(
     evidence: EvidenceRecord,
     request: RaidCryptoRequest,
@@ -1627,6 +1534,11 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     invariant(runtime.state === 'loaded', 'CASE_NOT_OPEN', '请先打开此检材的原生案件');
     if (write) invariant(runtime.locked === false, 'CASE_LOCKED', '请先解锁原生案件');
   }
+  nativeExport<R extends NativeExportRequest>(
+    evidence: EvidenceRecord,
+    action: R,
+    signal?: AbortSignal,
+  ): Promise<NativeOperationResult<R['operation']>>;
   async nativeExport(evidence: EvidenceRecord, action: NativeExportRequest, signal?: AbortSignal) {
     const { state, assertCurrent } = await this.currentView(evidence);
     const send = async (command: string, args = {}, timeout?: number, force?: true) => {
@@ -1668,6 +1580,12 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     await this.assertNativeCase(evidence, assertCurrent, action.operation === 'searches.delete');
     return runNativeSearchHistory(send, action, state.imageId);
   }
+  recovery<R extends RecoveryRequest>(
+    evidence: EvidenceRecord,
+    req: R,
+    signal?: AbortSignal,
+    progress?: (done: string, total: string, scan?: import('@contracts').RecoveryProgress) => void,
+  ): Promise<NativeOperationResult<R['operation']>>;
   async recovery(
     evidence: EvidenceRecord,
     req: RecoveryRequest,
@@ -1715,15 +1633,29 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     const result = await (async () => {
       switch (req.operation) {
         case 'recovery.history':
-          return recovery.history(recoveryQuery(assertCurrent));
+          return recovery.history(recoveryQuery(assertCurrent)) satisfies Reply<
+            typeof req.operation
+          >;
         case 'recovery.pause':
-          return recovery.control('pause', req.scanId, recoveryQuery(assertCurrent));
+          return recovery.control(
+            'pause',
+            req.scanId,
+            recoveryQuery(assertCurrent),
+          ) satisfies Reply<typeof req.operation>;
         case 'recovery.resume':
-          return recovery.control('resume', req.scanId, recoveryQuery(assertCurrent));
+          return recovery.control(
+            'resume',
+            req.scanId,
+            recoveryQuery(assertCurrent),
+          ) satisfies Reply<typeof req.operation>;
         case 'recovery.delete':
-          return recovery.remove(req.scanId, req.confirmed, recoveryQuery(assertCurrent));
+          return recovery.remove(
+            req.scanId,
+            req.confirmed,
+            recoveryQuery(assertCurrent),
+          ) satisfies Reply<typeof req.operation>;
         case 'recovery.options':
-          return { volumes, ...(await recovery.options()) };
+          return { volumes, ...(await recovery.options()) } satisfies Reply<typeof req.operation>;
         case 'recovery.scan': {
           const volume = volumes.find((v) => v.id === req.partition);
           invariant(
@@ -1734,107 +1666,87 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
             req.mode === 'ntfs' ? '请选择当前检材已识别的 NTFS 卷' : '请选择当前检材中存在的分区',
           );
           invariant(signal && progress, 'RECOVERY_TASK', '扫描需要在任务中运行');
-          return recovery.scan(req, signal, progress);
+          return recovery.scan(req, signal, progress) satisfies Reply<typeof req.operation>;
         }
         case 'recovery.page':
-          return recovery.page(req.scanId, req.cursor);
+          return recovery.page(req.scanId, req.cursor) satisfies Reply<typeof req.operation>;
         case 'recovery.preview':
-          return recovery.preview(req.scanId, req.candidateId);
+          return recovery.preview(req.scanId, req.candidateId) satisfies Reply<
+            typeof req.operation
+          >;
         case 'recovery.export':
-          return recovery.export(req.scanId, req.candidateId, req.destination);
+          return recovery.export(req.scanId, req.candidateId, req.destination) satisfies Reply<
+            typeof req.operation
+          >;
       }
     })();
     assertCurrent();
     return result;
   }
-  private async synthesisStatus(evidence: EvidenceRecord, view: Awaited<ReturnType<NativeEvidenceAdapter['currentView']>>) {
+  private async synthesisStatus(
+    evidence: EvidenceRecord,
+    view: Awaited<ReturnType<NativeEvidenceAdapter['currentView']>>,
+  ) {
     try {
-      const result = synthesisNativeStatus(await this.request(
-        evidence, view.state, 'timeline get', { repairOrphan: false }, undefined, true, view,
-      ));
+      const result = synthesisNativeStatus(
+        await this.request(
+          evidence,
+          view.state,
+          'timeline get',
+          { repairOrphan: false },
+          undefined,
+          true,
+          view,
+        ),
+      );
       view.assertCurrent();
       return result;
     } catch (error) {
       // Older catalogues reject unknown args before invoking the command; never retry with default repair.
-      if (error instanceof AppError && error.code === 'invalidInput' && error.message.includes('未知参数：repairOrphan'))
-        throw new AppError('SYNTHESIS_NATIVE_VERSION', '原生 CLI 不支持只读时间线状态；请使用匹配补丁的 CLI');
+      if (
+        error instanceof AppError &&
+        error.code === 'invalidInput' &&
+        error.message.includes('未知参数：repairOrphan')
+      )
+        throw new AppError(
+          'SYNTHESIS_NATIVE_VERSION',
+          '原生 CLI 不支持只读时间线状态；请使用匹配补丁的 CLI',
+        );
       throw error;
     }
   }
 
-  async synthesisTimeline(evidence: EvidenceRecord, maxRows: number, signal?: AbortSignal): Promise<import('@contracts').SynthesisNativeTimeline> {
-    if (signal) return this.workflowRead(evidence, signal, () => this.synthesisTimeline(evidence, maxRows));
-    const state = await this.state(evidence);
-    if (!state.caseReady) {
-      return { status: { state: 'buildRequired' as const, count: '0', volumes: [] }, events: [] };
-    }
-    const view = await this.currentView(evidence);
-    const { status, stamp } = await this.synthesisStatus(evidence, view);
-    if (status.state !== 'ready') return { status, events: [] };
-    const count = BigInt(status.count);
-    invariant(
-      count <= BigInt(maxRows), 'SYNTHESIS_LIMIT', '原生时间线超过快照行数上限；未读取截断结果',
-    );
-    const events = [];
-    for (let skip = 0; skip < Number(count); skip += 500) {
-      const page = toSynthesisNativePage(
-        await this.request(evidence, state, 'timeline events list', {
-          query: { ...timelineQuery({}, []), data_types: [1, 2, 3] },
-          skip, limit: 500, order: 'asc',
-        }, undefined, true, view),
-        evidence.id,
-      );
-      invariant(
-        BigInt(page.total) === count && page.items.length === Math.min(500, Number(count) - skip),
-        'SYNTHESIS_SOURCE_CHANGED', '原生时间线分页时发生变化或含不受支持的类型',
-      );
-      events.push(...page.items);
-    }
-    const after = await this.synthesisStatus(evidence, view);
-    invariant(
-      after.status.state === 'ready' && after.status.count === status.count && after.stamp === stamp,
-      'SYNTHESIS_SOURCE_CHANGED', '原生时间线读取期间发生变化，请重新读取',
-    );
-    return { status, events, stamp: JSON.stringify([state.imageId, stamp]) };
+  async synthesisTimeline(
+    evidence: EvidenceRecord,
+    maxRows: number,
+    signal?: AbortSignal,
+  ): Promise<import('@contracts').SynthesisNativeTimeline> {
+    return timeline.synthesisTimeline(this.timelinePort(), evidence, maxRows, signal);
   }
 
   async locateSynthesisEvent(
-    evidence: EvidenceRecord, eventId: string, epochSeconds: number,
-    kind: import('@contracts').SynthesisNativeEvent['kind'], expectedStamp: string,
+    evidence: EvidenceRecord,
+    eventId: string,
+    epochSeconds: number,
+    kind: import('@contracts').SynthesisNativeEvent['kind'],
+    expectedStamp: string,
   ) {
-    await this.state(evidence);
-    const view = await this.currentView(evidence);
-    invariant(view.state.caseReady, 'CASE_NOT_OPEN', '请先打开此检材的原生案件');
-    const verify = async () => {
-      const { status, stamp } = await this.synthesisStatus(evidence, view);
-      invariant(
-        status.state === 'ready' && JSON.stringify([view.state.imageId, stamp]) === expectedStamp,
-        'INVESTIGATION_SOURCE_CHANGED', '原生时间线已重建或视图已改变，请从当前来源重新读取',
-      );
-    };
-    await verify();
-    const query = {
-      ...timelineQuery({ start: epochSeconds, end: epochSeconds }, []),
-      data_types: [{ file: 1, plugin: 2, usn: 3 }[kind]],
-    };
-    for (let skip = 0;; skip += 500) {
-      const page = toSynthesisNativePage(
-        await this.request(evidence, view.state, 'timeline events list',
-          { query, skip, limit: 500, order: 'asc' }, undefined, true, view),
-        evidence.id,
-      );
-      view.assertCurrent();
-      const event = page.items.find((row) => row.id === eventId && row.kind === kind);
-      if (event) {
-        await verify();
-        return event;
-      }
-      if (!page.items.length || BigInt(skip + page.items.length) >= BigInt(page.total)) break;
-    }
-    throw new AppError('TIMELINE_REFERENCE_MISSING', '未找到快照引用的原生时间线事件');
+    return timeline.locateSynthesisEvent(
+      this.timelinePort(),
+      evidence,
+      eventId,
+      epochSeconds,
+      kind,
+      expectedStamp,
+    );
   }
 
-  private async cancellableRequest<T>(evidenceId: string, state: SessionState, signal: AbortSignal, start: () => Promise<T>) {
+  private async cancellableRequest<T>(
+    evidenceId: string,
+    state: SessionState,
+    signal: AbortSignal,
+    start: () => Promise<T>,
+  ) {
     signal.throwIfAborted();
     let stopping: Promise<void> | undefined;
     const cancel = () => {
@@ -1864,125 +1776,29 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
   async workflowIdentify(evidence: EvidenceRecord, signal: AbortSignal) {
     const state = await this.state(evidence, signal);
     return this.cancellableRequest(evidence.id, state, signal, async () => ({
-      os: await this.pluginAnalysis(evidence, { operation: 'evidence.detectOs', evidenceId: evidence.id }),
-      platform: await this.pluginAnalysis(evidence, { operation: 'evidence.detectPlatform', evidenceId: evidence.id }),
+      os: await this.pluginAnalysis(evidence, {
+        operation: 'evidence.detectOs',
+        evidenceId: evidence.id,
+      }),
+      platform: await this.pluginAnalysis(evidence, {
+        operation: 'evidence.detectPlatform',
+        evidenceId: evidence.id,
+      }),
     }));
   }
-  async timeline(evidence: EvidenceRecord, req: TimelineRequest, signal?: AbortSignal, workflow = false) {
-    const statistics =
-      req.operation === 'timeline.types' ||
-      req.operation === 'timeline.range' ||
-      req.operation === 'timeline.buckets'
-        ? req
-        : undefined;
-    const view = statistics ? await this.currentView(evidence) : undefined;
-    const state = view?.state ?? (await this.state(evidence));
-    const volumes = partitions(state)
-      .filter((p) => p.kind.toLowerCase() === 'ntfs')
-      .map((p) => `part:${p.id}`);
-    invariant(volumes.length, 'TIMELINE_UNSUPPORTED', '首版时间线仅支持已识别的 NTFS 卷');
-    const query = async (command: string, args: Record<string, unknown> = {}, timeout?: number) => {
-      const raw = await this.request(evidence, state, command, args, timeout, true, view);
-      view?.assertCurrent();
-      return raw;
-    };
-    switch (req.operation) {
-      case 'timeline.types':
-      case 'timeline.range':
-      case 'timeline.buckets':
-        invariant(state.caseReady, 'CASE_NOT_OPEN', '请先打开此检材的原生案件');
-        return readTimelineStatistics(query, req, volumes);
-      case 'timeline.status':
-        return state.caseReady
-          ? toTimelineStatus(await query('timeline get'), volumes)
-          : { state: 'buildRequired', volumes, count: '0' };
-      case 'timeline.build': {
-        if (!state.caseReady) await this.openCase(evidence);
-        for (const volume of volumes)
-          await this.searchAdapter.ensureIndexes(
-            evidence,
-            state,
-            signal ?? new AbortController().signal,
-            () => {},
-            volume,
-          );
-        const build = () => query('timeline build', {}, 30 * 60_000);
-        const built = nativeTimelineBuild.parse(await (workflow && signal ? this.cancellableRequest(evidence.id, state, signal, build) : build()));
-        invariant(built.status === 'success', 'TASK_CANCELLED', '构建已取消，时间线可能不完整');
-        return built;
-      }
-      case 'timeline.page':
-      case 'timeline.export': {
-        invariant(state.caseReady, 'TIMELINE_REQUIRED', '请先建立时间线');
-        const status = toTimelineStatus(await query('timeline get'), volumes);
-        invariant(
-          status.state === 'ready',
-          'TIMELINE_NOT_READY',
-          status.detail ?? '请建立或更新此检材的时间线',
-        );
-        const filter = timelineQuery(req.filter, volumes);
-        return req.operation === 'timeline.page'
-          ? toTimelinePage(
-              await query('timeline events list', {
-                query: filter,
-                skip: req.page * req.pageSize,
-                limit: req.pageSize,
-                order: 'asc',
-              }),
-              evidence.id,
-            )
-          : nativeTimelineExport.parse(
-              await query(
-                'timeline events export',
-                {
-                  query: filter,
-                  destination: req.destination,
-                },
-                30 * 60_000,
-              ),
-            );
-      }
-      case 'timeline.usn':
-        invariant(volumes.includes(req.volume), 'TIMELINE_VOLUME', '不是当前检材的 NTFS 卷');
-        return toUsnPage(
-          await query('files usn-journal records list', {
-            nodeId: req.volume,
-            pageSize: 50,
-            ...(req.cursor ? { cursor: req.cursor } : {}),
-          }),
-        );
-      case 'timeline.locate': {
-        const volume = req.nodeId.split(':').slice(1, 3).join(':');
-        invariant(volumes.includes(volume), 'TIMELINE_VOLUME', '不是当前检材的 NTFS 卷');
-        const raw = await query('files get', { nodeId: req.nodeId });
-        const node = checked(nodeSchema, raw);
-        invariant(
-          node.id === req.nodeId && (node.kind === 'file' || node.kind === 'dir'),
-          'TIMELINE_SOURCE',
-          '此事件没有可打开的文件或目录',
-        );
-        state.nodes.set(node.id, node);
-        state.nodePaths.set(node.id, checked(z.object({ path: z.string() }), raw).path);
-        if (node.kind === 'dir') {
-          return {
-            node: {
-              name: node.name,
-              path: node.id,
-              kind: 'directory',
-              size: node.size,
-              ...modifiedTime(node, this.nodeDisplays.get(node) ?? node.timestampDisplay),
-              deleted: node.deleted,
-              readable: true,
-              native: this.source(evidence, state, node.id),
-              raw: node,
-            } satisfies FileRecord,
-          };
-        }
-        const found = await this.context(evidence, node.id);
-        const preview = await this.preview(evidence, node.id, '0', 512);
-        return { node: found.node, preview };
-      }
-    }
+  timeline<R extends TimelineRequest>(
+    evidence: EvidenceRecord,
+    req: R,
+    signal?: AbortSignal,
+    workflow?: boolean,
+  ): Promise<NativeOperationResult<R['operation']>>;
+  async timeline(
+    evidence: EvidenceRecord,
+    req: TimelineRequest,
+    signal?: AbortSignal,
+    workflow = false,
+  ) {
+    return timeline.timeline(this.timelinePort(), evidence, req, signal, workflow);
   }
   private async currentView(evidence: EvidenceRecord) {
     const entry = this.sessions.get(evidence.id);
@@ -2027,528 +1843,40 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
         '请先选择并解锁该分区',
       );
   }
+  caseFacts<R extends CaseFactsRequest>(
+    evidence: EvidenceRecord,
+    request: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
   async caseFacts(evidence: EvidenceRecord, request: CaseFactsRequest) {
-    const operation = request.operation;
-    const write = caseFactsWrites.some((entry) => entry === operation);
-    if (operation !== 'files.multiHash' && !this.sessions.has(evidence.id))
-      await this.assertNativeCase(evidence, () => {}, write);
-    const { state, assertCurrent } = await this.currentView(evidence);
-    if (operation !== 'files.multiHash')
-      await this.assertNativeCase(evidence, assertCurrent, write);
-    const send: Parameters<typeof runCaseFacts>[0] = async (command, args, options) => {
-      assertCurrent();
-      const raw = await this.request(
-        evidence,
-        state,
-        command,
-        args,
-        options?.timeout,
-        options?.includeImage !== false,
-        { assertCurrent, force: options?.force },
-      );
-      assertCurrent();
-      return raw;
-    };
-    if (operation === 'files.multiHash') {
-      invariant(
-        state.nodes.get(request.nodeId)?.kind === 'file',
-        'NODE_CONTEXT',
-        '请先选择当前会话中的普通文件',
-      );
-      this.assertNodeInView(state, request.nodeId);
-    } else if (operation !== 'cases.nativeOptionsSave' && operation !== 'cases.nativeOptionsList') {
-      // Several fixed commands silently report empty/false for an unregistered
-      // image even with an active case. Check the current image's case binding.
-      const refs = checked(
-        z.array(z.object({ imageId: z.string() })),
-        await send('cases evidence list', {}, { includeImage: false }),
-      );
-      invariant(
-        refs.some((item) => item.imageId === state.imageId),
-        'CASE_NOT_OPEN',
-        '当前原生视图未登记到此案件',
-      );
-      const checkIds =
-        'nodeIds' in request
-          ? request.nodeIds
-          : 'deleteNodeIds' in request
-            ? request.deleteNodeIds
-            : [];
-      for (const id of new Set(checkIds)) this.assertNodeInView(state, id);
-      const writes =
-        'upserts' in request ? request.upserts : 'entries' in request ? request.entries : {};
-      for (const id of Object.keys(writes)) {
-        this.assertNodeInView(state, id);
-        if (!state.nodes.has(id)) {
-          const node = checked(nodeSchema, await send('files get', { nodeId: id }));
-          invariant(node.id === id, 'NODE_CONTEXT', '节点不属于当前会话');
-        }
-      }
-    }
-    return runCaseFacts(send, request);
+    return inspection.caseFacts(this.inspectionPort(), evidence, request);
   }
+  inspectTools<R extends EvidenceInspectRequest>(
+    evidence: EvidenceRecord,
+    request: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
   async inspectTools(evidence: EvidenceRecord, request: EvidenceInspectRequest) {
-    const { operation } = request;
-    if (operation === 'files.nativeMediaRelease')
-      return this.mediaLeases.release(evidence.id, request.leaseId);
-    const caseRequired = operation === 'indexes.lookupMeta' || operation === 'indexes.delete';
-    if (caseRequired && !this.sessions.has(evidence.id))
-      await this.assertNativeCase(evidence, () => {}, operation === 'indexes.delete');
-    const { state, assertCurrent } = await this.currentView(evidence);
-    if (
-      caseRequired ||
-      (state.caseReady &&
-        (operation === 'evidence.dockerBuild' || operation === 'evidence.driveLetters'))
-    )
-      await this.assertNativeCase(evidence, assertCurrent, operation !== 'indexes.lookupMeta');
-    const send: InspectSend = async (command, args = {}, opts) => {
-      assertCurrent();
-      const raw = await this.request(
-        evidence,
-        state,
-        command,
-        args,
-        opts?.timeout,
-        opts?.includeImage !== false,
-        { assertCurrent, force: opts?.force },
-      );
-      assertCurrent();
-      return raw;
-    };
-    if (operation === 'files.recognitionBuild') return checked(recognitionBuild, state.descriptor);
-    if (operation === 'files.nativeMediaCreate') {
-      const node = state.nodes.get(request.nodeId);
-      invariant(node?.kind === 'file', 'NODE_CONTEXT', '请先选择当前会话中的普通文件');
-      this.assertNodeInView(state, request.nodeId);
-      try {
-        return await this.mediaLeases.create(
-          evidence.id,
-          state.session,
-          node.size,
-          (taskId) =>
-            this.request(
-              evidence,
-              state,
-              'files media create',
-              { nodeId: request.nodeId, taskId, ...(request.ext ? { ext: request.ext } : {}) },
-              300_000,
-              true,
-              { assertCurrent },
-            ),
-          assertCurrent,
-        );
-      } catch (error) {
-        // An untrusted/malformed path cannot be unlinked individually. Retire
-        // its owning process and private scratch instead.
-        if (
-          error instanceof AppError &&
-          ['MEDIA_CLEANUP', 'MEDIA_SCRATCH_PATH', 'ENGINE_SCHEMA'].includes(error.code)
-        )
-          await this.releaseGeneration(evidence.id, state.generation);
-        throw error;
-      }
-    }
-    const context: Parameters<typeof runInspectTools>[2] = { imageId: state.imageId };
-    switch (operation) {
-      case 'files.qrScan':
-      case 'files.ocrScan':
-      case 'files.textPreview':
-      case 'files.contentStat': {
-        const node = state.nodes.get(request.nodeId);
-        invariant(node?.kind === 'file', 'NODE_CONTEXT', '请先选择当前会话的普通文件');
-        this.assertNodeInView(state, request.nodeId);
-        if (operation === 'files.qrScan' || operation === 'files.ocrScan')
-          invariant(
-            BigInt(node.size) <= BigInt(recognitionInputMaxBytes),
-            'RECOGNITION_SIZE',
-            '识别需一次读取整个文件，请选择不超过 64 MiB 的图片',
-          );
-        context.fileSize = node.size;
-        break;
-      }
-      case 'files.tree': {
-        const base = request.parentId ?? state.selectedVolume ?? 'root';
-        const partitionRoot = partitions(state).some((p) => base === `part:${p.id}`);
-        invariant(
-          base === 'root' ||
-            partitionRoot ||
-            state.nodes.get(base)?.kind === 'dir' ||
-            state.locatedDirs.has(base),
-          'NODE_CONTEXT',
-          '请先从当前检材选择目录或卷',
-        );
-        this.assertNodeInView(state, base);
-        if (!request.path) {
-          // Literal index or validated node ID; never use the CLI's saved cwd.
-          context.treeTarget =
-            base === 'root' || partitionRoot
-              ? { path: base === 'root' ? '/' : `/${base}` }
-              : { nodeId: base };
-          break;
-        }
-        invariant(
-          !/^(?:lvm:|host-docker:)/.test(base),
-          'NODE_CONTEXT',
-          '虚拟卷根不支持相对子路径，请直接选择目标目录',
-        );
-        const names: string[] = [];
-        let id = base;
-        while (id !== 'root' && !partitions(state).some((p) => id === `part:${p.id}`)) {
-          const node = state.nodes.get(id);
-          const knownPath = state.nodePaths.get(id);
-          if (knownPath !== undefined || state.locatedDirs.has(id)) {
-            const located =
-              knownPath === undefined
-                ? checked(
-                    z.object({ id: z.string(), kind: z.literal('dir'), path: z.string() }),
-                    await send('files get', { nodeId: id }),
-                  )
-                : { id, path: knownPath };
-            const relativePath = located.path.replace(/^\//, '');
-            invariant(
-              located.id === id &&
-                located.path.startsWith('/') &&
-                relativePath.length > 0 &&
-                imageRelativePath.safeParse(relativePath).success &&
-                !relativePath.split('/').some((segment) => !segment || segment === '.') &&
-                !/^(?:lvm:|host-docker:)/.test(relativePath),
-              'NODE_CONTEXT',
-              '原生目录没有可拼接的卷内路径，请直接选择目标目录',
-            );
-            const match = /(?:^|:)part:(\d+)(?::|$)/.exec(id);
-            const [head, ...tail] = relativePath.split('/');
-            if (match) {
-              const key = `part:${match[1]}`;
-              invariant(
-                head === key ||
-                  head === `分区${match[1]}` ||
-                  head === partitions(state).find((p) => `part:${p.id}` === key)?.label,
-                'NODE_CONTEXT',
-                '原生目录的路径根与当前卷不一致，请直接选择目标目录',
-              );
-              names.unshift([key, ...tail].join('/'));
-            } else names.unshift(relativePath);
-            id = 'root';
-            break;
-          }
-          invariant(
-            node?.kind === 'dir' &&
-              !/[\/\\\0]/.test(node.name) &&
-              node.name !== '..' &&
-              node.name !== '.' &&
-              names.length < 128,
-            'NODE_CONTEXT',
-            '无法从已浏览目录确定相对路径，请先浏览目标目录',
-          );
-          names.unshift(node.name);
-          id = node.parentId ?? 'root';
-        }
-        if (id !== 'root') names.unshift(id);
-        invariant(
-          imageRelativePath.safeParse(request.path).success,
-          'NODE_CONTEXT',
-          '检材子路径无效',
-        );
-        context.treeTarget = { path: '/' + [...names, request.path].join('/') };
-        break;
-      }
-      case 'indexes.lookupMeta':
-        if (state.selectedVolume) {
-          const volumes = checked(
-            z.array(z.object({ volId: nativeSignedAddress, volumeKey: z.string() })),
-            await send('indexes volumes list'),
-          );
-          const volume = volumes.find((v) => v.volId === request.query.volId);
-          invariant(volume, 'NODE_CONTEXT', '索引卷 ID 不属于当前检材');
-          this.assertNodeInView(state, volume.volumeKey);
-        }
-        break;
-      case 'indexes.delete': {
-        this.assertNodeInView(state, request.volumeKey);
-        const jobs = checked(
-          z.array(z.object({ id: z.string(), status: z.string() })),
-          await send('tasks list', {}, { includeImage: false }),
-        );
-        invariant(
-          !jobs.some(
-            (job) =>
-              job.id === `snapshot:${state.imageId}:${request.volumeKey}` &&
-              ['running', 'queued', 'cancelling'].includes(job.status),
-          ),
-          'CASE_BUSY',
-          '目标卷的原生索引正在构建，请等待任务结束后再删除',
-        );
-        const rows = checked(
-          nativeVolumeSnapshots,
-          await send('indexes list', {}, { includeImage: false }),
-        );
-        invariant(
-          rows.some((r) => r.imageId === state.imageId && r.volumeKey === request.volumeKey),
-          'INDEX_NOT_FOUND',
-          '当前检材没有此卷索引，请刷新清单',
-        );
-        break;
-      }
-      case 'evidence.dockerStatus':
-      case 'evidence.dockerBuild':
-        invariant(
-          request.rootId === 'root' || state.nodes.get(request.rootId)?.kind === 'dir',
-          'NODE_CONTEXT',
-          '请从当前会话选择 Docker 容器根',
-        );
-        this.assertNodeInView(state, request.rootId);
-        break;
-    }
-    const result = await runInspectTools(request, send, context);
-    if (operation === 'indexes.lookupMeta' && typeof result === 'string')
-      this.assertNodeInView(state, result);
-    if (operation === 'indexes.delete') {
-      const rows = checked(
-        nativeVolumeSnapshots,
-        await send('indexes list', {}, { includeImage: false }),
-      );
-      invariant(
-        !rows.some((r) => r.imageId === state.imageId && r.volumeKey === request.volumeKey),
-        'INDEX_DELETE_VERIFY',
-        '原生索引仍在清单中，请先确认没有索引任务正在发布',
-      );
-    }
-    return result;
+    return inspection.inspectTools(this.inspectionPort(), evidence, request);
   }
+  browseTools<R extends BrowseToolsRequest>(
+    evidence: EvidenceRecord,
+    request: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
   async browseTools(evidence: EvidenceRecord, request: BrowseToolsRequest) {
-    const { state, assertCurrent } = await this.currentView(evidence);
-    const roots = new Set(['root', ...partitions(state).map(({ id }) => `part:${id}`)]);
-    const inView = (id: string) => this.assertNodeInView(state, id);
-    const directory = (id: string) => {
-      invariant(
-        roots.has(id) || state.nodes.get(id)?.kind === 'dir' || state.locatedDirs.has(id),
-        'NODE_CONTEXT',
-        '请先在当前会话中选择目录或卷',
-      );
-      inView(id);
-    };
-    const send = async (command: string, args: Record<string, unknown>, timeout?: number) => {
-      const raw = await this.request(evidence, state, command, args, timeout, true, {
-        assertCurrent,
-      });
-      assertCurrent();
-      return raw;
-    };
-    switch (request.operation) {
-      case 'files.flatList':
-      case 'files.extCounts':
-        request = { ...request, parentId: request.parentId || state.selectedVolume || 'root' };
-        directory(request.parentId);
-        break;
-      case 'files.childCounts':
-      case 'files.emptyDirs':
-        request.parentIds.forEach(directory);
-        break;
-      case 'files.lookup':
-        invariant(
-          roots.has(request.rootId) ||
-            (/^(?:lvm:|host-docker:)/.test(request.rootId) &&
-              state.nodes.get(request.rootId)?.kind === 'dir'),
-          'NODE_CONTEXT',
-          '请选择当前检材的卷或根目录',
-        );
-        inView(request.rootId);
-        break;
-      case 'files.identify':
-      case 'files.strings':
-        invariant(
-          state.nodes.get(request.nodeId)?.kind === 'file',
-          'NODE_CONTEXT',
-          '请先选择当前会话中的普通文件',
-        );
-        inView(request.nodeId);
-        break;
-      case 'files.ancestors':
-        invariant(
-          state.nodes.has(request.nodeId) ||
-            state.locatedDirs.has(request.nodeId) ||
-            roots.has(request.nodeId),
-          'NODE_CONTEXT',
-          '请先选择当前会话中的节点',
-        );
-        inView(request.nodeId);
-        invariant(state.caseReady, 'CASE_NOT_OPEN', '定位节点需要先打开原生案件并建立索引');
-        break;
-      case 'files.mactimeExport': {
-        const nodeId = request.nodeId || state.selectedVolume || '';
-        if (nodeId) directory(nodeId);
-        request = { ...request, nodeId };
-        break;
-      }
-    }
-
-    const result = await runBrowseTools(send, request);
-    if (request.operation === 'files.flatList') {
-      const items = flatPage.parse(result).items;
-      invariant(
-        state.nodes.size +
-          state.locatedDirs.size +
-          items.filter(({ node }) => !state.nodes.has(node.id)).length <=
-          100_000,
-        'NODE_LIMIT',
-        '当前会话节点缓存已达上限，请释放后重新浏览',
-      );
-      for (const { node } of items) {
-        inView(node.id);
-        if (!state.nodes.has(node.id)) state.nodes.set(node.id, checked(nodeSchema, node));
-      }
-    } else if (request.operation === 'files.lookup' || request.operation === 'files.ancestors') {
-      const location = locateResult.parse(result);
-      const dirs = location.frames.filter(({ kind, id }) => kind === 'dir' && id !== 'root');
-      const target = location.fileId;
-      let entry: z.infer<typeof nodeSchema> | undefined;
-      let path: string | undefined;
-      if (target && !state.nodes.has(target)) {
-        inView(target);
-        const raw = await send('files get', { nodeId: target });
-        entry = checked(nodeSchema, raw);
-        invariant(entry.id === target, 'ENGINE_SCHEMA', '定位节点与原生属性回执不符');
-        path = checked(z.object({ path: z.string() }), raw).path;
-      }
-      const additions = new Set(
-        dirs.map(({ id }) => id).filter((id) => !state.nodes.has(id) && !state.locatedDirs.has(id)),
-      );
-      if (entry) additions.add(entry.id);
-      invariant(
-        state.nodes.size + state.locatedDirs.size + additions.size <= 100_000,
-        'NODE_LIMIT',
-        '当前会话节点缓存已达上限，请释放后重新浏览',
-      );
-      for (const id of additions) {
-        inView(id);
-        if (entry?.id === id) {
-          state.nodes.set(id, entry);
-          if (path !== undefined) state.nodePaths.set(id, path);
-        } else state.locatedDirs.add(id);
-      }
-    }
-    assertCurrent();
-    return result;
+    return browse.browseTools(this.browsePort(), evidence, request);
   }
+  pluginAnalysis<R extends PluginAnalysisRequest>(
+    evidence: EvidenceRecord,
+    action: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
   async pluginAnalysis(evidence: EvidenceRecord, action: PluginAnalysisRequest) {
-    invariant(evidence.kind === 'native', 'NOT_NATIVE', '插件分析需要原生检材');
-    const { state, assertCurrent } = await this.currentView(evidence);
-    const requiresCase = needsPluginCase(action.operation);
-    const writesCase = pluginCaseWrites.has(action.operation);
-    if (requiresCase || (writesCase && state.caseReady)) {
-      const runtime = await this.caseRuntime(evidence);
-      assertCurrent();
-      invariant(runtime.state !== 'error', 'CASE_IDENTITY', runtime.error ?? '无法核对原生案件');
-      invariant(runtime.state === 'loaded', 'CASE_NOT_OPEN', '请先打开此检材的原生案件');
-      if (writesCase) invariant(runtime.locked === false, 'CASE_LOCKED', '请先解锁原生案件');
-    }
-    const send: Parameters<typeof runPluginAnalysis>[0] = async (
-      command,
-      args = {},
-      includeImage = true,
-      flags,
-    ) => {
-      const raw = await this.request(evidence, state, command, args, undefined, includeImage, {
-        ...flags,
-        assertCurrent,
-      });
-      assertCurrent();
-      return raw;
-    };
-    if (action.operation === 'plugins.taskCreate' && action.nodeId) {
-      const target = await this.fileNode(evidence, state, action.nodeId, assertCurrent);
-      action = { ...action, fileName: target.name };
-    }
-    const result = await runPluginAnalysis(send, action, this.dataRoot, state.imageId);
-    assertCurrent();
-    return result;
+    return inspection.pluginAnalysis(this.inspectionPort(), evidence, action);
   }
+  filesystemForensics<R extends FilesystemForensicsRequest>(
+    evidence: EvidenceRecord,
+    request: R,
+  ): Promise<NativeOperationResult<R['operation']>>;
   async filesystemForensics(evidence: EvidenceRecord, request: FilesystemForensicsRequest) {
-    const view = await this.currentView(evidence);
-    const { state, assertCurrent } = view;
-    const operation = request.operation;
-    const journal = operation === 'files.ext4Journal' || operation === 'files.ext4JournalBlocks';
-    const volumes = journal && !request.path && !state.selectedVolume ? partitions(state) : [];
-    if (journal && volumes.length > 1) throw new AppError('NODE_CONTEXT', '请先进入要读取日志的卷');
-    const fallbackVolume = volumes.length === 1 ? `part:${volumes[0].id}` : undefined;
-    const nodeId = request.path || state.selectedVolume || fallbackVolume || '';
-    const stream =
-      operation === 'files.streams' ||
-      operation === 'files.streamPreview' ||
-      operation === 'files.streamExport';
-    if (stream) {
-      invariant(
-        state.nodes.get(nodeId)?.kind === 'file',
-        'NODE_CONTEXT',
-        '请先选择当前原生视图中的普通文件',
-      );
-      invariant(
-        /^ntfs:(?:part:\d+|lvm:\d+:\d+):\d+$/.test(nodeId),
-        'ADS_UNSUPPORTED',
-        '命名数据流仅支持当前原生 NTFS 文件',
-      );
-    }
-    const location = stream ? await this.context(evidence, nodeId, view) : undefined;
-    if (!stream) {
-      invariant(
-        !nodeId ||
-          state.nodes.get(nodeId)?.kind === 'dir' ||
-          nodeId === state.selectedVolume ||
-          nodeId === fallbackVolume,
-        'NODE_CONTEXT',
-        '请先选择当前原生视图中的目录或卷',
-      );
-    }
-    let args: Record<string, unknown> = { nodeId };
-    switch (operation) {
-      case 'files.streamPreview':
-        args = { ...args, streamName: request.streamName, maxBytes: request.maxBytes };
-        break;
-      case 'files.streamExport':
-        args = { ...args, streamName: request.streamName, destination: request.destination };
-        break;
-      case 'files.dirStats':
-        args.pathHint = this.displayPath(state, nodeId);
-        break;
-      case 'files.ext4JournalBlocks':
-        args = {
-          ...args,
-          ...(request.cursor ? { cursor: request.cursor } : {}),
-          pageSize: request.pageSize,
-        };
-        break;
-    }
-    const raw = await this.request(
-      evidence,
-      state,
-      filesystemForensicsCommands[operation],
-      args,
-      operation === 'files.streamExport' ? 300_000 : undefined,
-      true,
-      { assertCurrent },
-    );
-    assertCurrent();
-    switch (operation) {
-      case 'files.streams':
-        return readStreams(raw);
-      case 'files.streamPreview':
-        return readStreamPreview(raw, request.maxBytes, {
-          basis: 'logical-only',
-          evidenceId: evidence.id,
-          nodeId,
-          displayPath: location?.displayPath,
-          streamName: request.streamName,
-          limitation: '节点指向宿主文件；命名数据流仅作逻辑定位，不提供宿主物理偏移。',
-        });
-      case 'files.streamExport':
-        return readStreamExportBytes(raw);
-      case 'files.dirStats':
-        return readDirStats(raw);
-      case 'files.ext4Journal':
-        return readExt4Journal(raw);
-      case 'files.ext4JournalBlocks':
-        return readExt4JournalBlocks(raw);
-    }
+    return inspection.filesystemForensics(this.inspectionPort(), evidence, request);
   }
   async timezonesGet(evidence: EvidenceRecord) {
     const { state, assertCurrent } = await this.currentView(evidence);
@@ -2616,34 +1944,10 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     return receipt;
   }
   async investigationFile(evidence: EvidenceRecord, nodeId: string) {
-    const view = await this.currentView(evidence);
-    const { state, assertCurrent } = view;
-    this.assertNodeInView(state, nodeId);
-    const raw = await this.request(evidence, state, 'files get', { nodeId }, undefined, true, view);
-    assertCurrent();
-    const entry = checked(nodeSchema, raw);
-    const location = checked(z.object({ path: z.string(), indexOnly: z.boolean() }), raw);
-    invariant(entry.id === nodeId && entry.kind === 'file' && !location.indexOnly,
-      'FILE_REFERENCE_UNAVAILABLE', '不是可确认的普通文件');
-    const host = sourceView(state).kind === 'original' ? await this.bookmarkHostFile(evidence, nodeId) : undefined;
-    assertCurrent();
-    invariant(state.nodes.has(nodeId) || state.nodes.size < 100000,
-      'NODE_LIMIT', '会话缓存已满，请重新打开检材');
-    state.nodes.set(nodeId, entry);
-    state.nodePaths.set(nodeId, location.path);
-    const { node } = await this.context(evidence, nodeId, view);
-    const part = /(?:^|:)part:(\d+)(?::|$)/.exec(nodeId)?.[1];
-    return {
-      node, displayPath: location.path,
-      volumeLabel: partitions(state).find(({ id }) => String(id) === part)?.label ?? undefined,
-      identity: JSON.stringify([entry.inode, host]),
-    };
+    return browse.investigationFile(this.browsePort(), evidence, nodeId);
   }
   async fileMetadata(evidence: EvidenceRecord, nodeId: string) {
-    const view = await this.currentView(evidence);
-    const result = await this.context(evidence, nodeId, view);
-    view.assertCurrent();
-    return result.node;
+    return browse.fileMetadata(this.browsePort(), evidence, nodeId);
   }
   async list(
     evidence: EvidenceRecord,
@@ -2652,332 +1956,51 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     pageSize: number,
     cursor?: string | null,
   ): Promise<FilePage> {
-    await this.state(evidence);
-    const { state, assertCurrent } = await this.currentView(evidence);
-    invariant(
-      nodeId === '' || state.nodes.get(nodeId)?.kind === 'dir' || state.locatedDirs.has(nodeId),
-      'NODE_CONTEXT',
-      '请从检材根目录重新浏览，节点不属于当前会话',
-    );
-    const parent = nodeId || state.selectedVolume || '';
-    const partId = /(?:^|:)part:(\d+)(?::|$)/.exec(parent)?.[1];
-    const partition = partitions(state).find((p) => String(p.id) === partId);
-    if (partition?.kind.toLowerCase() === 'bitlocker') {
-      invariant(
-        state.selectedVolume === `part:${partition.id}` &&
-          state.bde?.get(partition.id)?.locked === false,
-        'BITLOCKER_VIEW_REQUIRED',
-        '请先选择并解锁该分区，再浏览文件',
-      );
-    }
-    const raw = await this.request(
-      evidence,
-      state,
-      'files list',
-      {
-        parentId: parent,
-        pageSize,
-        ...(cursor ? { cursor } : {}),
-      },
-      undefined,
-      true,
-      { assertCurrent },
-    );
-    assertCurrent();
-    const result = checked(pageSchema, raw);
-    invariant(
-      state.nodes.size +
-        state.locatedDirs.size +
-        result.items.filter((node) => !state.nodes.has(node.id) && !state.locatedDirs.has(node.id))
-          .length <=
-        100_000,
-      'NODE_LIMIT',
-      '当前会话节点缓存已达上限，请释放后重新浏览',
-    );
-    const projected = result.items.map((node) => ({
-      node,
-      display: pageNodeDisplay(node, result.timestampDisplay),
-    }));
-    const items: FileRecord[] = projected.map(({ node, display }) => {
-      state.locatedDirs.delete(node.id);
-      state.nodes.set(node.id, node);
-      if (display) this.nodeDisplays.set(node, display);
-      return {
-        name: node.name,
-        path: node.id,
-        kind: node.kind === 'dir' ? 'directory' : node.kind === 'unallocated' ? 'other' : node.kind,
-        size: node.size,
-        ...modifiedTime(node, display),
-        readable: node.kind === 'dir' || node.kind === 'file',
-        deleted: node.deleted,
-        native: this.source(evidence, state, node.id),
-        raw: node,
-      };
-    });
-    return {
-      items,
-      ...(result.timestampDisplay ? { timestampDisplay: result.timestampDisplay } : {}),
-      total: result.total ?? null,
-      page,
-      pageSize,
-      path: nodeId,
-      nextCursor: result.nextCursor,
-      truncated: result.truncated,
-      raw,
-      engine: { descriptor: state.descriptor, opened: state.opened },
-    };
+    return browse.list(this.browsePort(), evidence, nodeId, page, pageSize, cursor);
   }
+  bcp<R extends import('@contracts').BcpReadRequest>(
+    evidence: EvidenceRecord,
+    request: R,
+  ): Promise<import('@contracts').BcpReadResult<R>>;
   async bcp(
     evidence: EvidenceRecord,
     request: Parameters<NonNullable<NativeEvidencePort['bcp']>>[1],
   ) {
-    if (request.kind === 'rows' && !this.sessions.has(evidence.id))
-      throw new AppError('BCP_EXPIRED', 'BCP所属会话已释放，请重新读取目录');
-    const state = await this.state(evidence),
-      generation = state.generation;
-    this.readable(state);
-    invariant(
-      (await this.identity(evidence)) === state.identity,
-      'SOURCE_CHANGED',
-      'BCP登记源身份已变化，不读取旧游标或新来源',
-    );
-    return readBcp(
-      evidence,
-      state,
-      request,
-      (command, args) => this.request(evidence, state, command, args),
-      () => this.sessions.get(evidence.id)?.generation === generation,
-    );
+    return previews.bcp(this.previewsPort(), evidence, request);
   }
   async structuredPreview(
     evidence: EvidenceRecord,
     nodeId: string,
     request: StructuredPreviewRequest,
   ): Promise<StructuredPreviewResult> {
-    const entry = this.sessions.get(evidence.id);
-    invariant(entry, 'ENGINE_SESSION_CLOSED', '请先打开原生检材并重新选择文件');
-    const generation = entry.generation;
-    const state = await entry.ready;
-    const { imageId, selectedVolume } = state;
-    const assertCurrent = () => {
-      invariant(
-        this.sessions.get(evidence.id)?.generation === generation,
-        'ENGINE_SESSION_CLOSED',
-        '结构化预览所属会话已释放或刷新',
-      );
-      this.readable(state);
-      invariant(
-        state.imageId === imageId && state.selectedVolume === selectedVolume,
-        'NODE_CONTEXT',
-        '原生文件视图已切换，请重新选择文件',
-      );
-    };
-    assertCurrent();
-    await this.fileNode(evidence, state, nodeId);
-    assertCurrent();
-    const args =
-      request.operation === 'files.zipMember'
-        ? { imageId, nodeId, memberPath: request.memberPath, maxBytes: request.maxBytes }
-        : { imageId, nodeId };
-    const raw = await this.request(evidence, state, structuredCommands[request.operation], args);
-    assertCurrent();
-    return readStructuredResult(
-      request,
-      raw,
-      this.source(evidence, state, nodeId),
-      this.displayPath(state, nodeId),
-    );
+    return previews.structuredPreview(this.previewsPort(), evidence, nodeId, request);
   }
   async csv(evidence: EvidenceRecord, nodeId: string, delimiter: string): Promise<CsvReadResult> {
-    delimiter = csvDelimiterSchema.parse(delimiter);
-    const state = await this.state(evidence);
-    this.readable(state);
-    const node = await this.fileNode(evidence, state, nodeId);
-    const raw = await this.request(evidence, state, 'files csv get', { nodeId, delimiter });
-    invariant(
-      this.sessions.get(evidence.id)?.generation === state.generation,
-      'ENGINE_SESSION_CLOSED',
-      'CSV分析所属会话已释放',
-    );
-    const data = checked(csvTableSchema, raw);
-    invariant(
-      data.sniffed === (delimiter === 'auto') && (data.sniffed || data.delimiter === delimiter),
-      'ENGINE_SCHEMA',
-      'CSV实际分隔符与请求不一致',
-    );
-    const notes = [
-      '固定引擎仅按UTF-8宽松解码；非法字节可能替换，未提供编码或引号错误详情。',
-      '最多读取前16MiB并返回前50000行；总行数仅限读取窗口，末行可能不完整。',
-      '表头保持普通数据行；分隔符自动嗅探是启发式，结果可手动重读核对。',
-      '固定解析器可能丢弃文件末尾无换行的空引号字段；空结果不能证明源文件无内容。',
-      '读取经原生文件视图；元数据身份不是内容哈希，未重建登记基线。',
-    ];
-    if (data.rows.some((r) => r.some((v) => v.includes('\uFFFD'))))
-      notes.push('结果含替换字符；原生未区分原文字符与解码替换。');
-    if (data.rows.some((r) => BigInt(r.length) !== BigInt(data.colCount)))
-      notes.push('存在列数不齐的记录，空字段与缺列分别保留。');
-    return {
-      source: this.source(evidence, state, nodeId),
-      node: structuredClone(node),
-      readBasis: 'native-file-prefix',
-      observedAt: new Date().toISOString(),
-      requestedDelimiter: delimiter,
-      data,
-      notes,
-    };
+    return previews.csv(this.previewsPort(), evidence, nodeId, delimiter);
   }
+  realm<O extends RealmReadOptions>(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    options: O,
+  ): Promise<Extract<RealmReadResult, { kind: O['kind'] }>>;
   async realm(
     evidence: EvidenceRecord,
     nodeId: string,
     options: RealmReadOptions,
   ): Promise<RealmReadResult> {
-    const state = await this.state(evidence);
-    this.readable(state);
-    const node = await this.fileNode(evidence, state, nodeId);
-    const args: Record<string, unknown> = { nodeId };
-    if (options.kind === 'rows') {
-      invariant(options.tableNumber !== undefined, 'REALM_TABLE', '请选择 Realm 表');
-      Object.assign(args, {
-        tableNumber: BigInt(options.tableNumber),
-        offset: BigInt(options.offset ?? '0'),
-        limit: options.pageSize ?? 50,
-      });
-    }
-    const raw = await this.request(
-      evidence,
-      state,
-      options.kind === 'schema' ? 'files realm get' : 'files realm rows list',
-      args,
-    );
-    invariant(
-      this.sessions.get(evidence.id)?.generation === state.generation,
-      'ENGINE_SESSION_CLOSED',
-      'Realm 分析所属会话已释放',
-    );
-    const source = this.source(evidence, state, nodeId);
-    if (options.kind === 'schema')
-      return {
-        kind: 'schema',
-        readBasis: 'native-cached-bytes',
-        source,
-        data: checked(realmDigestSchema, raw),
-      };
-    const data = checked(realmRowsSchema, raw),
-      requestedOffset = options.offset ?? '0',
-      effective =
-        BigInt(requestedOffset) < BigInt(data.total) ? BigInt(requestedOffset) : BigInt(data.total);
-    invariant(
-      data.returned === data.rows.length &&
-        data.returned <= (options.pageSize ?? 50) &&
-        BigInt(data.offset) === effective &&
-        data.rows.every(
-          (row, i) =>
-            row.cells.length === data.columns.length && BigInt(row.index) === effective + BigInt(i),
-        ),
-      'ENGINE_SCHEMA',
-      'Realm 分页的行号、列数或返回条数不一致',
-    );
-    const ref = databaseSource(source, this.displayPath(state, nodeId), node.name);
-    return {
-      kind: 'rows',
-      readBasis: 'native-cached-bytes',
-      source,
-      requestedOffset,
-      data: {
-        ...data,
-        rows: data.rows.map((row) => ({
-          ...row,
-          sourceRef: realmRowSource(ref, options.tableNumber!, row.index),
-        })),
-      },
-    };
+    return previews.realm(this.previewsPort(), evidence, nodeId, options);
   }
+  sqlite<O extends SqliteReadOptions>(
+    evidence: EvidenceRecord,
+    nodeId: string,
+    options: O,
+  ): Promise<Extract<SqliteReadResult, { kind: O['kind'] }>>;
   async sqlite(
     evidence: EvidenceRecord,
     nodeId: string,
     options: SqliteReadOptions,
   ): Promise<SqliteReadResult> {
-    const state = await this.state(evidence);
-    this.readable(state);
-    const node = await this.fileNode(evidence, state, nodeId);
-    const args: Record<string, unknown> = {
-      nodeId,
-      parentId: node.parentId ?? undefined,
-      key: options.key,
-    };
-    if (options.kind === 'rows') {
-      invariant(!!options.table, 'SQLITE_TABLE', '请选择表');
-      Object.assign(args, {
-        table: options.table,
-        offset: BigInt(options.offset ?? '0'),
-        limit: options.pageSize ?? 50,
-        orderBy: options.orderBy,
-        descending: options.descending ?? false,
-      });
-    }
-    const raw = await this.request(
-      evidence,
-      state,
-      options.kind === 'schema'
-        ? 'files sqlite get'
-        : options.kind === 'recovery'
-          ? 'files sqlite deleted-records list'
-          : 'files sqlite rows list',
-      args,
-    ).catch((error: unknown) => {
-      if (error instanceof AppError) throw new NativeSqliteError(error, options, node.size);
-      throw error;
-    });
-    invariant(
-      this.sessions.get(evidence.id)?.generation === state.generation,
-      'ENGINE_SESSION_CLOSED',
-      'SQLite 分析所属会话已释放',
-    );
-    const source = this.source(evidence, state, nodeId);
-    const ref = databaseSource(source, this.displayPath(state, nodeId), node.name);
-    if (options.kind === 'recovery') {
-      const data = checked(sqliteRecoverySchema, raw);
-      return {
-        kind: 'recovery',
-        readBasis: 'native-recovery-read',
-        source,
-        data: {
-          ...data,
-          records: data.records.map((row) => ({
-            ...row,
-            sourceRef: sqliteRecoverySource(ref, row),
-          })),
-        },
-      };
-    }
-    if (options.kind === 'schema')
-      return {
-        kind: 'schema',
-        source,
-        readBasis: 'native-cached-import',
-        data: checked(sqliteDigestSchema, raw),
-      };
-    const data = checked(sqliteRowsSchema, raw);
-    invariant(
-      !options.orderBy || data.columns.some((c) => c.name === options.orderBy),
-      'SQLITE_SORT_COLUMN',
-      '排序列不属于所选表；原生结果未使用所请求的排序列',
-    );
-    invariant(
-      data.rows.length === data.returned &&
-        data.rows.every((row) => row.length === data.columns.length) &&
-        data.returned <= (options.pageSize ?? 50) &&
-        BigInt(data.offset) === BigInt(options.offset ?? '0'),
-      'ENGINE_SCHEMA',
-      'SQLite 分页返回的偏移或条数不一致',
-    );
-    return {
-      kind: 'rows',
-      source,
-      readBasis: 'native-cached-import',
-      data,
-      rowSources: sqliteRowSources(ref, options.table!, data.offset, data.rows.length),
-    };
+    return previews.sqlite(this.previewsPort(), evidence, nodeId, options);
   }
   async preview(
     evidence: EvidenceRecord,
@@ -2986,71 +2009,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     length: number,
     view?: Awaited<ReturnType<NativeEvidenceAdapter['currentView']>>,
   ): Promise<Preview> {
-    if (!view) {
-      await this.state(evidence);
-      view = await this.currentView(evidence);
-    }
-    const { state, assertCurrent } = view;
-    assertCurrent();
-    const known = state.nodes.get(nodeId);
-    invariant(known?.kind === 'file', 'NODE_CONTEXT', '请先在当前会话目录中选择普通文件');
-    this.assertNodeInView(state, nodeId);
-    const node = this.refreshedFolderNodes.has(known)
-      ? await this.fileNode(evidence, state, nodeId, assertCurrent)
-      : known;
-    invariant(BigInt(offset) <= 18446744073709551615n, 'OFFSET_RANGE', '偏移超过原生 u64 范围');
-    const raw = await this.request(
-      evidence,
-      state,
-      'files read',
-      {
-        nodeId,
-        offset: BigInt(offset),
-        length,
-      },
-      undefined,
-      true,
-      { assertCurrent },
-    );
-    assertCurrent();
-    const bytes = checked(
-      z
-        .object({
-          encoding: z.literal('hex'),
-          data: z
-            .string()
-            .regex(/^(?:[0-9a-fA-F]{2})*$/)
-            .max(length * 2),
-        })
-        .passthrough(),
-      raw,
-    );
-    const buffer = Buffer.from(bytes.data, 'hex');
-    const expected =
-      BigInt(node.size) > BigInt(offset)
-        ? Number(
-            BigInt(node.size) - BigInt(offset) < BigInt(length)
-              ? BigInt(node.size) - BigInt(offset)
-              : BigInt(length),
-          )
-        : 0;
-    invariant(
-      buffer.length === expected,
-      'SHORT_READ',
-      '原生文件范围读取不完整；请重新枚举以核查源变化',
-    );
-    return {
-      path: nodeId,
-      size: node.size,
-      offset,
-      bytesRead: buffer.length,
-      hex: bytes.data.toLowerCase(),
-      text: buffer.toString('utf8'),
-      binary: buffer.includes(0),
-      truncated: BigInt(offset) + BigInt(buffer.length) < BigInt(node.size),
-      native: this.source(evidence, state, nodeId),
-      raw,
-    };
+    return previews.preview(this.previewsPort(), evidence, nodeId, offset, length, view);
   }
   async sessionToken(evidenceId: string, options?: { bindView?: boolean }): Promise<string> {
     const entry = this.sessions.get(evidenceId);
@@ -3106,118 +2065,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     progress: FileProgress,
     publish: (run: SearchRun) => void = () => {},
   ): Promise<SearchRun> {
-    const state = await this.state(evidence);
-    invariant(
-      !state.activeDerived,
-      'DERIVED_VIEW_READ_ONLY',
-      '派生视图支持直接浏览、读取及导出；索引搜索请切回原始检材',
-    );
-    invariant(
-      this.sessions.get(evidence.id)?.generation === state.generation,
-      'ENGINE_SESSION_CLOSED',
-      '会话正在释放',
-    );
-    invariant(!this.jobs.has(evidence.id), 'FILE_TASK_BUSY', '此检材已有长任务');
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) abort();
-    const done = (async () => {
-      if (hasBitlocker(state)) {
-        invariant(
-          state.selectedVolume && (!run.volumeKey || run.volumeKey === state.selectedVolume),
-          'PARTITION_REQUIRED',
-          '请先选择搜索分区',
-        );
-        const selected = partitions(state).find((p) => `part:${p.id}` === state.selectedVolume)!;
-        if (selected.kind.toLowerCase() === 'bitlocker') {
-          await bitlockerStatus(state);
-          invariant(
-            state.bde?.get(selected.id)?.locked === false,
-            'BITLOCKER_VIEW_REQUIRED',
-            '请先解锁当前分区',
-          );
-        }
-        run = { ...run, volumeKey: state.selectedVolume };
-      }
-      run = { ...run, view: partitionView(state, evidence.id) ?? sourceView(state) };
-      publish(run);
-      invariant(
-        (await this.identity(evidence)) === state.identity,
-        'SOURCE_CHANGED',
-        '检材源已变化',
-      );
-      const result = await this.searchAdapter.run(
-        evidence,
-        run,
-        state,
-        controller.signal,
-        progress,
-        async () => {
-          state.refreshing = true;
-          state.viewEpoch = (state.viewEpoch ?? 0) + 1;
-          await this.mountSessions.get(state.session)?.close();
-          this.mountSessions.delete(state.session);
-          await state.session.request('images close', { imageId: state.imageId });
-          for (const [id, node] of state.nodes) {
-            if (id.startsWith('folder:')) this.refreshedFolderNodes.add(node);
-            else state.nodes.delete(id);
-          }
-          for (const id of state.locatedDirs)
-            if (!id.startsWith('folder:')) state.locatedDirs.delete(id);
-          state.nodePaths.clear();
-          const opened = checked(
-            z.object({ id: z.string() }).passthrough(),
-            await state.session.request('searches sources open', {
-              path: evidence.sourcePath,
-              expectedIdentity: {
-                path: evidence.sourceFingerprint!.path,
-                device: evidence.sourceFingerprint!.device,
-                fileId: evidence.sourceFingerprint!.fileId,
-              },
-            }),
-          );
-          const expected = evidence.sourceFingerprint!;
-          const actual = checked(openedIdentitySchema, opened.sourceIdentity);
-          invariant(
-            sourcePathKey(actual.path) === sourcePathKey(expected.path) &&
-              actual.device === expected.device &&
-              actual.fileId === expected.fileId,
-            'SOURCE_CHANGED',
-            '搜索重新打开的目录与登记身份不符',
-          );
-          state.imageId = opened.id;
-          state.rootImageId = opened.id;
-          state.rootOpened = opened;
-          state.opened = opened;
-          state.refreshing = false;
-        },
-        publish,
-      );
-      invariant(
-        (await this.identity(evidence)) === state.identity,
-        'SOURCE_CHANGED',
-        '搜索期间源检材变化',
-      );
-      return result;
-    })();
-    const job = { generation: state.generation, controller, done };
-    this.jobs.set(evidence.id, job);
-    let failed = false;
-    try {
-      return await done;
-    } catch (error) {
-      failed =
-        state.refreshing ||
-        !(error instanceof AppError) ||
-        error.code.startsWith('ENGINE_') ||
-        error.code === 'SOURCE_CHANGED';
-      throw error;
-    } finally {
-      signal.removeEventListener('abort', abort);
-      if (this.jobs.get(evidence.id) === job) this.jobs.delete(evidence.id);
-      if (failed) await this.releaseGeneration(evidence.id, state.generation);
-    }
+    return search.search(this.searchPort(), evidence, run, signal, progress, publish);
   }
   async searchPage(
     evidence: EvidenceRecord,
@@ -3225,40 +2073,13 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     cursor: string | null,
     size: number,
   ): Promise<SearchPage> {
-    if (run.mode === 'content') {
-      const entry = this.sessions.get(evidence.id);
-      const job = this.jobs.get(evidence.id);
-      invariant(
-        !job || job.generation === entry?.generation,
-        'ENGINE_SESSION_CLOSED',
-        '会话正在收束搜索，请稍后查看历史',
-      );
-      const live = entry ? await entry.ready : undefined;
-      return this.searchAdapter.page(
-        evidence,
-        run,
-        cursor,
-        size,
-        live?.caseReady ? live : undefined,
-      );
-    }
-    await this.state(evidence);
-    const { state, assertCurrent } = await this.currentView(evidence);
-    this.requireView(state, run);
-    invariant((await this.identity(evidence)) === state.identity, 'SOURCE_CHANGED', '检材源已变化');
-    assertCurrent();
-    const page = await this.searchAdapter.page(evidence, run, cursor, size, state);
-    assertCurrent();
-    return page;
+    return search.searchPage(this.searchPort(), evidence, run, cursor, size);
   }
   locateSearch(evidence: EvidenceRecord, run: SearchRun, id: string) {
     return this.locateSearchRecord(evidence, run, id, false);
   }
   async locateInvestigationSearch(evidence: EvidenceRecord, run: SearchRun, id: string) {
-    // EX03 has an independently saved source digest. Reuse only the same index,
-    // not a newly built index or an unrestricted rerun of the old query.
-    if (run.mode === 'name' && !(await this.state(evidence)).caseReady) await this.openCase(evidence);
-    return this.locateSearchRecord(evidence, run, id, true);
+    return search.locateInvestigationSearch(this.searchPort(), evidence, run, id);
   }
   private async locateSearchRecord(
     evidence: EvidenceRecord,
@@ -3266,249 +2087,16 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     id: string,
     retainedReference: boolean,
   ): Promise<SearchLocation> {
-    await this.state(evidence);
-    const view = await this.currentView(evidence);
-    const { state, assertCurrent } = view;
-    this.requireView(state, run);
-    invariant(
-      !this.jobs.has(evidence.id) || this.jobs.get(evidence.id)?.generation === state.generation,
-      'ENGINE_SESSION_CLOSED',
-      '旧搜索正在收束，请稍后定位',
-    );
-    const hit = await this.searchAdapter.find(evidence, run, id, state, retainedReference);
-    assertCurrent();
-    this.assertNodeInView(state, hit.nodeId);
-    const info = await this.request(
-      evidence,
-      state,
-      'files get',
-      { nodeId: hit.nodeId },
-      undefined,
-      true,
-      { assertCurrent },
-    );
-    assertCurrent();
-    const raw = { node: checked(nodeSchema, info) };
-    const location = checked(z.object({ path: z.string() }).passthrough(), info);
-    invariant(
-      raw.node.kind === 'file' && raw.node.id === hit.nodeId && raw.node.size === hit.size,
-      'HIT_CHANGED',
-      '命中文件元数据已变化，请重新搜索',
-    );
-    state.nodes.set(raw.node.id, raw.node);
-    state.nodePaths.set(raw.node.id, location.path);
-    const offset = BigInt(hit.offset);
-    const start = offset > 64n ? offset - 64n : 0n;
-    const window = BigInt(hit.length) + 128n;
-    const length = Number(window > 65536n ? 65536n : window < 512n ? 512n : window);
-    const preview = await this.preview(evidence, hit.nodeId, start.toString(), length, view);
-    if (run.mode === 'content') {
-      const expected = Buffer.from(run.query, run.encoding === 'UTF-16LE' ? 'utf16le' : 'utf8');
-      const actual = Buffer.from(preview.hex, 'hex').subarray(
-        Number(offset - start),
-        Number(offset - start) + expected.length,
-      );
-      invariant(
-        hit.length === String(expected.length) && actual.equals(expected),
-        'HIT_CHANGED',
-        '当前字节与历史命中不符，请重新搜索',
-      );
-    }
-    const context = await this.context(evidence, hit.nodeId, view);
-    assertCurrent();
-    return {
-      volumeKey: hit.volumeKey,
-      node: context.node,
-      displayPath: location.path,
-      preview,
-      matchOffset: hit.offset,
-      matchLength: hit.length,
-      ...(run.mode === 'content' ? { encoding: run.encoding } : {}),
-    };
+    return search.locateSearchRecord(this.searchPort(), evidence, run, id, retainedReference);
   }
   async hashLogical(
     evidence: EvidenceRecord,
     signal: AbortSignal,
     progress: FileProgress,
   ): ReturnType<NativeEvidencePort['hashLogical']> {
-    invariant(
-      evidence.sourceFingerprint?.kind === 'file',
-      'HASH_SCOPE',
-      '逻辑磁盘哈希仅用于 RAW／VHDX 普通文件',
-    );
-    const state = await this.state(evidence);
-    const root = checked(
-      z.object({ sourceFormat: z.string(), sizeBytes: u64 }).passthrough(),
-      state.rootOpened,
-    );
-    invariant(
-      ['raw', 'vhdx'].includes(root.sourceFormat.toLowerCase()),
-      'HASH_SCOPE',
-      '本轮逻辑磁盘哈希仅接入 RAW／无父链 VHDX',
-    );
-    invariant(
-      root.sourceFormat.toLowerCase() !== 'raw' ||
-        root.sizeBytes === evidence.sourceFingerprint.size,
-      'HASH_SCOPE',
-      '本轮逻辑磁盘哈希不接入分段 RAW 集',
-    );
-    invariant(
-      this.sessions.get(evidence.id)?.generation === state.generation,
-      'ENGINE_SESSION_CLOSED',
-      '会话正在释放',
-    );
-    invariant(!this.jobs.has(evidence.id), 'FILE_TASK_BUSY', '此检材已有原生文件或磁盘任务');
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) abort();
-    const job = {
-      generation: state.generation,
-      controller,
-      done: this.runLogicalHash(
-        evidence,
-        state.baseContext ? { ...state, session: state.baseContext.session } : state,
-        root.sizeBytes,
-        controller.signal,
-        progress,
-      ),
-    };
-    this.jobs.set(evidence.id, job);
-    let failed = false;
-    try {
-      return await job.done;
-    } catch (error) {
-      failed =
-        !(error instanceof AppError) ||
-        error.code === 'SOURCE_CHANGED' ||
-        error.code.startsWith('ENGINE_') ||
-        error.code === 'INCOMPLETE_RESULT';
-      throw error;
-    } finally {
-      signal.removeEventListener('abort', abort);
-      if (this.jobs.get(evidence.id) === job) this.jobs.delete(evidence.id);
-      if (failed) await this.releaseGeneration(evidence.id, state.generation);
-    }
+    return jobs.hashLogical(this.fileJobPort(), evidence, signal, progress);
   }
-  private async runLogicalHash(
-    evidence: EvidenceRecord,
-    state: SessionState,
-    total: string,
-    signal: AbortSignal,
-    progress: FileProgress,
-  ) {
-    invariant((await this.identity(evidence)) === state.identity, 'SOURCE_CHANGED', '检材源已变化');
-    invariant(!signal.aborted, 'TASK_CANCELLED', '逻辑磁盘哈希已取消');
-    const taskId = randomUUID();
-    const created = checked(
-      z.object({ taskId: z.string(), logicalBytes: u64 }),
-      await state.session.request('images hash-jobs create', {
-        imageId: state.rootImageId,
-        taskId,
-      }),
-    );
-    invariant(
-      created.taskId === taskId && created.logicalBytes === total,
-      'INCOMPLETE_RESULT',
-      '原生逻辑磁盘大小与原始会话不符',
-    );
-    const schema = z
-      .object({
-        status: z.string(),
-        error: z.string().nullable().optional(),
-        progress: z.object({ done: u64, total: u64.nullable() }).nullable().optional(),
-        view: z
-          .object({
-            imageHashResult: z.unknown().optional(),
-            imageHashError: z
-              .object({ code: z.string(), message: z.string() })
-              .passthrough()
-              .optional(),
-            imageHashFaults: z.unknown().optional(),
-          })
-          .passthrough(),
-      })
-      .passthrough();
-    let sent = false;
-    for (;;) {
-      if (signal.aborted && !sent) {
-        await state.session.request('tasks cancel', { taskId });
-        sent = true;
-      }
-      const snapshot = checked(schema, await state.session.request('tasks get', { taskId }));
-      if (snapshot.progress)
-        progress(snapshot.progress.done, snapshot.progress.total ?? total, '读取整个原始逻辑磁盘');
-      const engine = {
-        command: 'images hash-jobs create',
-        readFaultPolicy: 'strict',
-        hashView: 'original-logical-disk',
-        descriptor: state.descriptor,
-        opened: state.rootOpened,
-        imageId: state.rootImageId,
-        taskId,
-        nativeError: snapshot.view.imageHashError,
-      };
-      if (snapshot.status === 'success') {
-        const result = checked(
-          z.object({
-            sha256: z.string().regex(/^[a-f0-9]{64}$/),
-            bytes: u64,
-            readFaults: z.object({
-              read_faults_detected: z.boolean(),
-              synthetic_bytes: u64,
-              bad_regions: z.array(z.object({ offset: u64, len: u64 })),
-            }),
-          }),
-          snapshot.view.imageHashResult,
-        );
-        invariant(
-          result.bytes === total &&
-            !result.readFaults.read_faults_detected &&
-            result.readFaults.synthetic_bytes === '0' &&
-            result.readFaults.bad_regions.length === 0,
-          'INCOMPLETE_RESULT',
-          '逻辑磁盘哈希未覆盖完整无故障字节流',
-        );
-        invariant(
-          (await this.identity(evidence)) === state.identity,
-          'SOURCE_CHANGED',
-          '计算期间源检材发生变化',
-        );
-        return { ...result, total, engine };
-      }
-      if (['cancel', 'failed', 'offline'].includes(snapshot.status)) {
-        // Source identity remains authoritative even when the native task reports a generic I/O failure.
-        invariant(
-          (await this.identity(evidence)) === state.identity,
-          'SOURCE_CHANGED',
-          '计算期间源检材发生变化',
-        );
-        const native = snapshot.view.imageHashError;
-        const code =
-          snapshot.status === 'cancel' || native?.code === 'cancelled'
-            ? 'TASK_CANCELLED'
-            : native?.code === 'sourceChanged'
-              ? 'SOURCE_CHANGED'
-              : native?.code === 'corruptData'
-                ? 'INCOMPLETE_RESULT'
-                : snapshot.status === 'offline'
-                  ? 'ENGINE_TASK_FAILED'
-                  : 'NATIVE_HASH_FAILED';
-        throw new EvidenceHashError(
-          code,
-          native?.message ?? snapshot.error ?? '原生逻辑磁盘哈希失败',
-          snapshot.view.imageHashFaults,
-          engine,
-        );
-      }
-      invariant(
-        ['queued', 'running'].includes(snapshot.status),
-        'ENGINE_SCHEMA',
-        '未知逻辑磁盘任务状态',
-      );
-      await new Promise<void>((resolve) => setTimeout(resolve, 200));
-    }
-  }
+
   private async fileJob(
     evidence: EvidenceRecord,
     nodeId: string,
@@ -3517,169 +2105,17 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
     progress: FileProgress,
     expectedParent?: OutputParent,
   ): Promise<NativeFileResult> {
-    const state = await this.state(evidence);
-    await this.assertDerivedSources(state);
-    const node = await this.fileNode(evidence, state, nodeId);
-    invariant(
-      this.sessions.get(evidence.id)?.generation === state.generation,
-      'ENGINE_SESSION_CLOSED',
-      '会话正在释放',
-    );
-    invariant(
-      !this.jobs.has(evidence.id),
-      'FILE_TASK_BUSY',
-      '此检材已有文件任务，请完成或取消后再操作',
-    );
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) abort();
-    const job = {
-      generation: state.generation,
-      controller,
-      done: this.runFileJob(
-        evidence,
-        state,
-        nodeId,
-        node,
-        destination,
-        controller.signal,
-        progress,
-        expectedParent,
-      ),
-    };
-    this.jobs.set(evidence.id, job);
-    let failed = false;
-    try {
-      return await job.done;
-    } catch (error) {
-      failed =
-        !(error instanceof AppError) ||
-        error.code.startsWith('ENGINE_') ||
-        error.code === 'SOURCE_CHANGED' ||
-        error.code === 'INCOMPLETE_RESULT';
-      throw error;
-    } finally {
-      signal.removeEventListener('abort', abort);
-      if (this.jobs.get(evidence.id) === job) this.jobs.delete(evidence.id);
-      if (failed) await this.releaseGeneration(evidence.id, state.generation);
-    }
-  }
-  private async runFileJob(
-    evidence: EvidenceRecord,
-    state: SessionState,
-    nodeId: string,
-    node: z.infer<typeof nodeSchema>,
-    destination: string | undefined,
-    signal: AbortSignal,
-    progress: FileProgress,
-    expectedParent?: OutputParent,
-  ): Promise<NativeFileResult> {
-    invariant((await this.identity(evidence)) === state.identity, 'SOURCE_CHANGED', '检材源已变化');
-    if (signal.aborted) throw new AppError('TASK_CANCELLED', '任务已取消');
-    const taskId = randomUUID();
-    // The native atomic publisher uses Win32 move semantics, which require an
-    // extended-length path beyond MAX_PATH even when ordinary file opens work.
-    const cliDestination =
-      destination && process.platform === 'win32' && destination.length >= 260
-        ? win32.toNamespacedPath(destination)
-        : destination;
-    await state.session.request('files jobs create', {
-      taskId,
-      imageId: state.imageId,
+    return jobs.fileJob(
+      this.fileJobPort(),
+      evidence,
       nodeId,
-      expectedSize: node.size,
-      mode: destination ? 'export' : 'hash',
-      ...(cliDestination ? { destination: cliDestination, expectedParent } : {}),
-    });
-    let cancellationSent = false;
-    const snapshotSchema = z
-      .object({
-        status: z.string(),
-        error: z.string().nullable().optional(),
-        progress: z.object({ done: u64, total: u64.nullable() }).nullable().optional(),
-        view: z
-          .object({ fileStage: z.string().optional(), fileResult: z.unknown().optional() })
-          .passthrough(),
-      })
-      .passthrough();
-    for (;;) {
-      if (signal.aborted && !cancellationSent) {
-        await state.session.request('tasks cancel', { taskId });
-        cancellationSent = true;
-      }
-      const snapshot = checked(
-        snapshotSchema,
-        await state.session.request('tasks get', { taskId }),
-      );
-      if (snapshot.progress)
-        progress(
-          snapshot.progress.done,
-          snapshot.progress.total ?? node.size,
-          snapshot.view.fileStage,
-        );
-      if (snapshot.status === 'success') {
-        const result = checked(
-          z.object({
-            sha256: z.string().regex(/^[0-9a-f]{64}$/),
-            bytes: u64,
-            outputVerified: z.boolean(),
-            destination: z.string().optional(),
-            readFaults: z.unknown(),
-          }),
-          snapshot.view.fileResult,
-        );
-        invariant(
-          result.bytes === node.size &&
-            (!destination || (result.outputVerified && result.destination === cliDestination)),
-          'INCOMPLETE_RESULT',
-          '文件任务结果不完整',
-        );
-        try {
-          await this.assertDerivedSources(state);
-          invariant(
-            (await this.identity(evidence)) === state.identity,
-            'SOURCE_CHANGED',
-            '任务期间源检材发生变化',
-          );
-        } catch (error) {
-          if (result.destination)
-            throw new AppError(
-              'SOURCE_CHANGED',
-              `目标文件已生成：${destination}；源检材发生变化，未记录完整成功`,
-            );
-          throw error;
-        }
-        return {
-          ...result,
-          ...(destination ? { destination } : {}),
-          displayPath: this.displayPath(state, nodeId),
-          source: this.source(evidence, state, nodeId),
-          node: {
-            name: node.name,
-            path: nodeId,
-            kind: 'file',
-            size: node.size,
-            ...modifiedTime(node, this.nodeDisplays.get(node) ?? node.timestampDisplay),
-            deleted: node.deleted,
-            readable: true,
-            native: this.source(evidence, state, nodeId),
-            raw: node,
-          },
-          engine: { descriptor: state.descriptor, opened: state.opened },
-        };
-      }
-      if (snapshot.status === 'cancel') throw new AppError('TASK_CANCELLED', '任务已取消');
-      if (snapshot.status === 'failed' || snapshot.status === 'offline')
-        throw new AppError('FILE_TASK_FAILED', snapshot.error ?? '原生任务失败或中断');
-      invariant(
-        snapshot.status === 'queued' || snapshot.status === 'running',
-        'ENGINE_SCHEMA',
-        '未知文件任务状态',
-      );
-      await new Promise<void>((resolve) => setTimeout(resolve, 200));
-    }
+      destination,
+      signal,
+      progress,
+      expectedParent,
+    );
   }
+
   private async closeSession(session: LovelyCarveSession) {
     try {
       try {
@@ -3705,6 +2141,7 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
       }
       await entry.ready.then(
         async (state) => {
+          state.nodes.clear();
           const sessions = new Set([
             state.session,
             state.baseContext?.session,

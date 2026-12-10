@@ -211,13 +211,16 @@ export function workflowSteps(
         const synthesis = p.synthesis(signal);
         const snapshot = await synthesis.capture(caseId);
         signal.throwIfAborted();
-        const result = synthesis.correlate({
-          operation: 'synthesis.correlate',
-          caseId,
-          snapshotId: snapshot.snapshotId,
-          includeNotes: false,
-          windowSeconds: 300,
-        });
+        const result = await synthesis.correlate(
+          {
+            operation: 'synthesis.correlate',
+            caseId,
+            snapshotId: snapshot.snapshotId,
+            includeNotes: false,
+            windowSeconds: 300,
+          },
+          signal,
+        );
         correlationCounts = result.counts;
         const output = await synthesis.save({
           operation: 'synthesis.save',

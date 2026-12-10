@@ -716,7 +716,15 @@ main {
 }
 
 /* Keep disabled labels readable. Shape, fill and cursor distinguish unavailable controls. */
-:is(.synthesis-page, .investigation-page, .workflow, .wechat-workspace, .memory-workspace, .assistant-settings, .modal)
+:is(
+    .synthesis-page,
+    .investigation-page,
+    .workflow,
+    .wechat-workspace,
+    .memory-workspace,
+    .assistant-settings,
+    .modal
+  )
   :is(button.button, button, input, select, textarea):disabled {
   opacity: 1;
   color: var(--text-2);
@@ -726,6 +734,13 @@ main {
   border-style: dashed;
   cursor: not-allowed;
 }
-:is(.synthesis-page, .investigation-page, .workflow, .wechat-workspace, .memory-workspace, .assistant-settings) {
+:is(
+  .synthesis-page,
+  .investigation-page,
+  .workflow,
+  .wechat-workspace,
+  .memory-workspace,
+  .assistant-settings
+) {
   --fs-xs: 12px;
 }

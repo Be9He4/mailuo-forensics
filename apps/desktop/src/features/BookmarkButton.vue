@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { Bookmark } from '@lucide/vue';
-import type { AppRequest, CaseBookmark } from '@contracts';
+import type { AppRequest } from '@contracts';
 import { invoke } from '../lib/bridge';
 import { useWorkspace } from '../stores/workspace';
 
@@ -45,7 +45,7 @@ async function save() {
   pending.value = true;
   error.value = '';
   try {
-    await invoke<CaseBookmark>({
+    await invoke({
       operation: 'bookmarks.save',
       caseId: store.activeCaseId,
       evidenceId: props.evidenceId,
@@ -93,12 +93,7 @@ async function save() {
       <button type="button" class="button small" :disabled="pending" @click="reset">取消</button>
     </form>
     <span v-if="status" class="muted" role="status">{{ status }}</span>
-    <button
-      v-if="status"
-      type="button"
-      class="text-button"
-      @click="store.page = 'overview'"
-    >
+    <button v-if="status" type="button" class="text-button" @click="store.page = 'overview'">
       前往案件书签
     </button>
     <p v-if="error" class="inline-error" role="alert">{{ error }}</p>

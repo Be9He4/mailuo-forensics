@@ -174,7 +174,10 @@ export class WorkspaceCaseMarks implements CaseMarksPort {
       }),
     );
     // Serialize the next operation without retaining this caller's document/result.
-    this.pending = job.then(() => undefined, () => undefined);
+    this.pending = job.then(
+      () => undefined,
+      () => undefined,
+    );
     return job;
   }
 }

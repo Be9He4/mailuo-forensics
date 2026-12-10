@@ -1,3 +1,4 @@
+import type { OperationReply as Reply } from '@contracts';
 import {
   wiModeRequestSchema,
   wiResponseBlockedIpsSchema,
@@ -87,18 +88,25 @@ export class ResponseWorkbench {
       const parsed = wiResponseRequestSchema.safeParse(raw);
       invariant(parsed.success, 'INVALID_REQUEST', '无效的处置请求。');
       const request = parsed.data;
-      if (request.operation === 'response.readAudit') return this.audit.read(request.runId);
+      if (request.operation === 'response.readAudit')
+        return this.audit.read(request.runId) satisfies Reply<typeof request.operation>;
       invariant(this.approval && this.backend, 'WI_RESPONSE_UNAVAILABLE', '现场处置程序未配置。');
-      if (request.operation === 'response.preflight') return this.approval.preflight(request);
-      if (request.operation === 'response.execute') return this.approval.execute(request);
+      if (request.operation === 'response.preflight')
+        return this.approval.preflight(request) satisfies Reply<typeof request.operation>;
+      if (request.operation === 'response.execute')
+        return this.approval.execute(request) satisfies Reply<typeof request.operation>;
       const { port } = this.backend;
       return this.approval.withSession(
         request.sessionId,
         async (host) => {
           if (request.operation === 'response.blockedIps')
-            return wiResponseBlockedIpsSchema.parse(await port.blockedIps());
+            return wiResponseBlockedIpsSchema.parse(await port.blockedIps()) satisfies Reply<
+              typeof request.operation
+            >;
           if (request.operation === 'response.quarantineList')
-            return wiResponseQuarantineListSchema.parse(await port.quarantineList());
+            return wiResponseQuarantineListSchema.parse(
+              await port.quarantineList(),
+            ) satisfies Reply<typeof request.operation>;
           if (request.operation === 'response.pickFile') {
             const picker = this.pickFile;
             invariant(
@@ -107,15 +115,19 @@ export class ResponseWorkbench {
               '当前构建不能选择处置文件。',
             );
             const path = await picker();
-            return path ? wiResponseTargetSchema.parse(await port.pickFile(path, host)) : null;
+            return (
+              path ? wiResponseTargetSchema.parse(await port.pickFile(path, host)) : null
+            ) satisfies Reply<typeof request.operation>;
           }
           const targets = wiResponseTargetsSchema.parse(await port.targets(host));
-          return request.includeWarnings
-            ? {
-                targets,
-                warnings: wiResponseInventoryWarningsSchema.parse(port.targetWarnings?.() ?? []),
-              }
-            : targets;
+          return (
+            request.includeWarnings
+              ? {
+                  targets,
+                  warnings: wiResponseInventoryWarningsSchema.parse(port.targetWarnings?.() ?? []),
+                }
+              : targets
+          ) satisfies Reply<typeof request.operation>;
         },
         request.operation === 'response.targets' || request.operation === 'response.pickFile',
       );
@@ -129,15 +141,15 @@ export class ResponseWorkbench {
           mode: this.selected,
           responseAvailable: Boolean(this.approval),
           responseFilePickerAvailable: Boolean(this.pickFile && this.backend?.port.pickFile),
-        };
+        } satisfies Reply<typeof request.operation>;
       case 'wiMode.select':
         this.leave();
         this.selected = request.mode;
-        return { mode: this.selected };
+        return { mode: this.selected } satisfies Reply<typeof request.operation>;
       case 'wiMode.inspect':
-        if (this.approval) return this.approval.inspect();
+        if (this.approval) return this.approval.inspect() satisfies Reply<typeof request.operation>;
         invariant(this.inspectOnly, 'WI_RESPONSE_UNAVAILABLE', '当前平台没有现场处置程序。');
-        return this.inspectOnly();
+        return this.inspectOnly() satisfies Reply<typeof request.operation>;
       case 'wiMode.enter': {
         invariant(this.approval, 'WI_RESPONSE_UNAVAILABLE', '现场处置程序未配置。');
         invariant(
@@ -148,7 +160,7 @@ export class ResponseWorkbench {
         const sessionId = await this.approval.enter(request.confirmed);
         this.generation++;
         this.selected = 'live-response';
-        return { mode: this.selected, sessionId };
+        return { mode: this.selected, sessionId } satisfies Reply<typeof request.operation>;
       }
     }
   }
