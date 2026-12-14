@@ -47,6 +47,8 @@ const details = computed(() => {
       ];
     case 'archive':
       return [...common, ['成员', d.memberCount], ['符号', d.totalSymbols]];
+    default:
+      throw new Error('未知的结构化预览类型');
   }
 });
 const tables = computed(() => {
@@ -109,6 +111,8 @@ const tables = computed(() => {
           rows: d.members.map((s) => [s.name, s.memberFormat, s.dataOffset, s.size]),
         },
       ];
+    default:
+      throw new Error('未知的结构化预览类型');
   }
 });
 </script>

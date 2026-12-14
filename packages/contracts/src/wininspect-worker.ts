@@ -96,15 +96,14 @@ export const wiWorkerRelativePathSchema = z
   .max(4096)
   .refine(
     (path) =>
-      path
-        .split('/')
-        .every(
-          (part) =>
-            part.length > 0 &&
-            !/[<>:"\\|?*\u0000-\u001f]/u.test(part) &&
-            !/[. ]$/.test(part) &&
-            !/^(?:CON|CONIN\$|CONOUT\$|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?: *\.|$)/i.test(part),
-        ),
+      path.split('/').every(
+        (part) =>
+          part.length > 0 &&
+          // oxlint-disable-next-line no-control-regex -- Match the exact forbidden control-byte range.
+          !/[<>:"\\|?*\u0000-\u001f]/u.test(part) &&
+          !/[. ]$/.test(part) &&
+          !/^(?:CON|CONIN\$|CONOUT\$|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?: *\.|$)/i.test(part),
+      ),
     '文件引用必须是受控相对路径（仅用 / 分隔）',
   );
 

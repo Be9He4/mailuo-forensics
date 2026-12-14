@@ -6,7 +6,7 @@ type Assert<T extends true> = T;
 export type AllOperationsBound = Assert<Equal<keyof OperationResultMap, AppRequest['operation']>>;
 export async function checkBridge(call: typeof invoke) {
   const task = await call({ operation: 'tasks.get', taskId: 'id' });
-  task?.state;
+  const state = task?.state;
   // @ts-expect-error a case is not a task, and tasks.get may return null
   const wrong: OperationResultMap['cases.create'] = task;
   // @ts-expect-error cannot choose the return type independently of the operation
@@ -16,5 +16,5 @@ export async function checkBridge(call: typeof invoke) {
     sessionId: 'id',
     includeWarnings: true,
   });
-  return { wrong, targets };
+  return { wrong, targets, state };
 }

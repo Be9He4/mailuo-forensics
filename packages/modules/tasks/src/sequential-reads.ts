@@ -71,11 +71,12 @@ export class SequentialReads {
 
   private drain() {
     const blocked = new Set<Disk>();
+    let identifying = false;
     for (const entry of this.pending) {
       const disks = entry.disks;
       // An earlier unresolved identity might share any disk.
       if (!disks) {
-        blocked.add(undefined);
+        identifying = true;
         continue;
       }
       const busy = [...disks].some((disk) => {
@@ -91,6 +92,8 @@ export class SequentialReads {
         for (const disk of disks) blocked.add(disk);
         continue;
       }
+      // Identification is pending, not a confirmed conflict. Revisit on resolution or abort.
+      if (!busy && identifying) continue;
       this.pending.delete(entry);
       entry.cleanup();
       if (busy) {

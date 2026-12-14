@@ -35,6 +35,8 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
 const string = (value: unknown) => (typeof value === 'string' && value.trim() ? value : undefined);
 const field = (row: Record<string, unknown>, ...keys: string[]) =>
   keys.map((key) => string(row[key])).find(Boolean);
+const networkField = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 const bounded = (s: string) => s.slice(0, 16384);
 const logical = '逻辑行或字段；未推定检材物理偏移';
 const part = (s: string) => /(?:^|[:· ]+)part:(\d+)(?::|$)/.exec(s)?.[1];
@@ -92,15 +94,15 @@ function wiObject(
   const sids = list(field(r, 'sid', 'user_sid', 'account_sid'));
   const network = [
     ...['local_addr', 'remote_addr', 'client_ip', 'source_ip', 'ip'].map((key) =>
-      networkKey('ip', String(r[key] ?? '')),
+      networkKey('ip', networkField(r[key])),
     ),
-    ...['local_port', 'remote_port'].map((key) => networkKey('port', String(r[key] ?? ''))),
+    ...['local_port', 'remote_port'].map((key) => networkKey('port', networkField(r[key]))),
     ...(section === 'dns_cache'
       ? [
-          networkKey('domain', String(r.name ?? '')),
-          networkKey('ip', String(r.data ?? '')),
-          /^(?:CNAME|PTR|NS)$/i.test(String(r.rtype ?? ''))
-            ? networkKey('domain', String(r.data ?? ''))
+          networkKey('domain', networkField(r.name)),
+          networkKey('ip', networkField(r.data)),
+          /^(?:CNAME|PTR|NS)$/i.test(networkField(r.rtype))
+            ? networkKey('domain', networkField(r.data))
             : undefined,
         ]
       : []),
@@ -609,7 +611,7 @@ export async function synthesisInput(
       const commandLine = field(r, 'Args', 'CommandLine', 'Command line');
       const processId = pid(r.PID ?? r.Pid);
       const network = ['LocalAddr', 'ForeignAddr', 'RemoteAddr'].flatMap((k) => {
-        const key = networkKey('ip', String(r[k] ?? ''));
+        const key = networkKey('ip', networkField(r[k]));
         return key ? [key] : [];
       });
       const hashes = {

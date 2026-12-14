@@ -42,6 +42,8 @@ class WechatCopy(unittest.TestCase):
                     self.assertEqual(db.execute("select name from t order by id").fetchall(),
                                      [("alpha",), ("bravo",), ("unicode-snow",)])
                 for data, credential, code, category in (
+                    (payload, b"r" + b"z" * 64, 2, "invalid_input"),
+                    (payload, b"p" + b"x" * 4097, 2, "invalid_input"),
                     (payload, b"pincorrect synthetic credential", 3, "key_or_profile"),
                     (payload[:-1], key, 4, "corrupt_page"),
                     (b"", key, 4, "corrupt_page"),

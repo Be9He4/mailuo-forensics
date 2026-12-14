@@ -4,11 +4,15 @@ import { pathToFileURL } from 'node:url';
 import type { Application } from '@application';
 
 export function allowedOfflineRequest(input: string) {
-  const url = new URL(input);
-  return (
-    ['file:', 'blob:', 'data:', 'about:'].includes(url.protocol) ||
-    (url.protocol === 'mailuo-preview:' && ['app', 'content'].includes(url.host))
-  );
+  try {
+    const url = new URL(input);
+    return (
+      ['file:', 'blob:', 'data:', 'about:'].includes(url.protocol) ||
+      (url.protocol === 'mailuo-preview:' && ['app', 'content'].includes(url.host))
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function previewHandler(

@@ -31,6 +31,7 @@ const app = await createApplication({ dataRoot, repoRoot: e6cRepo, cliPath });
 const checks: Record<string, unknown> = {};
 let passed = false;
 let failure: unknown;
+let cleanupFailure: PromiseRejectedResult | undefined;
 async function call<T>(request: AppRequest): Promise<T> {
   const result = await app.invoke(request);
   assert(result.ok, JSON.stringify(result));
@@ -195,6 +196,6 @@ try {
       2,
     ) + '\n',
   );
-  const cleanupFailure = outcomes.find((outcome) => outcome.status === 'rejected');
-  if (!failure && cleanupFailure?.status === 'rejected') throw cleanupFailure.reason;
+  cleanupFailure = outcomes.find((outcome) => outcome.status === 'rejected');
 }
+if (cleanupFailure) throw cleanupFailure.reason;

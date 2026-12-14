@@ -12,7 +12,7 @@ it('keeps exact signed integers, native timestamps and non-finite float null sep
   expect(realmCell.parse({ kind: 'float', value: null })).not.toEqual(
     realmCell.parse({ kind: 'null' }),
   );
-  for (const value of [9223372036854775807, '9223372036854775808'])
+  for (const value of [2 ** 63, '9223372036854775808'])
     expect(realmCell.safeParse({ kind: 'int', value }).success).toBe(false);
 });
 it('retains string/binary/link truncation and reverse-link attribution', () => {

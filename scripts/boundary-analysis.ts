@@ -40,9 +40,10 @@ export function analyze(files: Map<string, string>, paths: Paths = config.compil
       )
         errors.push(file + ': forbidden dependency ' + spec);
       const other = /^packages\/modules\/([^/]+)(.*)$/.exec(dest);
-      if (owner && other && other[1] !== owner) {
+      if (other && other[1] !== owner && (owner || file.startsWith('packages/adapters/'))) {
         if (!['', '/', '/index', '/index.ts'].includes(other[2]))
           errors.push(file + ': internal module import ' + spec);
+        if (!owner) return;
         if (!graph.has(owner)) graph.set(owner, new Set());
         graph.get(owner)!.add(other[1]);
       }

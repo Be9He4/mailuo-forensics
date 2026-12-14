@@ -313,8 +313,8 @@ describe('memory stability and bounded state', () => {
 
       expect(captured.counts.batches).toBe(1);
       expect(captured.sections.batches[0]?.state).toBe('succeeded');
-      expect((captured.sections.searches[0]?.data.summary as any).hits).toBeUndefined();
-      expect((captured.sections.searches[0]?.data.summary as any).indexes[0].extra).toBeUndefined();
+      expect((captured.sections.searches[0].data.summary as any).hits).toBeUndefined();
+      expect((captured.sections.searches[0].data.summary as any).indexes[0].extra).toBeUndefined();
 
       const adapter = new DeliveryOutputAdapter(() => repo.listEvidence());
       const res = JSON.parse(
@@ -799,15 +799,7 @@ it('releases the populated acquisition report reader through cases.close', async
     dataRoot: join(root, 'workspace'),
     repoRoot: resolve('.'),
   });
-  let reader: AcquisitionReader | undefined;
-  const original = AcquisitionReader.prototype.summary;
-  const observe = vi.spyOn(AcquisitionReader.prototype, 'summary').mockImplementation(function (
-    this: AcquisitionReader,
-    ...args
-  ) {
-    reader = this;
-    return original.apply(this, args);
-  });
+  const observe = vi.spyOn(AcquisitionReader.prototype, 'summary');
   try {
     const { id: caseId } = unwrap<CaseRecord>(
       await app.invoke({ operation: 'cases.create', name: 'Report cache' }),
@@ -818,7 +810,8 @@ it('releases the populated acquisition report reader through cases.close', async
       await app.invoke({ operation: 'acquisition.import', caseId, path }),
     );
     unwrap(await app.invoke({ operation: 'acquisition.summary', caseId, reportId }));
-    expect(reader && Reflect.get(reader, 'cache')).toMatchObject({
+    const reader = observe.mock.contexts.at(-1)!;
+    expect(Reflect.get(reader, 'cache')).toMatchObject({
       raw: expect.any(String),
       doc: expect.any(Object),
     });
@@ -829,7 +822,7 @@ it('releases the populated acquisition report reader through cases.close', async
           unwrap<TaskRecord>(await app.invoke({ operation: 'tasks.get', taskId: task.id })).state,
       )
       .toBe('succeeded');
-    expect(reader && Reflect.get(reader, 'cache')).toBeUndefined();
+    expect(Reflect.get(reader, 'cache')).toBeUndefined();
   } finally {
     observe.mockRestore();
     await app.close();

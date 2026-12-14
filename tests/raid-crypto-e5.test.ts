@@ -100,9 +100,9 @@ describe('E5 bridge contracts', () => {
       encryptionSectorSize: 512,
     };
     expect(encryptedVolume.parse(unlocked).sourceLength).toBe('69632');
-    expect(encryptedVolume.safeParse({ ...unlocked, sourceOffset: 9007199254740993 }).success).toBe(
-      false,
-    );
+    expect(
+      encryptedVolume.safeParse({ ...unlocked, sourceOffset: Number.MAX_SAFE_INTEGER + 1 }).success,
+    ).toBe(false);
     expect(
       raidStack.safeParse({
         images: [],

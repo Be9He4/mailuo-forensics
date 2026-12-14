@@ -45,6 +45,7 @@ async function sha(path: string) {
 if (process.argv[2] === '--child') {
   const [, , , phase, dataRoot, evidenceId, control] = process.argv;
   if (phase === 'read') {
+    // oxlint-disable-next-line typescript/unbound-method -- Forward with the actual receiver below.
     const physical = SourceHashAdapter.prototype.hash;
     SourceHashAdapter.prototype.hash = async function (record, signal, progress) {
       const release = once(process, 'message');

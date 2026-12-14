@@ -33,7 +33,7 @@ const native = new NativeEvidenceAdapter(
   (exe, cwd) => {
     const s = new LovelyCarveSession(exe, { cwd });
     const send = s.request.bind(s);
-    s.request = async (c, a = {}) => {
+    s.request = async (c, a) => {
       const v = await send(c, a);
       if (c === 'images close' && arm) {
         arm = false;

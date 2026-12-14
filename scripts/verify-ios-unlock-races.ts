@@ -37,12 +37,12 @@ const native = new NativeEvidenceAdapter(
     const s = new LovelyCarveSession(exe, opt);
     live.push(s);
     const send = s.request.bind(s);
-    s.request = async (c, a = {}) => {
+    s.request = async (c, a) => {
       if (c === 'ios-backups jobs create' && mismatch) {
         mismatch = false;
         return send(c, {
           ...a,
-          expectedIdentity: { ...(a.expectedIdentity as object), fileId: '0' },
+          expectedIdentity: { ...(a?.expectedIdentity as object), fileId: '0' },
         });
       }
       const v = await send(c, a);

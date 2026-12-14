@@ -2148,7 +2148,9 @@ export class NativeEvidenceAdapter implements NativeEvidencePort {
             ...[...(state.derived?.values() ?? [])].map((bundle) => bundle.session),
           ]);
           const outcomes = await Promise.allSettled(
-            [...sessions].map((session) => session && this.closeSession(session)),
+            [...sessions]
+              .filter((session) => session !== undefined)
+              .map((session) => this.closeSession(session)),
           );
           const failure = outcomes.find((result) => result.status === 'rejected');
           if (failure?.status === 'rejected') throw failure.reason;

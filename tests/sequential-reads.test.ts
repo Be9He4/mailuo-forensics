@@ -46,6 +46,33 @@ describe('sequential read admission', () => {
     expect(order).toEqual(['ab', 'b']);
   });
 
+  it('waits for earlier disk identification before deciding direct reads', async () => {
+    let identify!: (disk: string) => void;
+    const reads = new SequentialReads((path) =>
+      path === 'slow'
+        ? new Promise((resolve) => {
+            identify = resolve;
+          })
+        : Promise.resolve(path),
+    );
+    const first = reads.acquire('slow');
+    const settled: string[] = [];
+    const direct = (disk: string) =>
+      reads.tryAcquireSources([disk]).finally(() => {
+        settled.push(disk);
+      });
+    const result = Promise.allSettled([direct('b'), direct('a')]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(settled).toEqual([]);
+    identify('a');
+    const release = await first;
+    const [different, same] = await result;
+    expect(different.status).toBe('fulfilled');
+    if (different.status === 'fulfilled') different.value();
+    expect(same).toMatchObject({ status: 'rejected', reason: { code: 'DISK_READ_BUSY' } });
+    release();
+  });
+
   it('counts unknown disks against the configured limit and unblocks successors on abort', async () => {
     const reads = new SequentialReads(async (path) => (path === '?' ? undefined : path), 2);
     const unknown = await reads.acquire('?');

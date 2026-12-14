@@ -41,7 +41,7 @@ let manualBuilds = 0;
 const adapter = new NativeEvidenceAdapter(workspace, cli, (exe, cwd) => {
   const session = new LovelyCarveSession(exe, { cwd });
   const request = session.request.bind(session);
-  session.request = async (command, args = {}) => {
+  session.request = async (command, args) => {
     const reply = await request(command, args);
     if (armed && command === 'tasks list' && !cancelledIndex) {
       const task = (reply as { id: string; status: string }[]).find(
@@ -54,7 +54,7 @@ const adapter = new NativeEvidenceAdapter(workspace, cli, (exe, cwd) => {
     }
     if (
       command === 'tasks get' &&
-      args.taskId === cancelledIndex &&
+      args?.taskId === cancelledIndex &&
       (reply as { status: string }).status === 'cancel'
     ) {
       nativeCancelObserved = true;

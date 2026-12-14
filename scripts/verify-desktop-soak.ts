@@ -200,6 +200,7 @@ const env = {
 } as Record<string, string>;
 delete env.MAILUO_DEV_URL;
 delete env.ELECTRON_RUN_AS_NODE;
+if (typeof electronPath !== 'string') throw new Error('Expected Electron executable path');
 const startup = performance.now();
 const desktop = await electron.launch({
   args: [
@@ -207,7 +208,7 @@ const desktop = await electron.launch({
     `--user-data-dir=${join(root, 'profile')}`,
     ...(linux ? ['--js-flags=--expose-gc'] : []),
   ],
-  ...(linux && { executablePath: String(electronPath) }),
+  ...(linux && { executablePath: electronPath }),
 
   env,
 });

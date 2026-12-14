@@ -134,7 +134,9 @@ try {
   assert.equal(initial.protocolVersion, protocolVersion);
   assert.equal(initial.cases.length, 0);
   const malformed = await page.evaluate(async () => {
-    const invoke = window.mailuo!.invoke as (value: unknown) => Promise<unknown>;
+    const invoke = window.mailuo!.invoke.bind(window.mailuo!) as (
+      value: unknown,
+    ) => Promise<unknown>;
     return Promise.all(
       [
         null,

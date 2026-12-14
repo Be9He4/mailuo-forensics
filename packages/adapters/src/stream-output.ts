@@ -12,7 +12,7 @@ export async function checkedStreamTarget(
   sources: EvidenceRecord[],
 ) {
   invariant(
-    !/[\x00-\x1f\x7f-\x9f]/.test(destination) && !/[\\/]$/.test(destination),
+    !/\p{Cc}/u.test(destination) && !/[\\/]$/.test(destination),
     'UNSAFE_PATH',
     '请选择普通文件路径',
   );

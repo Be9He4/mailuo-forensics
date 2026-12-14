@@ -29,8 +29,12 @@ function fixture(doc: Record<string, unknown> = {}) {
       c === record.caseId && id === record.id ? record : undefined,
     ),
     getAcquisition: vi.fn(() => ({ record, raw })),
-  } as unknown as AcquisitionRepository & CaseLookup;
-  return { reader: new AcquisitionReader(repo), repo, raw };
+  };
+  return {
+    reader: new AcquisitionReader(repo as unknown as AcquisitionRepository & CaseLookup),
+    repo,
+    raw,
+  };
 }
 const page = (
   reader: AcquisitionReader,

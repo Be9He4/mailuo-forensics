@@ -6,6 +6,7 @@ use hmac::{Hmac, Mac};
 use sha1::Sha1;
 use sha2::Sha512;
 use std::io::{self, BufReader, BufWriter, Read, Write};
+use zeroize::Zeroizing;
 
 #[derive(Clone, Copy)]
 enum Failure {
@@ -51,12 +52,12 @@ fn run() -> Result<(), Failure> {
             pbkdf2::pbkdf2_hmac::<Sha512>(pw, salt, n, out);
         }
     };
-    let mut input = Vec::new();
+    let mut input = Zeroizing::new(Vec::with_capacity(4098));
     io::stdin().take(4098).read_to_end(&mut input)?;
-    let mut enc = [0; 32];
+    let mut enc = Zeroizing::new([0; 32]);
     match input.split_first() {
         Some((b'p', pw)) if !pw.is_empty() && pw.len() <= 4096 => {
-            derive(pw, &page[..16], rounds, &mut enc)
+            derive(pw, &page[..16], rounds, &mut enc[..])
         }
         Some((b'r', hex)) if hex.len() == 64 && hex.iter().all(u8::is_ascii_hexdigit) => {
             for (byte, pair) in enc.iter_mut().zip(hex.chunks_exact(2)) {
@@ -67,13 +68,13 @@ fn run() -> Result<(), Failure> {
         }
         _ => return Err(Failure::Input),
     }
-    input.fill(0);
+    drop(input);
     let mut salt = [0; 16];
     for (dst, src) in salt.iter_mut().zip(&page) {
         *dst = src ^ 0x3a;
     }
-    let mut auth = [0; 32];
-    derive(&enc, &salt, 2, &mut auth);
+    let mut auth = Zeroizing::new([0; 32]);
+    derive(&enc[..], &salt, 2, &mut auth[..]);
     for number in 1..=count {
         if number != 1 {
             reader.read_exact(&mut page)?;
@@ -83,7 +84,8 @@ fn run() -> Result<(), Failure> {
         let (body, tail) = page.split_at_mut(end);
         macro_rules! verify {
             ($digest:ty) => {{
-                let mut mac = Hmac::<$digest>::new_from_slice(&auth).map_err(|_| Failure::Input)?;
+                let mut mac =
+                    Hmac::<$digest>::new_from_slice(&auth[..]).map_err(|_| Failure::Input)?;
                 mac.update(&body[start..]);
                 mac.update(&tail[..16]);
                 mac.update(&number.to_le_bytes());
@@ -101,7 +103,7 @@ fn run() -> Result<(), Failure> {
                 Failure::Corrupt
             });
         }
-        cbc::Decryptor::<Aes256>::new_from_slices(&enc, &tail[..16])
+        cbc::Decryptor::<Aes256>::new_from_slices(&enc[..], &tail[..16])
             .map_err(|_| Failure::Corrupt)?
             .decrypt_padded_mut::<NoPadding>(&mut body[start..])
             .map_err(|_| Failure::Corrupt)?;

@@ -1,3 +1,4 @@
+import { jsonFieldText } from '@domain/json';
 import type { CorrelationResult, SynthesisEvent, SynthesisLink } from '@contracts';
 import { invariant } from '@domain/errors';
 import { compareEvents, compareText } from '@domain/event-order';
@@ -85,7 +86,7 @@ function link(row: SynthesisLink): SynthesisLink {
   const candidate = row as CorrelationObject;
   const time = 'sortEpochNs' in row ? (row as SynthesisEvent) : undefined;
   const observed = {
-    源时间: time?.rawTimestamp == null ? undefined : String(time.rawTimestamp),
+    源时间: time?.rawTimestamp == null ? undefined : jsonFieldText(time.rawTimestamp),
     时间角色: time?.timeRole,
     'UTC 排序键（ns）': time?.sortEpochNs ?? undefined,
     原始路径: candidate.path,

@@ -6,17 +6,17 @@ export function earlyBitlockerSession(exe: string, cwd: string) {
   const send = session.request.bind(session);
   const targets = new Map<unknown, { imageId: unknown; partitionId: unknown }>();
   const pages = new Map<string, unknown>();
-  session.request = async (command, args = {}) => {
-    const pageKey = `${args.imageId}/${args.parentId}`;
+  session.request = async (command, args) => {
+    const pageKey = `${String(args?.imageId)}/${String(args?.parentId)}`;
     if (command === 'files list' && pages.has(pageKey)) {
       const page = pages.get(pageKey);
       pages.delete(pageKey);
       return page;
     }
     if (command === 'bitlocker jobs create')
-      targets.set(args.taskId, { imageId: args.imageId, partitionId: args.partitionId });
+      targets.set(args?.taskId, { imageId: args?.imageId, partitionId: args?.partitionId });
     let result: any = await send(command, args);
-    const target = targets.get(args.taskId);
+    const target = targets.get(args?.taskId);
     if (command === 'tasks get' && target) {
       const deadline = Date.now() + 60_000;
       while (['queued', 'running'].includes(result.status)) {
@@ -25,12 +25,12 @@ export function earlyBitlockerSession(exe: string, cwd: string) {
         result = await send(command, args);
       }
       if (result.status === 'success') {
-        const parentId = `part:${target.partitionId}`;
+        const parentId = `part:${String(target.partitionId)}`;
         // Capture the actual directory reply immediately, then delay delivery to the app.
         const page = await send('files list', { imageId: target.imageId, parentId, pageSize: 100 });
-        pages.set(`${target.imageId}/${parentId}`, page);
+        pages.set(`${String(target.imageId)}/${parentId}`, page);
       }
-      targets.delete(args.taskId);
+      targets.delete(args?.taskId);
     }
     return result;
   };

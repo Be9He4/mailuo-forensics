@@ -54,12 +54,12 @@ const native = new NativeEvidenceAdapter(
     const s = new LovelyCarveSession(exe, { cwd, timeoutMs: 1000 }),
       send = s.request.bind(s);
     live.push(s);
-    s.request = async (c, a = {}) => {
+    s.request = async (c, a) => {
       if (mismatch && c === 'bitlocker jobs create') {
         mismatch = false;
         return send(c, {
           ...a,
-          expectedFingerprint: { ...(a.expectedFingerprint as object), fileId: '0' },
+          expectedFingerprint: { ...(a?.expectedFingerprint as object), fileId: '0' },
         });
       }
       const value = await send(c, a);

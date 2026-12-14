@@ -73,6 +73,7 @@ function pauseAtBoundary(id: string, evidenceWrite: boolean, boundary: Boundary,
     throw new Error('Crash checkpoint unexpectedly resumed');
   };
   if (boundary === 'native-close-before-release') {
+    // oxlint-disable-next-line typescript/unbound-method -- Forward with the actual receiver below.
     const request = LovelyCarveSession.prototype.request;
     LovelyCarveSession.prototype.request = async function (...args) {
       const result = await request.apply(this, args);

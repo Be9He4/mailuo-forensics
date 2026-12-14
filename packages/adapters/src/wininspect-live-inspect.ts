@@ -9,7 +9,7 @@ import {
 } from '@contracts';
 import { AppError, errorMessage, invariant } from '@domain/errors';
 
-import type { LiveInspectPort } from '@modules/acquisition/src/live-inspect';
+import type { LiveInspectPort } from '@modules/acquisition';
 import { readWinInspectArtifact } from './wininspect-installation';
 import { probeWinInspectWorker } from './wininspect-worker-probe';
 import { checkWin32ReparsePoints } from './wininspect-worker-reparse';

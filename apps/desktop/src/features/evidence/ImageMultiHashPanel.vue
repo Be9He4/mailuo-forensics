@@ -40,7 +40,7 @@ const elapsed = computed(() => {
     .join(':');
 });
 const receipt = computed(() => {
-  if (!task.value?.result) return;
+  if (!task.value?.result) return undefined;
   try {
     return imageMultiDigest
       .extend({ readFaultPolicy: imageHashPolicy })

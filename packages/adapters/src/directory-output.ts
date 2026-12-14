@@ -19,6 +19,7 @@ export class DirectoryOutputAdapter extends BatchOutputAdapter implements Direct
   }
   child(root: string, name: string, used: Set<string>) {
     let safe =
+      // oxlint-disable-next-line no-control-regex -- Match the exact forbidden control-byte range.
       Array.from(name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'))
         .slice(0, 100)
         .join('')

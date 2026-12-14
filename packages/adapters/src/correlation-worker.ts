@@ -1,5 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { correlate, type CorrelationObject } from '@modules/investigation/src/correlation';
+import { correlate, type CorrelationObject } from '@modules/investigation';
 import type { SynthesisEvent } from '@contracts';
 import { AppError } from '@domain/errors';
 import { transferRows, type CorrelationInput, type CorrelationOutput } from './correlation-channel';

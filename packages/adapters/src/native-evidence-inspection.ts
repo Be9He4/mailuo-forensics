@@ -245,7 +245,7 @@ export async function inspectTools(
         }
         invariant(
           node?.kind === 'dir' &&
-            !/[\/\\\0]/.test(node.name) &&
+            !/[/\\\0]/.test(node.name) &&
             node.name !== '..' &&
             node.name !== '.' &&
             names.length < 128,

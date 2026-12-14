@@ -42,7 +42,7 @@ export class OfflineMemoryAdapter implements MemoryAnalysisPort {
   }
 
   async engines(): Promise<MemoryEngineDescriptor[]> {
-    return Promise.all([
+    return [
       {
         id: 'builtin',
         state: 'available',
@@ -51,9 +51,8 @@ export class OfflineMemoryAdapter implements MemoryAnalysisPort {
         detail: '离线镜像头部、ASCII／UTF-16LE 可打印片段与 IOC 候选；不需符号表。',
         plugins: ['ioc-scan'],
       },
-      this.vol.describe(),
-      this.vmk.describe(),
-    ]);
+      ...(await Promise.all([this.vol.describe(), this.vmk.describe()])),
+    ];
   }
 
   async run(image: MemoryImageSummary, input: MemoryRunInput, signal: AbortSignal) {

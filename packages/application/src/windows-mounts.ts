@@ -79,6 +79,7 @@ export class WindowsMountService {
     reserveRoot: async (root, name) => {
       invariant(
         !!name.trim() &&
+          // oxlint-disable-next-line no-control-regex -- Match the exact forbidden control-byte range.
           !/[<>:"/\\|?*\x00-\x1f]/.test(name) &&
           !/^[ .]|[ .]$/.test(name) &&
           !/^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(name),

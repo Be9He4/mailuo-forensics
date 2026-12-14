@@ -1,5 +1,5 @@
 import type { CorrelationResult, SynthesisEvent } from '@contracts';
-import type { CorrelationObject } from '@modules/investigation/src/correlation';
+import type { CorrelationObject } from '@modules/investigation';
 
 export type CorrelationInput =
   | { kind: 'objects'; rows: CorrelationObject[] }

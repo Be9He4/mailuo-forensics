@@ -1,3 +1,4 @@
+import { jsonFieldText } from '@domain/json';
 import type { SynthesisEvent, SynthesisFilter } from '@contracts';
 
 const billion = 1_000_000_000n;
@@ -79,9 +80,7 @@ export function selectEvents(events: readonly SynthesisEvent[], filter: Synthesi
     if (
       term &&
       ![event.original, event.label, event.timeRole, event.rawTimestamp].some((value) =>
-        String(value ?? '')
-          .toLowerCase()
-          .includes(term),
+        jsonFieldText(value).toLowerCase().includes(term),
       )
     )
       continue;
@@ -115,8 +114,7 @@ const columns = [
   'ref',
 ] as const;
 const csvCell = (v: unknown) => {
-  const text =
-    v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  const text = jsonFieldText(v);
   // Protect spreadsheet imports from formula execution; JSON preserves exact cell values.
   return (
     '"' +

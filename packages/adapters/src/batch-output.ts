@@ -48,6 +48,7 @@ export class BatchOutputAdapter implements BatchOutputPort {
   }
   destination(root: string, index: number, name: string) {
     const safe =
+      // oxlint-disable-next-line no-control-regex -- Match the exact forbidden control-byte range.
       Array.from(name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'))
         .slice(0, 100)
         .join('')

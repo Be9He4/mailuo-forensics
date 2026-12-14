@@ -86,7 +86,7 @@ it('keeps signed i64 limits and BLOB lengths exact without serializing BLOB cont
   expect(r.rows[1][0]).toEqual({ kind: 'integer', value: '-9223372036854775808' });
   expect(r.rows[2][0]).toEqual({ kind: 'blob', value: { size: '1024' } });
 });
-it.each([9223372036854775807, '9223372036854775808', '-9223372036854775809'])(
+it.each([2 ** 63, '9223372036854775808', '-9223372036854775809'])(
   'rejects unsafe or out-of-range native integer %s',
   (value) => {
     expect(

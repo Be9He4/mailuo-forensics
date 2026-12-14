@@ -51,6 +51,7 @@ it('serves preview assets only with preview CORS; distinguishes missing files an
   expect((await serve(request('no-such-file.js'))).status).toBe(404);
   fetchFile.mockRejectedValueOnce(new Error('unreadable'));
   expect((await serve(request('rich-preview.html'))).status).toBe(500);
+  expect(allowedOfflineRequest('not a URL')).toBe(false);
   expect(allowedOfflineRequest('https://example.org')).toBe(false);
   expect(allowedOfflineRequest('mailuo-preview://app/frame.js')).toBe(true);
 });

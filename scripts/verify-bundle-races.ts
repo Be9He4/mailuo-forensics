@@ -44,11 +44,11 @@ const native = new NativeEvidenceAdapter(
   (executable, cwd) => {
     const session = new LovelyCarveSession(executable, { cwd, timeoutMs: 60000 }),
       send = session.request.bind(session);
-    session.request = async (command, args = {}) => {
+    session.request = async (command, args) => {
       if (
         command === 'files jobs create' &&
         targetNode !== '' &&
-        args.nodeId === targetNode &&
+        args?.nodeId === targetNode &&
         !attempted
       ) {
         attempted = true;

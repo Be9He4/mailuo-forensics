@@ -37,3 +37,9 @@ export function stringifyLosslessJson(value: unknown): string {
     return item;
   });
 }
+
+/** Text for displaying or searching a JSON field; structured values retain their fields. */
+export function jsonFieldText(value: unknown): string {
+  if (value == null) return '';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}

@@ -116,7 +116,9 @@ function expected(value: unknown, field = ''): unknown {
       Object.entries(value).map(([key, item]) => [key, expected(item, key)]),
     );
   if (nativeAddressFields.has(field)) return BigInt(value as string).toString();
-  return decimalFields.has(field) ? String(value) : value;
+  if (!decimalFields.has(field)) return value;
+  assert(typeof value === 'number' || typeof value === 'bigint' || typeof value === 'string');
+  return String(value);
 }
 const reports = [
   ['sample.elf', 'files.binary', 'files binary get', 'ELF64'],

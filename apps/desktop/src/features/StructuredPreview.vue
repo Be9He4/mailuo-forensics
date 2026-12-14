@@ -53,6 +53,8 @@ const notices = computed(() => {
       ];
     case 'files.vimSwap':
       return [...(r.data.truncated ? ['交换文件读取已截断。'] : []), ...r.data.notes];
+    default:
+      throw new Error('未知的结构化预览类型');
   }
 });
 function load() {

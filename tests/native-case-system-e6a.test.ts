@@ -53,11 +53,11 @@ describe('E6-A contracts and dispatch', () => {
       close: vi.fn(async () => undefined),
       nativeCaseSystem: vi.fn(async (_record, request) => ({ operation: request.operation })),
       nativeSystem: vi.fn(async (request) => ({ operation: request.operation })),
-    } as unknown as NativeEvidencePort;
+    };
     const app = await createApplication({
       dataRoot: join(root, 'work'),
       repoRoot: resolve('.'),
-      nativePort: native,
+      nativePort: native as unknown as NativeEvidencePort,
     });
     async function call<T>(req: AppRequest) {
       const result = await app.invoke(req);

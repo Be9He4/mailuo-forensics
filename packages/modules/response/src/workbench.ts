@@ -110,7 +110,7 @@ export class ResponseWorkbench {
           if (request.operation === 'response.pickFile') {
             const picker = this.pickFile;
             invariant(
-              picker && port.pickFile,
+              picker && typeof port.pickFile === 'function',
               'WI_RESPONSE_UNAVAILABLE',
               '当前构建不能选择处置文件。',
             );
@@ -140,7 +140,9 @@ export class ResponseWorkbench {
         return {
           mode: this.selected,
           responseAvailable: Boolean(this.approval),
-          responseFilePickerAvailable: Boolean(this.pickFile && this.backend?.port.pickFile),
+          responseFilePickerAvailable: Boolean(
+            this.pickFile && typeof this.backend?.port.pickFile === 'function',
+          ),
         } satisfies Reply<typeof request.operation>;
       case 'wiMode.select':
         this.leave();

@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
+import { createRequire } from 'node:module';
 import vue from '@vitejs/plugin-vue';
 import { resolve } from 'node:path';
 
@@ -14,21 +15,18 @@ export default defineConfig({
       name: 'offline-ui-font',
       transformIndexHtml(_html, context) {
         if (!context.filename.endsWith('index.html')) return [];
-        if (context.server) {
-          // The dev server has no copied SDK directory; retain its source-tree fallback.
-          return [
-            {
-              tag: 'style',
-              children:
-                "@font-face{font-family:'Noto Sans SC Variable';font-display:swap;src:url('/src/assets/fonts/NotoSansCJKsc-Regular.otf') format('opentype')}",
-              injectTo: 'head',
-            },
-          ];
-        }
+        const href = context.server
+          ? '/@fs/' +
+            normalizePath(
+              createRequire(import.meta.resolve('@file-viewer/preset-standard')).resolve(
+                '@file-viewer/assets-standard/viewer/vendor/pdf/fonts/noto-sans-sc.css',
+              ),
+            )
+          : './file-viewer/vendor/pdf/fonts/noto-sans-sc.css';
         return [
           {
             tag: 'link',
-            attrs: { rel: 'stylesheet', href: './file-viewer/vendor/pdf/fonts/noto-sans-sc.css' },
+            attrs: { rel: 'stylesheet', href },
             injectTo: 'head',
           },
         ];

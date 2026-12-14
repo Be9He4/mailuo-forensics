@@ -1,3 +1,4 @@
+import { compareText } from '@domain/event-order';
 /** Fixed CLI replacement contracts over synthetic data and the pinned NTFS corpus. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -87,7 +88,7 @@ try {
   assert.equal(second.items.length, 1);
   assert.equal(second.nextCursor, null);
   const children = [...first.items, ...second.items];
-  assert.deepEqual(children.map((row) => row.name).sort(), ['large.bin', 'small.bin']);
+  assert.deepEqual(children.map((row) => row.name).sort(compareText), ['large.bin', 'small.bin']);
   await assert.rejects(list(image.id, parent, 'invalid-cursor'));
   const smallId = children.find((row) => row.name === 'small.bin').id;
   const largeId = children.find((row) => row.name === 'large.bin').id;

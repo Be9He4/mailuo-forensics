@@ -49,7 +49,11 @@ export class BookmarkService {
   }
   async save({ caseId, evidenceId, target, note }: Save) {
     const record = await this.source(caseId, evidenceId);
-    invariant(this.native.bookmarkFile, 'BOOKMARK_UNSUPPORTED', '引擎不支持文件书签');
+    invariant(
+      typeof this.native.bookmarkFile === 'function',
+      'BOOKMARK_UNSUPPORTED',
+      '引擎不支持文件书签',
+    );
     let nodeId: string;
     if (target.kind === 'searchHit') {
       const run = this.repository.getSearch(target.searchId);
@@ -103,7 +107,11 @@ export class BookmarkService {
       'BOOKMARK_SOURCE_CHANGED',
       '登记来源与书签记录不一致',
     );
-    invariant(this.native.bookmarkFile, 'BOOKMARK_UNSUPPORTED', '引擎不支持文件书签');
+    invariant(
+      typeof this.native.bookmarkFile === 'function',
+      'BOOKMARK_UNSUPPORTED',
+      '引擎不支持文件书签',
+    );
     const { node, preview } = await this.native.bookmarkFile(
       record,
       bookmark.file.nodeId,

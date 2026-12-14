@@ -143,7 +143,7 @@ export class TaskService {
     // Closing a case must drain fixed-CLI tasks that cannot acknowledge
     // cancellation before the owning native session is released.
     for (const id of ids) if (this.records.get(id)?.cancellable !== false) this.cancel(id);
-    await Promise.all(ids.map((id) => this.completions.get(id)));
+    await Promise.all(ids.map((id) => this.completion(id)));
   }
   /** A slot belongs to the runner until it actually stops, including late cancellation. */
   private async enterDisk(task: TaskRecord, signal: AbortSignal, acquire: DiskAdmission) {
@@ -277,7 +277,9 @@ export class TaskService {
     }
     if (!active.length) return;
     for (const task of active) this.cancel(task.id);
-    return Promise.all(active.map((t) => this.batchDone.get(t.id))).then(() => undefined);
+    return Promise.all(active.map((t) => this.batchDone.get(t.id) ?? Promise.resolve())).then(
+      () => undefined,
+    );
   }
   startBatch(
     title: string,

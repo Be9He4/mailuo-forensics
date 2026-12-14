@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { lstat, open, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AppError, invariant } from '@domain/errors';
-import type { ResponseAuditFile } from '@modules/response/src/audit-store';
+import type { ResponseAuditFile } from '@modules/response';
 import {
   checkedWorkerDirectory,
   sameWorkerFile,

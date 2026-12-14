@@ -2,7 +2,7 @@ import { transferRows, type CorrelationOutput, type CorrelationInput } from './c
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import type { CorrelationResult, SynthesisEvent } from '@contracts';
-import type { CorrelationObject } from '@modules/investigation/src/correlation';
+import type { CorrelationObject } from '@modules/investigation';
 import { AppError } from '@domain/errors';
 
 declare const MAILUO_CORRELATION_WORKER: string;

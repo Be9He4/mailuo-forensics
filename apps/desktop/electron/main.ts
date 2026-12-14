@@ -149,7 +149,7 @@ export async function startDesktop(
     height: 980,
     minWidth: 960,
     minHeight: 720,
-    backgroundColor: '#18191c',
+    backgroundColor: light ? '#f5f6f8' : '#18191c',
     title: '脉络智证',
     webPreferences: {
       session: runtimeSession,
@@ -165,7 +165,13 @@ export async function startDesktop(
   window.webContents.on('will-frame-navigate', (event) => {
     const top = window!.webContents.mainFrame;
     const parent = event.frame?.parent;
-    const url = new URL(event.url);
+    let url: URL;
+    try {
+      url = new URL(event.url);
+    } catch {
+      event.preventDefault();
+      return;
+    }
     const richEntry =
       url.protocol === 'mailuo-preview:' &&
       url.host === 'app' &&

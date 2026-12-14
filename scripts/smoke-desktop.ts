@@ -120,7 +120,7 @@ try {
     });
     await page.evaluate(() => {
       const clipboard = window as unknown as Window & {
-        recordClipboardWrite(value: string): Promise<void>;
+        recordClipboardWrite: (value: string) => Promise<void>;
       };
       Object.defineProperty(navigator.clipboard, 'writeText', {
         value: clipboard.recordClipboardWrite,

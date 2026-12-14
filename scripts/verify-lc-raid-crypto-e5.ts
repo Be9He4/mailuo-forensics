@@ -1,3 +1,4 @@
+import { compareText } from '@domain/event-order';
 /** Compare each E5 entry with fixed JSONL and independently generated plaintext. */
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
@@ -320,8 +321,8 @@ try {
       setUuid,
       assembledBytes,
       level,
-      slots: members.map((m) => m.slot).sort(),
-      events: members.map((m) => m.events).sort(),
+      slots: members.map((m) => m.slot).sort((a, b) => Number(a) - Number(b)),
+      events: members.map((m) => m.events).sort((a, b) => compareText(a ?? '', b ?? '')),
     }));
   assert.deepEqual(geometry(auto), geometry(raid.detected));
   assert.equal(auto.arrays[0]?.members[0]?.events, '9007199254740999');

@@ -11,6 +11,7 @@ export function observeNativeRequests() {
     taskStatus?: string;
     automaticIndex?: boolean;
   }[] = [];
+  // oxlint-disable-next-line typescript/unbound-method -- Forward with the actual receiver below.
   const original = LovelyCarveSession.prototype.request;
   LovelyCarveSession.prototype.request = async function (command, args) {
     const operation = context.getStore() ?? 'background';

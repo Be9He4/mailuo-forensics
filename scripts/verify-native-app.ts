@@ -207,7 +207,7 @@ try {
   const nativePort = new NativeEvidenceAdapter(anchorWorkspace, cliPath, (executable, cwd) => {
     const session = new LovelyCarveSession(executable, { cwd, timeoutMs: 60_000 });
     const send = session.request.bind(session);
-    session.request = async (command, args = {}) => {
+    session.request = async (command, args) => {
       if (command !== 'files read' || !swapRoot) return send(command, args);
       await rename(anchorSource, anchorSaved);
       await symlink(anchorOutside, anchorSource, process.platform === 'win32' ? 'junction' : 'dir');
@@ -301,7 +301,7 @@ try {
   const openingPort = new NativeEvidenceAdapter(openingWorkspace, cliPath, (executable, cwd) => {
     const session = new LovelyCarveSession(executable, { cwd, timeoutMs: 60_000 });
     const send = session.request.bind(session);
-    session.request = async (command, args = {}) => {
+    session.request = async (command, args) => {
       if (command !== 'images open' || !swapOpening) return send(command, args);
       await rename(openingSource, openingSaved);
       await symlink(

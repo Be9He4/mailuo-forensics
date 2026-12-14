@@ -5,7 +5,7 @@ async function files(root: string): Promise<string[]> {
   const entries = await readdir(root, { withFileTypes: true });
   return (
     await Promise.all(
-      entries.map((entry) =>
+      entries.map(async (entry) =>
         entry.isDirectory() ? files(join(root, entry.name)) : [join(root, entry.name)],
       ),
     )
@@ -17,6 +17,7 @@ const sources = new Map<string, string>();
 for (const root of [
   'apps/desktop/src',
   'packages/modules',
+  'packages/adapters/src',
   'packages/domain',
   'packages/contracts',
 ])

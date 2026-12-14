@@ -21,7 +21,7 @@ import {
   wiWorkerSha256Schema,
 } from '@contracts';
 import { AppError, invariant } from '@domain/errors';
-import type { ResponseWorkbenchPort } from '@modules/response/src/approval';
+import type { ResponseWorkbenchPort } from '@modules/response';
 import { checkWin32ReparsePoints } from './wininspect-worker-reparse';
 import {
   verifyWinInspectWorkerArtifact,

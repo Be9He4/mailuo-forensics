@@ -141,7 +141,7 @@ export async function auditDelivery(database: string, directory: string) {
       ],
     ] as const) {
       for (const row of db.prepare(query).all(caseId))
-        expected.set(`${table}/${row.id}`, {
+        expected.set(`${table}/${String(row.id)}`, {
           hash: sha(rowJson ? JSON.stringify(row) : String(row.record)),
           data: rowJson ? sourceJson(JSON.stringify(row)) : sourceJson(String(row.record)),
           ...(row.raw === undefined ? {} : { raw: String(row.raw) }),

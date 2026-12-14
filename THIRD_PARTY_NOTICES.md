@@ -42,3 +42,7 @@ Vue、Pinia、Electron、Vite、TypeScript、Zod、Lucide 等依赖按各自许�
 0.3.2 追加 lovelycarve-search-repairs.patch：传递目录条目截断状态，更新派生索引指纹及目录分页。前四补丁、固定提交、依赖、原许可和署名保持不变；CLI 仍为原始 174 条加 4 条本地扩展。
 
 0.4.0 追加 lovelycarve-ios-unlock-jobs.patch，复用固定 iOS 解密器，增加异步 CLI 启动、稳定子视图构造、结果发布及不完整投影标记。前五补丁字节及全部固定提交、依赖、许可和署名不变。六补丁共 23 份最终文件；原始 CLI 174 条与 5 条本地扩展分列。
+
+## 微信数据库副本工具
+
+`mailuo-wechat-copy`（AGPL-3.0-only）逐页解密逻辑改编自 SecurityRonin 的 sqlite-core（Apache-2.0）；随包保留 `wechat-copy-sqlite-core-LICENSE`。密码学实现来自 RustCrypto 的 aes、cbc、cipher、hmac、pbkdf2、sha1、sha2 和 zeroize 等 crate。直接及传递依赖的版本、作者和许可原文见 [helper 署名](packages/adapters/native/wechat-copy/NOTICE.md)，构建与便携包均以 `wechat-copy-NOTICE.md` 分发。

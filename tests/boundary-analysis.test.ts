@@ -33,3 +33,23 @@ it('resolves custom aliases and rejects unresolvable dynamic edges', () => {
   expect(errors).toHaveLength(2);
   expect(errors.join('\n')).toMatch(/internal module import[\s\S]*dynamic import/);
 });
+
+it('requires adapter imports, including type-only and relative imports, to use module entries', () => {
+  const errors = analyze(
+    new Map([
+      [
+        'packages/adapters/src/job.ts',
+        `
+    import type { Port } from '@modules/response/src/approval';
+    export * from '../../modules/investigation/src/correlation';
+    import('@modules/investigation');
+    import type { PublicPort } from '../../modules/response/index';
+  `,
+      ],
+    ]),
+  );
+  expect(errors).toEqual([
+    'packages/adapters/src/job.ts: internal module import @modules/response/src/approval',
+    'packages/adapters/src/job.ts: internal module import ../../modules/investigation/src/correlation',
+  ]);
+});

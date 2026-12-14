@@ -158,7 +158,7 @@ export function investigationSources(
     const evidenceId = record.id;
 
     if (target.kind === 'timeline-event') {
-      invariant(native.timeline, 'TIMELINE_UNSUPPORTED', '引擎不支持时间线');
+      invariant(typeof native.timeline === 'function', 'TIMELINE_UNSUPPORTED', '引擎不支持时间线');
       // A saved projection ID identifies the event, including USN events without a file node.
       if (preview && native.openCase) await native.openCase(record);
       let event: TimelineEvent | undefined;

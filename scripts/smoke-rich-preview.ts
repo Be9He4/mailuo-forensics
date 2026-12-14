@@ -29,6 +29,7 @@ try {
   await page.addInitScript(() => {
     const painted: string[] = [];
     (window as any).__paintedText = painted;
+    // oxlint-disable-next-line typescript/unbound-method -- Forward with the actual receiver below.
     const fill = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (text: string, ...args: any[]) {
       painted.push(String(text));

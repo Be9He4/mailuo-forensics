@@ -2,6 +2,7 @@ import { AppError, invariant, errorMessage } from '@domain/errors';
 export function bundlePath(value: string): string {
   invariant(
     value.length > 0 &&
+      // oxlint-disable-next-line no-control-regex -- Match the exact forbidden control-byte range.
       !/[\x00-\x1f:]/.test(value) &&
       !value.startsWith('/') &&
       !value.startsWith('\\'),

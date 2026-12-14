@@ -1,3 +1,4 @@
+import { compareText } from '@domain/event-order';
 /** Real production application and resident CLI; owned fixtures only. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -117,8 +118,8 @@ try {
     .filter((i: any) => i.state === 'succeeded')
     .map((i: any) => i.operation.destination.split(/[\\/]/).pop());
   assert.deepEqual(
-    (await readdir(stopped.batch!.destination!)).sort(),
-    ['manifest.json', ...retained].sort(),
+    (await readdir(stopped.batch!.destination!)).sort(compareText),
+    ['manifest.json', ...retained].sort(compareText),
   );
   await findFile(app, e.id, 'a.txt');
   checks.push(

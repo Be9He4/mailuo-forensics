@@ -5,7 +5,7 @@ import UiCallout from '../../ui/UiCallout.vue';
 
 const props = defineProps<{ task?: TaskRecord }>();
 const receipt = computed(() => {
-  if (!props.task?.result) return;
+  if (!props.task?.result) return undefined;
   try {
     const value = JSON.parse(props.task.result);
     if (typeof value?.destination === 'string' && typeof value?.sha256 === 'string')
@@ -13,6 +13,7 @@ const receipt = computed(() => {
   } catch {
     // A malformed historical receipt must not break the task display.
   }
+  return undefined;
 });
 </script>
 

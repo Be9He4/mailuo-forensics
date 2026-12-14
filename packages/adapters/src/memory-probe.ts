@@ -302,6 +302,7 @@ function processInventory() {
         }
         const text = decoder.decode(chunk, { stream: true });
         // Unescaped control bytes cannot occur anywhere in a JSON document.
+        // oxlint-disable-next-line no-control-regex -- Match the exact forbidden control-byte range.
         if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text)) {
           possible = false;
           return;

@@ -33,7 +33,7 @@ const native = new NativeEvidenceAdapter(
   (exe, cwd) => {
     const session = new LovelyCarveSession(exe, { cwd });
     const send = session.request.bind(session);
-    session.request = async (command, args = {}) => {
+    session.request = async (command, args) => {
       if (['images open', 'searches sources open'].includes(command) && failOpen) {
         failOpen = false;
         return send(command, { ...args, path: join(root, 'missing') });
@@ -46,7 +46,7 @@ const native = new NativeEvidenceAdapter(
       try {
         const opened = await send(
           legacyPublish ? 'images open' : command,
-          legacyPublish ? { path: args.path } : args,
+          legacyPublish ? { path: args?.path } : args,
         );
         if (legacyPublish) {
           const imageId = (opened as { id: string }).id;

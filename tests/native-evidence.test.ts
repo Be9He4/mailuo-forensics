@@ -253,7 +253,7 @@ describe('application native routing with synthetic protocol peer and real SQLit
           closed++;
           await close();
         };
-        peer.request = async (command, args = {}) => {
+        peer.request = async (command, args) => {
           const response = (await request(command, args)) as Record<string, unknown>;
           if (command === 'images open') {
             if (mode === 'missing') delete response.sourceIdentity;

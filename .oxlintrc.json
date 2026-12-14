@@ -2,7 +2,7 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "vue"],
   "categories": {
-    "correctness": "off"
+    "correctness": "error"
   },
   "rules": {
     "no-unused-vars": [

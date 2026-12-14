@@ -566,7 +566,9 @@ export function useEvidenceWorkspace() {
       }
     } catch (reason) {
       if (epoch === timezoneEpoch)
-        timezoneError.value = saved ? `已保存时区，但未能刷新显示：${reason}` : String(reason);
+        timezoneError.value = saved
+          ? `已保存时区，但未能刷新显示：${String(reason)}`
+          : String(reason);
     } finally {
       if (epoch === timezoneEpoch) timezoneBusy.value = false;
     }

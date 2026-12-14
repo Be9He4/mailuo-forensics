@@ -1,3 +1,4 @@
+import { compareText } from '@domain/event-order';
 import { mkdir, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -47,6 +48,15 @@ const snapshot = z
   })
   .passthrough();
 const snapshots = z.array(snapshot);
+// Match the tuple string ordering of index keys already saved in case history.
+function indexKey(ready: z.infer<typeof snapshots>) {
+  return JSON.stringify(
+    ready
+      .map((x) => [x.volumeKey, x.builtAt])
+      .sort((a, b) => compareText(a.join(','), b.join(','))),
+  );
+}
+
 export const nativeCasePath = (root: string, e: EvidenceRecord) =>
   join(root, 'native-cases', e.caseId, e.id);
 export type SearchSession = {
@@ -234,7 +244,7 @@ export class NativeSearchAdapter {
     run = {
       ...run,
       imageId: state.imageId,
-      indexKey: JSON.stringify(ready.map((x) => [x.volumeKey, x.builtAt]).sort()),
+      indexKey: indexKey(ready),
     };
     publish(run);
     if (run.mode === 'name') {
@@ -370,11 +380,7 @@ export class NativeSearchAdapter {
       .filter(
         (x) => x.imageId === live.imageId && (!run.volumeKey || x.volumeKey === run.volumeKey),
       );
-    invariant(
-      JSON.stringify(ready.map((x) => [x.volumeKey, x.builtAt]).sort()) === run.indexKey,
-      'INDEX_CHANGED',
-      '索引已刷新，请重新搜索',
-    );
+    invariant(indexKey(ready) === run.indexKey, 'INDEX_CHANGED', '索引已刷新，请重新搜索');
     const keys = ready.map((x) => x.volumeKey).sort();
     let position: { s: string; v: number; o: number } = cursor
       ? JSON.parse(cursor)

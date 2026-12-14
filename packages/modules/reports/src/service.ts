@@ -321,7 +321,7 @@ export function reportHtml(report: Report) {
 const mdText = (value: string) =>
   value
     .replace(/[&<>]/g, quote)
-    .replace(/[\\`*_{}\[\]()#+\-.!|~]/g, '\\$&')
+    .replace(/[\\`*_{}[\]()#+\-.!|~]/g, '\\$&')
     .replace(/[\r\n]+/g, ' ');
 function literal(value: string, language = '') {
   const fence = '~'.repeat(

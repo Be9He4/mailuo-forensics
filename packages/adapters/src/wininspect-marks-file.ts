@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { idSchema, wiMarksDocument, wiMarksMaxBytes, type WiMarksDocument } from '@contracts';
 import { AppError, errorMessage, invariant } from '@domain/errors';
 import { parseLosslessJson } from '@domain/json';
-import type { CaseMarksPort } from '@modules/acquisition/src/marks';
+import type { CaseMarksPort } from '@modules/acquisition';
 import {
   checkedWorkerDirectory,
   sameWorkerFile,

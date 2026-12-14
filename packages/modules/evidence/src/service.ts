@@ -225,14 +225,14 @@ export class EvidenceService {
     const record = await this.prepared(id);
     if (record.kind === 'native') {
       invariant(
-        this.native.investigationFile,
+        typeof this.native.investigationFile === 'function',
         'FILE_REFERENCE_UNAVAILABLE',
         '此引擎不支持文件引用',
       );
       return this.native.investigationFile(record, path);
     }
     invariant(
-      this.directories.reference,
+      typeof this.directories.reference === 'function',
       'FILE_REFERENCE_UNAVAILABLE',
       '此目录读取器不支持文件引用',
     );
