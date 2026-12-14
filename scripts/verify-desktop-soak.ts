@@ -290,7 +290,11 @@ try {
               $pinia: {
                 _s: Map<
                   string,
-                  { refresh(): Promise<void>; activeCaseId: string; openEvidence(id: string): void }
+                  {
+                    refresh(): Promise<void>;
+                    selectCase(id: string): Promise<boolean>;
+                    openEvidence(id: string): void;
+                  }
                 >;
               };
             };
@@ -300,7 +304,7 @@ try {
       const store = container.__vue_app__.config.globalProperties.$pinia._s.get('workspace')!;
       await store.refresh();
       if (source) {
-        store.activeCaseId = source.caseId;
+        if (!(await store.selectCase(source.caseId))) throw new Error('Case switch failed');
         store.openEvidence(source.id);
       }
     }, evidence);

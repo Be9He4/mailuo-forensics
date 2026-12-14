@@ -304,7 +304,7 @@ async function start(record?: SearchRun) {
     active.value = task.id;
     cursors.value = [null];
     page.value = 0;
-    await store.refresh();
+    await store.refreshTasks();
     if (!applies()) return;
     await history(applies);
     const updated = store.workspace?.tasks.find((item) => item.id === task.id);

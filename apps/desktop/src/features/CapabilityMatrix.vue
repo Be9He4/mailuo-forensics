@@ -39,7 +39,7 @@ function refreshModules() {
     const result = await invoke({ operation: 'engines.modules' });
     if (!isActive()) return;
     modules.value = result;
-    await store.refresh();
+    await store.bootstrap();
   });
 }
 onMounted(refreshModules);

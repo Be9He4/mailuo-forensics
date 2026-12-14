@@ -205,7 +205,7 @@ function noImports(f: Awaited<ReturnType<typeof fixture>>) {
   expect(f.repository.listBundles(f.caseId)).toEqual([]);
 }
 
-it('imports authoritative bytes and reopens structured progress, diagnostics and legacy job JSON at schema v10', async () => {
+it('imports authoritative bytes and reopens structured progress, diagnostics and legacy job JSON at schema v11', async () => {
   const f = await fixture();
   const job = create(f);
   const progress: NonNullable<CollectionJob['worker']>['progress'][] = [];
@@ -246,7 +246,7 @@ it('imports authoritative bytes and reopens structured progress, diagnostics and
   expect(f.read).not.toHaveBeenCalled();
   const db = new DatabaseSync(join(f.workspace, 'workspace.sqlite'), { readOnly: true });
   try {
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
   } finally {
     db.close();
   }

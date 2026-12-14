@@ -5,6 +5,11 @@ import { AppError } from '@domain/errors';
 
 export const isFileOperationsRequest = operationGroup(
   'files.hash',
+  'files.operationSummaries',
+  'evidence.operationSummaries',
+  'files.operationDetail',
+  'evidence.operationDetail',
+  'exports.items',
   'files.export',
   'evidence.hash',
   'files.exportDirectory',
@@ -34,6 +39,15 @@ export async function handleFileOperations(
   } = ctx;
   let data;
   switch (request.operation) {
+    case 'files.operationSummaries':
+    case 'evidence.operationSummaries':
+    case 'files.operationDetail':
+    case 'evidence.operationDetail':
+    case 'exports.items': {
+      const record = repository.getEvidence(request.evidenceId);
+      if (!record) throw new AppError('EVIDENCE_NOT_FOUND', '未找到检材');
+      return repository.exports.history(record, request);
+    }
     case 'files.hash': {
       const record = evidence.require(request.evidenceId);
       if (record.kind === 'native') {
@@ -101,6 +115,7 @@ export async function handleFileOperations(
         request.evidenceId,
         request.path,
         request.destinationRoot,
+        request.legacyManifest,
       ) satisfies OperationResultMap[typeof request.operation];
       break;
     case 'evidence.operations':
@@ -122,6 +137,7 @@ export async function handleFileOperations(
         request.evidenceId,
         request.paths,
         request.destinationRoot,
+        request.legacyManifest,
       ) satisfies OperationResultMap[typeof request.operation];
       break;
     case 'files.operations':

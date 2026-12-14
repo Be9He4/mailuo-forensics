@@ -148,7 +148,7 @@ try {
 
   const db = new DatabaseSync(sqlite, { readOnly: true });
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 10);
+    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 11);
     const row = db.prepare('SELECT caseId, evidenceId, record FROM file_operations WHERE id=?');
     for (const task of [nativeRefusals[0], goodFile, conflict]) {
       const saved = row.get(task.id);
@@ -194,7 +194,7 @@ try {
       originalDirectoriesAndContentsUnchanged: true,
       successfulSummaryAudit: true,
       sqliteTaskStatesChecked: 3,
-      schemaVersion: 10,
+      schemaVersion: 11,
     },
   };
   await writeFile(join(root, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n', {

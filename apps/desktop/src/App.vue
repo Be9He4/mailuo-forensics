@@ -381,15 +381,26 @@ function submitQuickSearch() {
 const updates = activityRefresh(
   async () => {
     try {
-      await store.refresh();
+      await store.refreshTasks();
     } catch (reason) {
       store.error = String(reason);
     }
   },
   () => Boolean(leadTask.value),
 );
+const runtimeUpdates = activityRefresh(
+  async () => {
+    try {
+      await store.refreshCases();
+    } catch (reason) {
+      store.error = String(reason);
+    }
+  },
+  () => false,
+);
 const unsubscribe = onEvent((kind) => {
-  if (kind !== 'workflow.updated') updates.invalidate();
+  if (kind === 'task.updated') updates.invalidate();
+  if (kind === 'case.runtimeChanged') runtimeUpdates.invalidate();
 });
 watch(
   () => Boolean(leadTask.value),
@@ -410,6 +421,7 @@ onMounted(async () => {
 });
 onUnmounted(() => {
   updates.stop();
+  runtimeUpdates.stop();
   unsubscribe();
   window.removeEventListener('keydown', handleKey);
   document.removeEventListener('click', handleDocumentClick);
@@ -430,7 +442,7 @@ function editCase(event: MouseEvent, record?: CaseRecord) {
 async function selectCase(id: string, archived = false) {
   if ((archived || store.page === 'response') && !(await goTo('overview'))) return;
   if (store.activeCaseId !== id) store.investigationLanding = undefined;
-  store.activeCaseId = id;
+  await store.selectCase(id);
   caseMenu.value = false;
 }
 async function saveCase() {

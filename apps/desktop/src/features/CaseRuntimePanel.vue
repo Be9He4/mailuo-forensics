@@ -62,7 +62,7 @@ async function run(request: AppRequest) {
 
 const updates = activityRefresh(refresh, () => runtime.value?.state === 'closing', 700);
 const unsubscribe = onEvent((kind) => {
-  if (kind !== 'workflow.updated') updates.invalidate();
+  if (kind === 'case.runtimeChanged') updates.invalidate();
 });
 watch(
   () => store.workspace?.caseStates?.[props.caseId]?.state,

@@ -1,3 +1,4 @@
+import { ExportLedger } from './export-ledger';
 import type { BatchProgress, BatchResult, FileOperationRecord } from '@contracts';
 import type { BatchOutputPort, NativeEvidencePort, WorkspaceRepository } from '@domain/ports';
 import { AppError, errorMessage, invariant } from '@domain/errors';
@@ -13,12 +14,13 @@ export class BatchFileService {
     private native: NativeEvidencePort,
     private repository: WorkspaceRepository,
     private output: BatchOutputPort,
+    private baseline: unknown,
     private tasks: TaskService,
     private id: () => string,
     private now: () => string,
   ) {}
 
-  start(evidenceId: string, paths: string[], destinationRoot?: string) {
+  start(evidenceId: string, paths: string[], destinationRoot?: string, legacyManifest = false) {
     const source = this.evidence.require(evidenceId);
     invariant(source.kind === 'native', 'NOT_NATIVE', '批量操作仅用于原生检材');
     this.tasks.assertEvidenceIdle(evidenceId);
@@ -36,8 +38,14 @@ export class BatchFileService {
           succeeded: 0,
           failed: 0,
           cancelled: 0,
-          items: nodes.map((nodeId, index) => ({ index, nodeId, state: 'not-started' })),
+          items: [],
         };
+        const ledger = new ExportLedger(
+          this.repository.exports,
+          batchId,
+          evidenceId,
+          this.baseline,
+        );
         const progress = (extra: Partial<BatchProgress> = {}) =>
           publish({
             total: result.total,
@@ -49,6 +57,11 @@ export class BatchFileService {
             ...extra,
           });
         try {
+          for (const [index, nodeId] of nodes.entries()) {
+            ledger.add('items', { index, nodeId, state: 'not-started' });
+            if (index % 500 === 499) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          }
+          ledger.flush();
           const session = await this.native.sessionToken(evidenceId);
           if (destinationRoot && !signal.aborted)
             result.destination = await this.output.prepare(
@@ -56,21 +69,37 @@ export class BatchFileService {
               batchId,
               this.repository.listEvidence(),
             );
-          // Preserve selected metadata for the manifest, including later unstarted items.
-          // Execution still obtains fresh context through the single-file service.
-          for (const item of result.items) {
-            if (signal.aborted) break;
-            try {
-              item.selection = await this.native.context(source, item.nodeId);
-            } catch (error) {
-              if (
-                error instanceof AppError &&
-                (error.code === 'SOURCE_CHANGED' || error.code.startsWith('ENGINE_'))
-              )
-                throw error;
+          const selections: BatchResult['items'] = [];
+          const saveSelections = () => {
+            if (!selections.length) return;
+            this.repository.exports.append(
+              batchId,
+              'items',
+              selections[0].index,
+              selections.splice(0),
+            );
+          };
+          try {
+            // Preserve selected metadata for the manifest, including later unstarted items.
+            // Execution still obtains fresh context through the single-file service.
+            for (const item of this.repository.exports.items(batchId)) {
+              if (signal.aborted) break;
+              try {
+                item.selection = await this.native.context(source, item.nodeId);
+              } catch (error) {
+                if (
+                  error instanceof AppError &&
+                  (error.code === 'SOURCE_CHANGED' || error.code.startsWith('ENGINE_'))
+                )
+                  throw error;
+              }
+              selections.push(item);
+              if (selections.length === 500) saveSelections();
             }
+          } finally {
+            saveSelections();
           }
-          for (const item of result.items) {
+          for (const item of this.repository.exports.items(batchId)) {
             if (signal.aborted) break;
             invariant(
               (await this.native.sessionToken(evidenceId)) === session,
@@ -104,6 +133,7 @@ export class BatchFileService {
                 item.operation = error.record;
                 item.historySaved = false;
               }
+              ledger.fail(item);
               result.completed++;
               result.failed++;
               throw error;
@@ -149,17 +179,27 @@ export class BatchFileService {
               result.destination,
               {
                 batchId,
+                ...(legacyManifest ? {} : { formatVersion: '2.0', baseline: this.baseline }),
                 evidenceId,
                 sourcePath: source.sourcePath,
                 finishedAt: this.now(),
                 ...result,
               },
               this.repository.listEvidence(),
+              ledger.sections(legacyManifest, false),
             );
           } catch (error) {
             result.state = 'failed';
             result.error = `文件结果已保留，批次清单保存失败：${errorMessage(error)}`;
           }
+        }
+        try {
+          ledger.finish(result);
+        } catch (error) {
+          result.state = 'failed';
+          result.error = [result.error, '批次终态保存失败：' + errorMessage(error)]
+            .filter(Boolean)
+            .join('；');
         }
         progress();
         return result;

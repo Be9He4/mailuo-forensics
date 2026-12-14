@@ -110,6 +110,53 @@ it('independently matches values, source state and exact integer strings', async
     true,
   );
 });
+it('checks legacy 1.0.0 snapshots using their original SQL column order', async () => {
+  const { workspace, directory } = await fixture();
+  const path = join(workspace, 'workspace.sqlite');
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(path, { readOnly: true });
+  const hashes = new Map<string, string>();
+  try {
+    hashes.set(
+      'cases',
+      sha(JSON.stringify(db.prepare('SELECT id,name,createdAt FROM cases').get())),
+    );
+    hashes.set(
+      'evidence',
+      sha(
+        JSON.stringify(
+          db
+            .prepare(
+              'SELECT id,caseId,name,sourcePath,kind,createdAt,sourceFingerprint FROM evidence',
+            )
+            .get(),
+        ),
+      ),
+    );
+  } finally {
+    db.close();
+  }
+  function legacy(ref: any) {
+    if (!hashes.has(ref.table)) return;
+    ref.encoding = 'sql-row-json-v1';
+    ref.recordSha256 = hashes.get(ref.table);
+  }
+  await rewriteSummary(directory, (s) => {
+    s.formatVersion = '1.0.0';
+    for (const entry of Object.values(s.sections).flat() as any[]) {
+      legacy(entry.reference);
+      for (const field of ['archiveStatus', 'archivedAt', 'registrationStatus', 'detachedAt'])
+        delete entry.data[field];
+    }
+  });
+  const file = join(directory, 'manifest.json');
+  const manifest = JSON.parse(await readFile(file, 'utf8'));
+  manifest.formatVersion = '1.0.0';
+  manifest.references.forEach(legacy);
+  await writeFile(file, JSON.stringify(manifest));
+  expect((await auditDelivery(path, directory)).passed).toBe(true);
+});
+
 it('rejects omitted confirmed tool limitations even when both summaries and file hashes agree', async () => {
   const f = await fixture();
   await rewriteSummary(f.directory, (s) => {
@@ -190,3 +237,40 @@ it.each(['saved-count', 'expected-count', 'member-state'] as const)(
     );
   },
 );
+
+it('audits archived and detached statuses and resolves the baseline saved at operation time', async () => {
+  const f = await fixture();
+  const path = join(f.workspace, 'workspace.sqlite');
+  const repo = new SqliteWorkspaceRepository(f.workspace);
+  try {
+    const source = repo.listEvidence()[0];
+    const time = '2026-12-13T01:00:00Z';
+    repo.setEvidenceDetachedAt(source.id, time);
+    repo.setCaseArchivedAt(source.caseId, time);
+    const tasks = new TaskService(randomUUID, () => time);
+    const output = new DeliveryOutputAdapter(() => repo.listEvidence());
+    const service = new DeliveryService(repo, output, tasks, randomUUID, () => time, sha, {
+      version: '0.10.0',
+    });
+    const snapshot = service.prepare(source.caseId);
+    expect(
+      service.page(source.caseId, snapshot.snapshotId, 'evidence', 0, 10).items[0].data,
+    ).toMatchObject({ registrationStatus: '已移除登记', detachedAt: time });
+    const task = service.export(source.caseId, snapshot.snapshotId, f.root);
+    await tasks.completion(task.id);
+    const directory = join(f.root, 'mailuo-delivery-' + snapshot.snapshotId);
+    expect(await readFile(join(directory, 'summary.html'), 'utf8')).toContain('已归档');
+    expect((await auditDelivery(path, directory)).passed).toBe(true);
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(path);
+    try {
+      db.exec("UPDATE operation_baselines SET record='null'");
+    } finally {
+      db.close();
+    }
+    await expect(auditDelivery(path, directory)).rejects.toThrow('changed operation baseline');
+    expect(() => repo.listFileOperations(source.caseId, source.id, 0, 1)).toThrow('基线');
+  } finally {
+    repo.close();
+  }
+});

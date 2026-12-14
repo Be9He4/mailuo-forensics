@@ -131,6 +131,18 @@ export interface OperationResultMap {
   'searches.page': C.SearchPage;
   'searches.locate': C.SearchLocation;
   'workspace.get': C.Workspace;
+  'workspace.bootstrap': Pick<
+    C.Workspace,
+    'protocolVersion' | 'capabilities' | 'engines' | 'environment' | 'baseline'
+  >;
+  'workspace.cases': Pick<C.Workspace, 'cases' | 'caseStates'> & { counts: Record<string, number> };
+  'workspace.caseData': Pick<C.Workspace, 'evidence' | 'acquisitions'>;
+  'tasks.list': C.TaskRecord[];
+  'files.operationSummaries': C.HistoryPage<C.FileSummary>;
+  'evidence.operationSummaries': C.HistoryPage<C.EvidenceSummary>;
+  'files.operationDetail': C.FileOperationRecord;
+  'evidence.operationDetail': (C.DirectorySummary & { baseline: unknown }) | C.EvidenceHashRecord;
+  'exports.items': C.HistoryPage<C.ExportHistoryRow>;
   'cases.create': C.CaseRecord;
   'cases.rename': C.CaseRecord;
   'evidence.addDirectory': C.EvidenceRecord;

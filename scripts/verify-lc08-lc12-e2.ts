@@ -336,7 +336,7 @@ try {
   assert.equal(compared.size, 12);
   const db = new DatabaseSync(join(f.workspace, 'workspace.sqlite'), { readOnly: true });
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 10);
+    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 11);
     const journal = db
       .prepare("SELECT json_extract(record, '$.kind') AS kind, state FROM task_runs WHERE id = ?")
       .get(task.id)!;

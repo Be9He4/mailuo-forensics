@@ -71,7 +71,27 @@ export const idSchema = z.string().uuid();
 export const relativePathSchema = z.string().max(4096).default('');
 import { wechatWorkflowRequests } from './wechat-workflow';
 export * from './wechat-workflow';
+const historyPage = {
+  evidenceId: idSchema,
+  page: z.number().int().min(0).default(0),
+  pageSize: z.number().int().min(1).max(100).default(10),
+};
+const historyDetail = { evidenceId: idSchema, id: idSchema };
 export const requestSchema = z.discriminatedUnion('operation', [
+  z.object({ operation: z.literal('workspace.bootstrap') }),
+  z.object({ operation: z.literal('workspace.cases') }),
+  z.object({ operation: z.literal('workspace.caseData'), caseId: idSchema }),
+  z.object({ operation: z.literal('tasks.list') }),
+  z.object({ operation: z.literal('files.operationSummaries'), ...historyPage }),
+  z.object({ operation: z.literal('evidence.operationSummaries'), ...historyPage }),
+  z.object({ operation: z.literal('files.operationDetail'), ...historyDetail }),
+  z.object({ operation: z.literal('evidence.operationDetail'), ...historyDetail }),
+  z.object({
+    operation: z.literal('exports.items'),
+    ...historyPage,
+    id: idSchema,
+    section: z.enum(['items', 'directories', 'issues']).default('items'),
+  }),
   ...wechatWorkflowRequests,
   ...investigationRequests,
   ...synthesisRequests,
@@ -311,12 +331,14 @@ export const requestSchema = z.discriminatedUnion('operation', [
   }),
   z.object({
     operation: z.literal('files.batchExport'),
+    legacyManifest: z.boolean().optional(),
     evidenceId: idSchema,
     paths: z.array(z.string().min(1).max(4096)).min(1),
     destinationRoot: z.string().min(1).max(4096),
   }),
   z.object({
     operation: z.literal('files.exportDirectory'),
+    legacyManifest: z.boolean().optional(),
     evidenceId: idSchema,
     path: relativePathSchema,
     destinationRoot: z.string().min(1).max(4096),
@@ -689,10 +711,41 @@ export type BatchResult = BatchProgress & {
     error?: string;
   }[];
 };
+export type ExportSection = 'items' | 'directories' | 'issues';
+export type ExportItem = BatchResult['items'][number];
+export type ExportRow =
+  | ExportItem
+  | NonNullable<BatchResult['directories']>[number]
+  | NonNullable<BatchResult['issues']>[number];
+export type ExportHistoryRow =
+  | Exclude<ExportRow, ExportItem>
+  | (Omit<ExportItem, 'operation'> & {
+      operation?:
+        | (Omit<FileOperationRecord, 'baseline'> & { baselineRef: string })
+        | FileOperationRecord;
+    });
+export type HistoryPage<T> = { page: number; pageSize: number; total: number; items: T[] };
+export type FileSummary = Pick<
+  FileOperationRecord,
+  | 'id'
+  | 'mode'
+  | 'displayPath'
+  | 'state'
+  | 'batch'
+  | 'finishedAt'
+  | 'verifiedAt'
+  | 'destination'
+  | 'error'
+> & { result?: Pick<NativeFileResult, 'sha256' | 'bytes' | 'node'> };
+export type DirectorySummary = Omit<DirectoryExportRecord, 'baseline' | 'result'> & {
+  result: Omit<BatchResult, ExportSection>;
+};
+export type EvidenceSummary = DirectorySummary | Omit<EvidenceHashRecord, 'baseline'>;
 export type TaskRecord = {
   journalKind?: PersistedTaskKind;
   cancellable?: boolean;
   bundleId?: string;
+  collection?: boolean;
   evidenceHash?: boolean;
   evidenceOperation?: EvidenceHashRecord;
   batch?: BatchProgress;

@@ -22,8 +22,7 @@ export const useWorkspace = defineStore('workspace', () => {
   const bookmarkLocation = ref<BookmarkLocation>();
   const quickSearch = ref<QuickSearch>();
   const browserSearchView = ref<SearchView>();
-  let cachedCapabilities: Workspace['capabilities'] | null = null;
-  let cachedBaseline: Workspace['baseline'] | null = null;
+  const counts = ref<Record<string, number>>({});
 
   const activeCase = computed(() =>
     workspace.value?.cases.find((item) => item.id === activeCaseId.value),
@@ -44,26 +43,99 @@ export const useWorkspace = defineStore('workspace', () => {
     () => workspace.value?.acquisitions.filter((item) => item.caseId === activeCaseId.value) ?? [],
   );
 
-  let refreshVersion = 0;
-  async function refresh() {
-    const version = ++refreshVersion;
-    const includeStatic = cachedCapabilities === null || cachedBaseline === null;
-    const result = await invoke({
-      operation: 'workspace.get',
-      includeStatic,
-      taskDetails: false,
-    });
-    if (version !== refreshVersion) return;
-    if (includeStatic) {
-      cachedCapabilities = result.capabilities;
-      cachedBaseline = result.baseline;
-    } else {
-      result.capabilities = cachedCapabilities!;
-      result.baseline = cachedBaseline!;
+  // Coalesce overlapping reads; an invalidation during a read gets a trailing pass.
+  function coalesce(read: () => Promise<void>) {
+    let inFlight: Promise<void> | undefined,
+      dirty = false;
+    return () => {
+      dirty = true;
+      if (!inFlight) {
+        inFlight = (async () => {
+          try {
+            do {
+              dirty = false;
+              await read();
+            } while (dirty);
+          } finally {
+            inFlight = undefined;
+          }
+        })();
+      }
+      return inFlight;
+    };
+  }
+  let selection = 0,
+    dataGeneration = 0;
+  async function selectCase(id: string) {
+    const version = ++selection;
+    if (activeCaseId.value === id) return true;
+    try {
+      const data = id
+        ? await invoke({ operation: 'workspace.caseData', caseId: id })
+        : { evidence: [], acquisitions: [] };
+      if (version !== selection || !workspace.value) return false;
+      dataGeneration++;
+      activeCaseId.value = id;
+      Object.assign(workspace.value, data);
+      return true;
+    } catch (reason) {
+      if (version === selection) error.value = String(reason);
+      return false;
     }
-    workspace.value = result;
-    if (!result.cases.some((item) => item.id === activeCaseId.value))
-      activeCaseId.value = result.cases.find((item) => !item.archivedAt)?.id ?? '';
+  }
+  const refreshData = coalesce(async () => {
+    const id = activeCaseId.value;
+    if (!id || !workspace.value) return;
+    const version = ++dataGeneration;
+    try {
+      const data = await invoke({ operation: 'workspace.caseData', caseId: id });
+      if (id === activeCaseId.value && version === dataGeneration)
+        Object.assign(workspace.value, data);
+    } catch (reason) {
+      if (version === dataGeneration) throw reason;
+    }
+  });
+  const refreshCases = coalesce(async () => {
+    const catalog = await invoke({ operation: 'workspace.cases' });
+    if (!workspace.value) return;
+    counts.value = catalog.counts;
+    workspace.value.cases = catalog.cases;
+    workspace.value.caseStates = catalog.caseStates;
+    if (!catalog.cases.some((item) => item.id === activeCaseId.value))
+      await selectCase(catalog.cases.find((item) => !item.archivedAt)?.id ?? '');
+  });
+  const refreshTasks = coalesce(async () => {
+    const tasks = await invoke({ operation: 'tasks.list' });
+    if (!workspace.value) return;
+    const previous = new Map(workspace.value.tasks.map((t) => [t.id, t.state]));
+    workspace.value.tasks = tasks;
+    if (
+      tasks.some(
+        (t) =>
+          t.caseId === activeCaseId.value &&
+          (t.bundleId || t.collection) &&
+          t.finishedAt &&
+          previous.get(t.id) !== t.state,
+      )
+    )
+      await refreshData();
+    if (Object.values(workspace.value.caseStates ?? {}).some((s) => s.state === 'closing'))
+      await refreshCases();
+  });
+  async function bootstrap() {
+    const initial = await invoke({ operation: 'workspace.bootstrap' });
+    if (!workspace.value)
+      workspace.value = { ...initial, cases: [], evidence: [], acquisitions: [], tasks: [] };
+    else Object.assign(workspace.value, initial);
+  }
+  async function refresh() {
+    if (!workspace.value) await bootstrap();
+    const prior = activeCaseId.value;
+    await refreshCases();
+    await Promise.all([
+      refreshTasks(),
+      ...(prior && prior === activeCaseId.value ? [refreshData()] : []),
+    ]);
   }
 
   async function run<const R extends AppRequest>(
@@ -73,7 +145,16 @@ export const useWorkspace = defineStore('workspace', () => {
     error.value = '';
     try {
       const result = await invoke(request);
-      await refresh();
+      if (request.operation === 'engines.probe') await bootstrap();
+      else if (request.operation.startsWith('cases.')) await refreshCases();
+      else if (
+        ['evidence.addDirectory', 'evidence.addNative', 'evidence.detach'].includes(
+          request.operation,
+        )
+      )
+        await Promise.all([refreshCases(), refreshData()]);
+      else if (request.operation === 'acquisition.import') await refreshData();
+      else await refreshTasks();
       return result;
     } catch (reason) {
       error.value = reason instanceof Error ? reason.message : String(reason);
@@ -93,7 +174,7 @@ export const useWorkspace = defineStore('workspace', () => {
 
   async function createCase(name: string) {
     const result = await run({ operation: 'cases.create', name });
-    if (result) activeCaseId.value = result.id;
+    if (result) await selectCase(result.id);
     return result;
   }
 
@@ -119,6 +200,12 @@ export const useWorkspace = defineStore('workspace', () => {
     quickSearch,
     browserSearchView,
     refresh,
+    counts,
+    refreshCases,
+    refreshData,
+    refreshTasks,
+    bootstrap,
+    selectCase,
     observeTask,
     run,
     createCase,

@@ -226,7 +226,7 @@ try {
     assert((await readFile(destination)).equals(await readFile(directFile)));
     assert.equal(taskRow().state, 'succeeded');
     assert.equal(JSON.parse(taskRow().record).summary, done.result);
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 10);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 11);
     await fail({ ...exportRequest, destination }, 'OUTPUT_EXISTS');
     await fail({ ...exportRequest, destination: f.ads }, 'EVIDENCE_WRITE');
     await fail({ ...exportRequest, destination: join(f.workspace, 'blocked') }, 'WORKSPACE_WRITE');
@@ -338,7 +338,7 @@ try {
   await call({ operation: 'evidence.closeNative', evidenceId: e.id });
   await fail({ operation: 'files.streams', ...node }, 'ENGINE_SESSION_CLOSED');
   console.log(
-    'Matched all 6 native entries: 3 named streams; byte-identical ADS export; v10 journal; directory oracle and actual cap; 3 commits / 36 block refs / 4 cursor pages',
+    'Matched all 6 native entries: 3 named streams; byte-identical ADS export; v11 journal; directory oracle and actual cap; 3 commits / 36 block refs / 4 cursor pages',
   );
 } finally {
   await Promise.all([app.close(), native.close()]);

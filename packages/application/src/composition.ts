@@ -347,7 +347,7 @@ export async function composeApplication(options: ApplicationOptions) {
   );
   const lifecycle = new CaseLifecycleService(
     (id) => cases.require(id),
-    () => repository.listEvidence(),
+    (id) => repository.listEvidence(id),
     native,
     tasks,
     (id) => richPreview.closeCase(id),
@@ -356,12 +356,7 @@ export async function composeApplication(options: ApplicationOptions) {
       acquisition.reader.clear(id);
       synthesis.clear(id);
       assistant.clear(id);
-      wechat.clear(
-        repository
-          .listEvidence()
-          .filter((e) => e.caseId === id)
-          .map((e) => e.id),
-      );
+      wechat.clear(repository.listEvidence(id).map((e) => e.id));
     },
   );
   const archiving = new Set<string>();
@@ -375,6 +370,7 @@ export async function composeApplication(options: ApplicationOptions) {
     native,
     repository,
     options.batchOutputPort ?? new BatchOutputAdapter(),
+    baseline,
     tasks,
     randomUUID,
     now,

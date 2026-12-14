@@ -129,7 +129,7 @@ it('migrates v6 with a complete backup and recovers unfinished jobs without reru
       'DROP TABLE task_runs;DROP TABLE collection_jobs;ALTER TABLE cases DROP COLUMN archivedAt;ALTER TABLE evidence DROP COLUMN detachedAt;PRAGMA user_version=6;PRAGMA journal_mode=WAL;PRAGMA wal_autocheckpoint=0;',
     );
     repo = new SqliteWorkspaceRepository(root);
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
     const backups = (await readdir(root)).filter((n) => n.startsWith('workspace.v6-backup'));
     expect(backups).toHaveLength(1);
     const backup = new DatabaseSync(join(root, backups[0]), { readOnly: true });

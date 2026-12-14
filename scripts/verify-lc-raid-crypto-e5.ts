@@ -454,7 +454,7 @@ try {
   assert(!(await readdir(f.root)).some((name) => name.startsWith('.mailuo-stream-')));
   const db = new DatabaseSync(join(f.workspace, 'workspace.sqlite'), { readOnly: true });
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 10);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 11);
     const rows = db
       .prepare(
         "SELECT json_extract(record, '$.kind') AS kind, state FROM task_runs WHERE id IN (?, ?) ORDER BY state",
@@ -496,7 +496,7 @@ try {
       {
         succeeded,
         passed,
-        schema: succeeded ? 10 : undefined,
+        schema: succeeded ? 11 : undefined,
         sourceSha256: before,
         sourceUnchanged: true,
       },

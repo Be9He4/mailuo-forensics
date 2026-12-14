@@ -1,5 +1,10 @@
 import type { NativeOperationResult } from '@domain/native-result';
 import type {
+  BatchResult,
+  DirectoryExportRecord,
+  ExportSection,
+  ExportRow,
+  ExportItem,
   EvidenceOperationRecord,
   EvidenceHashRecord,
   PersistedTaskRun,
@@ -92,10 +97,18 @@ export interface AcquisitionRepository {
     id: string,
   ): { record: AcquisitionRecord; raw: string } | undefined;
 }
+export interface ExportStorePort {
+  begin(id: string, evidenceId: string, baseline: unknown): void;
+  append(id: string, section: ExportSection, start: number, rows: ExportRow[]): void;
+  items(id: string, legacy?: boolean): Iterable<ExportItem>;
+  rows(id: string, section: ExportSection): Iterable<ExportRow>;
+  finish(id: string, result: BatchResult, directory?: DirectoryExportRecord): void;
+}
 export interface WorkspaceRepository
   extends CaseRepository,
     EvidenceRepository,
     AcquisitionRepository {
+  readonly exports: ExportStorePort;
   listBookmarks(caseId: string): import('@contracts').CaseBookmark[];
   getBookmark(caseId: string, id: string): import('@contracts').CaseBookmark | undefined;
   insertBookmark(record: import('@contracts').CaseBookmark): import('@contracts').CaseBookmark;
@@ -121,7 +134,12 @@ export interface WorkspaceRepository
 export interface BatchOutputPort {
   prepare(parent: string, batchId: string, sources: EvidenceRecord[]): Promise<string>;
   destination(root: string, index: number, name: string): string;
-  manifest(root: string, value: unknown, sources: EvidenceRecord[]): Promise<string>;
+  manifest(
+    root: string,
+    value: unknown,
+    sources: EvidenceRecord[],
+    sections?: Partial<Record<ExportSection, Iterable<unknown>>>,
+  ): Promise<string>;
 }
 export type RichPreviewAsset = {
   status: number;
@@ -396,6 +414,7 @@ export interface NativeEvidencePort
 }
 
 export interface DirectoryOutputPort extends BatchOutputPort {
+  fromRelative(root: string, relative: string): string;
   child(root: string, name: string, used: Set<string>): string;
   directory(path: string, sources: EvidenceRecord[]): Promise<void>;
 }

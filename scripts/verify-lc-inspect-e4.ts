@@ -348,7 +348,7 @@ try {
   assert.equal(Object.keys(compared).length, 12);
   const db = new DatabaseSync(join(f.workspace, 'workspace.sqlite'), { readOnly: true });
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 10);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 11);
     assert.deepEqual(
       {
         ...db
@@ -381,7 +381,7 @@ try {
       2,
     ),
   );
-  console.log('12/12 · schema v10 · 源样本 SHA-256 不变');
+  console.log('12/12 · schema v11 · 源样本 SHA-256 不变');
 } finally {
   await Promise.all([app.close(), direct.close()]);
 }

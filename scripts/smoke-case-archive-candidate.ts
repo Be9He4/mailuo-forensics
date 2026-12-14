@@ -167,7 +167,7 @@ try {
   let schemaVersion: number;
   try {
     schemaVersion = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    assert([8, 9, 10].includes(schemaVersion));
+    assert([8, 9, 10, 11].includes(schemaVersion));
   } finally {
     db.close();
   }

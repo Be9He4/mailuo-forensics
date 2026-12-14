@@ -100,11 +100,23 @@ export async function auditDelivery(database: string, directory: string) {
   try {
     assert.equal(db.prepare('PRAGMA integrity_check').get()!.integrity_check, 'ok');
     const caseId = summary.caseId;
+    assert(['1.0.0', '1.1.0'].includes(summary.formatVersion), 'unknown summary version');
+    assert.equal(manifest.formatVersion, summary.formatVersion, 'manifest version differs');
+    const v2 = summary.formatVersion === '1.1.0';
+    const rowEncoding = v2 ? 'sql-row-json-v2' : 'sql-row-json-v1';
     for (const [table, query, rowJson] of [
-      ['cases', 'SELECT id,name,createdAt FROM cases WHERE id=?', true],
+      [
+        'cases',
+        v2
+          ? 'SELECT id,name,createdAt,archivedAt FROM cases WHERE id=?'
+          : 'SELECT id,name,createdAt FROM cases WHERE id=?',
+        true,
+      ],
       [
         'evidence',
-        'SELECT id,caseId,name,sourcePath,kind,createdAt,sourceFingerprint FROM evidence WHERE caseId=?',
+        v2
+          ? 'SELECT id,caseId,name,sourcePath,kind,createdAt,sourceFingerprint,detachedAt FROM evidence WHERE caseId=?'
+          : 'SELECT id,caseId,name,sourcePath,kind,createdAt,sourceFingerprint FROM evidence WHERE caseId=?',
         true,
       ],
       ['file_operations', 'SELECT id,record FROM file_operations WHERE caseId=?', false],
@@ -135,6 +147,18 @@ export async function auditDelivery(database: string, directory: string) {
           ...(row.raw === undefined ? {} : { raw: String(row.raw) }),
         });
     }
+    const baselines = new Set<string>();
+    for (const { data } of expected.values())
+      if (data.baselineRef && !baselines.has(data.baselineRef)) {
+        const record = db
+          .prepare('SELECT record FROM operation_baselines WHERE id=?')
+          .get(data.baselineRef)?.record;
+        assert(
+          typeof record === 'string' && sha(record) === data.baselineRef,
+          'missing or changed operation baseline',
+        );
+        baselines.add(data.baselineRef);
+      }
     const seen = new Set<string>();
     const states: Record<string, number> = {};
     const expectedSections: Record<string, string> = {
@@ -157,7 +181,7 @@ export async function auditDelivery(database: string, directory: string) {
         assert.equal(e.reference.recordSha256, row.hash);
         assert.equal(
           e.reference.encoding,
-          ['cases', 'evidence'].includes(e.reference.table) ? 'sql-row-json-v1' : 'stored-utf8',
+          ['cases', 'evidence'].includes(e.reference.table) ? rowEncoding : 'stored-utf8',
         );
         if (section === 'gaps' && e.state === 'gap') continue;
         if (section === 'batches') continue; // Derived group rows reference their constituent file operations.
@@ -192,7 +216,17 @@ export async function auditDelivery(database: string, directory: string) {
         const source = { ...original };
         if (e.reference.table === 'evidence' && typeof source.sourceFingerprint === 'string')
           source.sourceFingerprint = sourceJson(source.sourceFingerprint);
+        if (v2 && e.reference.table === 'evidence')
+          assert.equal(
+            e.data.registrationStatus,
+            source.detachedAt === null ? '已登记' : '已移除登记',
+          );
+        if (v2 && e.reference.table === 'cases')
+          assert.equal(e.data.archiveStatus, source.archivedAt === null ? '未归档' : '已归档');
         const required = [
+          'detachedAt',
+          'archivedAt',
+          'baselineRef',
           'id',
           'caseId',
           'evidenceId',
@@ -313,15 +347,20 @@ export async function auditDelivery(database: string, directory: string) {
     for (const [key, row] of expected)
       if (key.startsWith('file_operations/') && row.data.batch?.id) {
         const id = row.data.batch.id;
-        sourceGroups.set(id, [
-          ...(sourceGroups.get(id) ?? []),
-          { key, hash: row.hash, data: row.data },
-        ]);
+        const group = sourceGroups.get(id) ?? [];
+        group.push({ key, hash: row.hash, data: row.data });
+        sourceGroups.set(id, group);
       }
     assert.equal(
       summary.sections.batches.length,
       sourceGroups.size,
       'batch groups differ from source records',
+    );
+    const fileStates = new Map<string, string>(
+      summary.sections.fileOperations.map((entry: any) => [
+        `${entry.reference.table}/${entry.reference.id}`,
+        entry.state,
+      ]),
     );
     const seenGroups = new Set<string>();
     for (const group of summary.sections.batches) {
@@ -342,24 +381,17 @@ export async function auditDelivery(database: string, directory: string) {
         total === null ? null : String(total),
         'batch expected count differs',
       );
+      const byKey = new Map(members.map((m) => [m.key, m]));
       const actualKeys = new Set<string>();
       for (const member of group.data.records) {
         const key: string = `${member.reference.table}/${member.reference.id}`;
-        const original: { key: string; hash: string; data: any } | undefined = members.find(
-          (m) => m.key === key,
-        );
+        const original = byKey.get(key);
         assert(original, 'batch references wrong member');
         assert(!actualKeys.has(key), 'batch duplicates member');
         actualKeys.add(key);
         assert.equal(member.reference.recordSha256, original.hash);
         assert.deepEqual(member.batch, original.data.batch);
-        assert.equal(
-          member.state,
-          summary.sections.fileOperations.find(
-            (f: any) => `${f.reference.table}/${f.reference.id}` === key,
-          )?.state,
-          'batch member state differs',
-        );
+        assert.equal(member.state, fileStates.get(key), 'batch member state differs');
       }
       const distinctIndices = new Set(members.map((m) => String(m.data.batch.index)));
       const complete =
@@ -375,7 +407,7 @@ export async function auditDelivery(database: string, directory: string) {
       assert.equal(reference.recordSha256, original.hash, 'manifest record hash differs');
       assert.equal(
         reference.encoding,
-        ['cases', 'evidence'].includes(reference.table) ? 'sql-row-json-v1' : 'stored-utf8',
+        ['cases', 'evidence'].includes(reference.table) ? rowEncoding : 'stored-utf8',
       );
       if (original.raw !== undefined) assert.equal(reference.rawSha256, sha(original.raw));
     }

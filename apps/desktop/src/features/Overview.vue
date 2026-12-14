@@ -32,6 +32,9 @@ const evidenceColumns: DataTableColumn[] = [
   { key: 'action', label: '操作', width: '72px' },
 ];
 
+async function choose(id: string, archived: boolean) {
+  if ((await store.selectCase(id)) && !archived) store.page = 'evidence';
+}
 async function archive() {
   if (!confirmingArchive.value) return;
   const result = await store.run({ operation: 'cases.archive', caseId: store.activeCaseId });
@@ -62,10 +65,7 @@ async function archive() {
           v-for="item in store.workspace.cases.slice(0, 6)"
           :key="item.id"
           class="case-row"
-          @click="
-            store.activeCaseId = item.id;
-            if (!item.archivedAt) store.page = 'evidence';
-          "
+          @click="choose(item.id, !!item.archivedAt)"
         >
           <span class="case-row-icon"><Folder :size="15" /></span>
           <span class="case-row-info">
@@ -74,9 +74,7 @@ async function archive() {
           </span>
           <UiStatus v-if="item.archivedAt" tone="warn">已归档</UiStatus>
           <span v-else class="badge">
-            {{
-              store.workspace?.evidence.filter((e) => e.caseId === item.id && !e.detachedAt).length
-            }}
+            {{ store.counts[item.id] ?? 0 }}
             份检材
           </span>
         </button>

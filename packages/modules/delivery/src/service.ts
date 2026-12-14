@@ -13,9 +13,19 @@ import { parseLosslessJson } from '@domain/json';
 import type { TaskService } from '@modules/tasks';
 
 const fields: Record<string, string[]> = {
-  cases: ['id', 'name', 'createdAt'],
-  evidence: ['id', 'caseId', 'name', 'sourcePath', 'kind', 'createdAt', 'sourceFingerprint'],
+  cases: ['id', 'name', 'createdAt', 'archivedAt'],
+  evidence: [
+    'id',
+    'caseId',
+    'name',
+    'sourcePath',
+    'kind',
+    'createdAt',
+    'sourceFingerprint',
+    'detachedAt',
+  ],
   file_operations: [
+    'baselineRef',
     'id',
     'caseId',
     'evidenceId',
@@ -36,6 +46,7 @@ const fields: Record<string, string[]> = {
     'errorCode',
   ],
   evidence_operations: [
+    'baselineRef',
     'id',
     'caseId',
     'evidenceId',
@@ -225,7 +236,7 @@ const deliveryNotes = [
   '元数据指纹不代表内容哈希通过；三类哈希范围分列。',
   '无记录仅代表未记录，不表示没有问题；未知字段及完整原文保留在原记录。',
   '报告错误／日志缺口统计仅计已保存内容；项目能力限制单独列示，不据此新增案件错误或推断实际漏读。',
-  'stored-utf8 为数据库 record 文本 UTF-8 的 SHA-256；sql-row-json-v1 为显式 SELECT 列顺序的 JSON.stringify 行（sourceFingerprint 保留数据库文本）UTF-8 SHA-256。附件 ID 为 bundleId:index。',
+  'stored-utf8 为数据库 record 文本 UTF-8 的 SHA-256；sql-row-json-v2 在 v1 末列追加案件归档时间或检材移除时间；编码为显式 SELECT 列顺序的 JSON.stringify 行（sourceFingerprint 保留数据库文本）UTF-8 SHA-256。附件 ID 为 bundleId:index。',
   'manifest.json 清单列出 summary.json / summary.html；清单自身大小与 SHA-256 在任务完成结果中返回，避免自引用。',
 ];
 
@@ -287,7 +298,7 @@ export class DeliveryService {
   ) {}
   private snapshot(caseId: string): DeliverySnapshot {
     const snapshot: DeliverySnapshot = {
-      formatVersion: '1.0.0',
+      formatVersion: '1.1.0',
       snapshotId: this.id(),
       caseId,
       generatedAt: this.now(),
@@ -312,6 +323,16 @@ export class DeliveryService {
       const original = parseLosslessJson(row.projectedText ?? row.text) as Record<string, any>;
       if (original.caseId !== undefined && original.caseId !== caseId) return;
       const data = pickClean(original, fields[row.table] ?? []) as Record<string, any>;
+      if (row.table === 'evidence')
+        data.registrationStatus =
+          data.detachedAt === undefined
+            ? '未记录'
+            : data.detachedAt === null
+              ? '已登记'
+              : '已移除登记';
+      if (row.table === 'cases')
+        data.archiveStatus =
+          data.archivedAt === undefined ? '未记录' : data.archivedAt === null ? '未归档' : '已归档';
       if (row.table === 'evidence' && typeof data.sourceFingerprint === 'string')
         data.sourceFingerprint = parseLosslessJson(data.sourceFingerprint);
       if (row.table === 'search_runs' && data.summary && typeof data.summary === 'object') {
@@ -464,7 +485,7 @@ export class DeliveryService {
             state: e.state,
             batch: e.data.batch,
           })),
-          note: '由已保存的逐文件记录汇总；未保存项的状态未知，批次根结果未持久化。',
+          note: '由已保存的逐文件记录汇总；未保存项的状态未知。此处仅统计文件操作，不代表批次清单已成功发布。',
         },
       };
       snapshot.sections.batches.push(entry);

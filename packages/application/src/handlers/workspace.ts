@@ -6,6 +6,10 @@ import { AppError } from '@domain/errors';
 
 export const isWorkspaceRequest = operationGroup(
   'workspace.get',
+  'workspace.bootstrap',
+  'workspace.cases',
+  'workspace.caseData',
+  'tasks.list',
   'cases.create',
   'cases.rename',
   'evidence.addDirectory',
@@ -42,6 +46,28 @@ export async function handleWorkspace(
   } = ctx;
   let data;
   switch (request.operation) {
+    case 'workspace.bootstrap':
+      return {
+        protocolVersion,
+        capabilities,
+        engines,
+        environment: { platform: process.platform, node: process.versions.node, dataRoot },
+        baseline,
+      } satisfies OperationResultMap[typeof request.operation];
+    case 'workspace.cases':
+      return {
+        caseStates: lifecycle.summaries(),
+        cases: repository.listCases(),
+        counts: repository.evidenceCounts(),
+      } satisfies OperationResultMap[typeof request.operation];
+    case 'workspace.caseData':
+      cases.require(request.caseId);
+      return {
+        evidence: repository.listEvidence(request.caseId),
+        acquisitions: repository.listAcquisitions(request.caseId),
+      } satisfies OperationResultMap[typeof request.operation];
+    case 'tasks.list':
+      return tasks.list(false) satisfies OperationResultMap[typeof request.operation];
     case 'workspace.get': {
       const includeStatic = request.includeStatic !== false;
       data = {
@@ -66,6 +92,7 @@ export async function handleWorkspace(
         request.caseId,
         request.name,
       ) satisfies OperationResultMap[typeof request.operation];
+      delivery.invalidateCase(request.caseId);
       break;
     case 'evidence.addDirectory':
       cases.require(request.caseId);
@@ -73,6 +100,7 @@ export async function handleWorkspace(
         request.caseId,
         request.path,
       )) satisfies OperationResultMap[typeof request.operation];
+      delivery.invalidateCase(request.caseId);
       break;
     case 'evidence.detach': {
       const record = evidence.require(request.evidenceId);
@@ -92,6 +120,7 @@ export async function handleWorkspace(
         request.caseId,
         request.path,
       )) satisfies OperationResultMap[typeof request.operation];
+      delivery.invalidateCase(request.caseId);
       break;
     case 'evidence.closeNative': {
       const stoppingBatch = tasks.stopBatch(request.evidenceId);

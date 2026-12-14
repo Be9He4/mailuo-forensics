@@ -22,7 +22,7 @@ export class CaseLifecycleService {
   >();
   constructor(
     private requireCase: (id: string) => CaseRecord | void,
-    private evidence: () => EvidenceRecord[],
+    private evidence: (caseId: string) => EvidenceRecord[],
     private native: NativeEvidencePort,
     private tasks: TaskService,
     private releasePreview: (id: string) => Promise<void>,
@@ -82,7 +82,7 @@ export class CaseLifecycleService {
   }
   private owned(id: string, evidenceId: string) {
     this.state(id);
-    const e = this.evidence().find((e) => e.id === evidenceId && e.caseId === id);
+    const e = this.evidence(id).find((e) => e.id === evidenceId && e.caseId === id);
     if (!e) throw new AppError('CASE_EVIDENCE', '检材不属于此案件');
     if (e.kind !== 'native') throw new AppError('NOT_NATIVE', '此检材没有原生派生案件');
     return e;
@@ -91,7 +91,7 @@ export class CaseLifecycleService {
     const s = this.state(id),
       copy = structuredClone(s);
     const native: NativeCaseRuntime[] = [];
-    for (const e of this.evidence().filter(
+    for (const e of this.evidence(id).filter(
       (e) => e.caseId === id && e.kind === 'native' && !e.detachedAt,
     ))
       native.push(
@@ -165,7 +165,7 @@ export class CaseLifecycleService {
         });
         await resource('预览副本', () => this.releasePreview(id));
         this.invalidate(id);
-        for (const e of this.evidence().filter(
+        for (const e of this.evidence(id).filter(
           (e) => e.caseId === id && e.kind === 'native' && !e.detachedAt,
         ))
           await resource(`原生会话:${e.id}`, () =>

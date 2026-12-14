@@ -115,8 +115,8 @@ try {
     const before = snapshot(v8);
     assert.equal(before.history.length, 1);
     const currentSchema = v8.prepare('PRAGMA user_version').get()?.user_version;
-    assert(appRoot ? currentSchema === 9 || currentSchema === 10 : currentSchema === 10);
-    if (currentSchema === 10) v8.exec('DROP TABLE task_runs');
+    assert(appRoot ? [9, 10, 11].includes(Number(currentSchema)) : currentSchema === 11);
+    if (Number(currentSchema) >= 10) v8.exec('DROP TABLE task_runs');
     v8.exec('DROP TABLE case_bookmarks; PRAGMA user_version=8');
     v8.close();
     app = await launch();

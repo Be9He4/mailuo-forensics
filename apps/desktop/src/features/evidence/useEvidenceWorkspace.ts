@@ -80,6 +80,7 @@ export function useEvidenceWorkspace() {
   const notice = ref('');
   const exportPath = ref('');
   const batchExportRoot = ref('');
+  const legacyManifest = ref(false);
   const exportTask = computed(() =>
     store.workspace?.tasks.find(
       (task) =>
@@ -347,6 +348,7 @@ export function useEvidenceWorkspace() {
     batchExportRoot.value = destinationRoot;
     await store.run({
       operation: 'files.exportDirectory',
+      legacyManifest: legacyManifest.value,
       evidenceId: id,
       path: directory,
       destinationRoot,
@@ -464,7 +466,13 @@ export function useEvidenceWorkspace() {
     if (destinationRoot) batchExportRoot.value = destinationRoot;
     await store.run(
       exporting
-        ? { operation: 'files.batchExport', evidenceId, paths, destinationRoot: destinationRoot! }
+        ? {
+            operation: 'files.batchExport',
+            legacyManifest: legacyManifest.value,
+            evidenceId,
+            paths,
+            destinationRoot: destinationRoot!,
+          }
         : { operation: 'files.batchHash', evidenceId, paths },
     );
   }
@@ -968,6 +976,7 @@ export function useEvidenceWorkspace() {
     notice,
     exportPath,
     batchExportRoot,
+    legacyManifest,
     exportTask,
     source,
     entries,

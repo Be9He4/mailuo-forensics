@@ -1,3 +1,4 @@
+import { invariant } from '@domain/errors';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EvidenceRecord } from '@contracts';
@@ -6,6 +7,16 @@ import { BatchOutputAdapter } from './batch-output';
 import { checkedOutputPath } from './output-path';
 
 export class DirectoryOutputAdapter extends BatchOutputAdapter implements DirectoryOutputPort {
+  fromRelative(root: string, relative: string) {
+    const parts = relative.split('/');
+    invariant(
+      parts[0] === 'contents' &&
+        parts.every((p) => p && p !== '.' && p !== '..' && !/[\\:]/.test(p)),
+      'UNSAFE_PATH',
+      '目录导出路径无效',
+    );
+    return join(root, ...parts);
+  }
   child(root: string, name: string, used: Set<string>) {
     let safe =
       Array.from(name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'))

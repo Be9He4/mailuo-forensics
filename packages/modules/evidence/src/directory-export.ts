@@ -1,3 +1,4 @@
+import { ExportLedger } from './export-ledger';
 import type { BatchResult, DirectoryExportRecord } from '@contracts';
 import type { DirectoryOutputPort, NativeEvidencePort, WorkspaceRepository } from '@domain/ports';
 import { AppError, errorMessage, invariant } from '@domain/errors';
@@ -18,7 +19,7 @@ export class DirectoryExportService {
     private baseline: unknown,
   ) {}
 
-  start(evidenceId: string, nodeId: string, parent: string) {
+  start(evidenceId: string, nodeId: string, parent: string, legacyManifest = false) {
     const source = this.evidence.require(evidenceId);
     invariant(source.kind === 'native', 'NOT_NATIVE', '目录导出仅用于原生检材');
     return this.tasks.startBatch(
@@ -52,7 +53,7 @@ export class DirectoryExportService {
           baseline: this.baseline,
           result,
         };
-        const targets = new Map<string, string>();
+        const ledger = new ExportLedger(this.repository.exports, id, evidenceId, this.baseline);
         const progress = (currentPath?: string, bytes?: string, bytesTotal?: string) =>
           publish({
             total: result.total,
@@ -69,6 +70,7 @@ export class DirectoryExportService {
         const fatal = (error: unknown) =>
           error instanceof AppError &&
           (error.code === 'SOURCE_CHANGED' ||
+            error.code === 'EXPORT_INDEX' ||
             error.code.startsWith('ENGINE_') ||
             error.code === 'TASK_CANCELLED');
         const check = async () => {
@@ -91,13 +93,13 @@ export class DirectoryExportService {
           );
           const content = this.output.child(result.destination, 'contents', new Set());
           await this.output.directory(content, this.repository.listEvidence());
-          result.directories!.push({ nodeId, relativePath: 'contents', name: '', deleted: false });
+          ledger.add('directories', { nodeId, relativePath: 'contents', name: '', deleted: false });
           const queue = [{ nodeId, target: content, relative: 'contents' }];
           const visited = new Set<string>();
           for (let index = 0; index < queue.length; index++) {
             const directory = queue[index];
             if (visited.has(directory.nodeId)) {
-              result.issues!.push({ nodeId: directory.nodeId, error: '重复目录节点，未跟随' });
+              ledger.add('issues', { nodeId: directory.nodeId, error: '重复目录节点，未跟随' });
               continue;
             }
             visited.add(directory.nodeId);
@@ -118,7 +120,7 @@ export class DirectoryExportService {
                 );
                 await check();
                 if (listing.truncated)
-                  result.issues!.push({
+                  ledger.add('issues', {
                     nodeId: directory.nodeId,
                     error: '原生目录枚举达到上限，结果不完整',
                   });
@@ -127,7 +129,7 @@ export class DirectoryExportService {
                     (node.kind !== 'directory' && node.kind !== 'file') ||
                     /^part:\d+$/.test(node.path)
                   ) {
-                    result.issues!.push({
+                    ledger.add('issues', {
                       nodeId: node.path,
                       error: '未跟随链接、特殊节点或其他分区',
                     });
@@ -139,7 +141,7 @@ export class DirectoryExportService {
                   if (node.kind === 'directory') {
                     try {
                       await this.output.directory(target, this.repository.listEvidence());
-                      result.directories!.push({
+                      ledger.add('directories', {
                         nodeId: node.path,
                         relativePath: relative,
                         name: node.name,
@@ -148,11 +150,11 @@ export class DirectoryExportService {
                       });
                       queue.push({ nodeId: node.path, target, relative });
                     } catch (error) {
-                      result.issues!.push({ nodeId: node.path, error: errorMessage(error) });
+                      ledger.add('issues', { nodeId: node.path, error: errorMessage(error) });
                     }
                   } else {
                     const item: BatchResult['items'][number] = {
-                      index: result.items.length,
+                      index: ledger.counts.items,
                       nodeId: node.path,
                       state: 'not-started',
                       relativePath: relative,
@@ -165,8 +167,7 @@ export class DirectoryExportService {
                           }
                         : undefined,
                     };
-                    result.items.push(item);
-                    targets.set(node.path, target);
+                    ledger.add('items', item);
                   }
                 }
                 cursor = listing.nextCursor ?? null;
@@ -175,13 +176,14 @@ export class DirectoryExportService {
               } while (cursor);
             } catch (error) {
               if (fatal(error)) throw error;
-              result.issues!.push({ nodeId: directory.nodeId, error: errorMessage(error) });
+              ledger.add('issues', { nodeId: directory.nodeId, error: errorMessage(error) });
             }
           }
-          result.enumerationComplete = result.issues!.length === 0;
-          result.total = result.items.length;
+          ledger.flush();
+          result.enumerationComplete = ledger.counts.issues === 0;
+          result.total = ledger.counts.items;
           progress('枚举完成，开始核验导出');
-          for (const item of result.items) {
+          for (const item of this.repository.exports.items(id)) {
             await check();
             try {
               const operation = await this.files.run(
@@ -189,7 +191,7 @@ export class DirectoryExportService {
                 this.now(),
                 evidenceId,
                 item.nodeId,
-                targets.get(item.nodeId),
+                this.output.fromRelative(result.destination, item.relativePath!),
                 signal,
                 (bytes, total) => progress(item.relativePath, bytes, total),
                 { batch: { id, index: item.index, total: result.total } },
@@ -221,15 +223,16 @@ export class DirectoryExportService {
                 item.historySaved = false;
                 item.state = 'failed';
                 item.error = errorMessage(error);
+                ledger.fail(item);
                 result.completed++;
                 result.failed++;
               }
               throw error;
             }
           }
-          result.state = result.failed || result.issues!.length ? 'failed' : 'succeeded';
+          result.state = result.failed || ledger.counts.issues ? 'failed' : 'succeeded';
           if (result.state === 'failed')
-            result.error = `${result.failed} 个文件失败，${result.issues!.length} 项目录问题`;
+            result.error = `${result.failed} 个文件失败，${ledger.counts.issues} 项目录问题`;
         } catch (error) {
           result.state =
             signal.aborted || (error instanceof AppError && error.code === 'TASK_CANCELLED')
@@ -237,14 +240,15 @@ export class DirectoryExportService {
               : 'failed';
           result.error = errorMessage(error);
         }
-        result.total = result.items.length;
+        result.total = ledger.counts.items;
         record.finishedAt = this.now();
         if (result.destination) {
           try {
             result.manifest = await this.output.manifest(
               result.destination,
-              record,
+              legacyManifest ? record : { ...record, formatVersion: '2.0' },
               this.repository.listEvidence(),
+              ledger.sections(legacyManifest, true),
             );
           } catch (error) {
             result.state = 'failed';
@@ -252,7 +256,7 @@ export class DirectoryExportService {
           }
         }
         try {
-          this.repository.insertEvidenceOperation(record);
+          ledger.finish(result, record);
         } catch (error) {
           result.state = 'failed';
           result.error = `结果已保留，整次操作历史保存失败：${errorMessage(error)}`;

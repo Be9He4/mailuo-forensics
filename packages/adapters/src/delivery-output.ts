@@ -66,6 +66,19 @@ async function hashFileStream(path: string): Promise<{ bytes: number; sha256: st
   return { bytes, sha256: hash.digest('hex') };
 }
 
+function* snapshotBlocks(snapshot: DeliverySnapshot) {
+  const { sections, ...header } = snapshot;
+  yield JSON.stringify(header).slice(0, -1) + ',"sections":{';
+  let first = true;
+  for (const [key, entries] of Object.entries(sections)) {
+    yield (first ? '' : ',') + JSON.stringify(key) + ':[';
+    first = false;
+    for (const [i, entry] of entries.entries()) yield (i ? ',' : '') + JSON.stringify(entry);
+    yield ']';
+  }
+  yield '}}';
+}
+
 function* htmlBlocks(s: DeliverySnapshot) {
   const parts: string[] = [
     `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>案件交付摘要</title><style>body{font:14px system-ui,sans-serif;max-width:1100px;margin:32px auto;padding:16px;color:#172c35}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f7;padding:12px}article{break-inside:avoid;border-bottom:1px solid #ccc}h2{margin-top:32px}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:7px 12px;border-bottom:1px solid #ddd}header{border-top:5px solid #087f82}header p{overflow-wrap:anywhere}@media print{body{margin:0;max-width:none}pre{background:white}thead{display:table-header-group}}</style><header><h1>案件交付摘要</h1><h2>`,
@@ -198,8 +211,7 @@ export class DeliveryOutputAdapter implements DeliveryOutputPort {
       const files: { name: string; bytes: string; sha256: string }[] = [];
       for (const name of ['summary.json', 'summary.html'] as const) {
         signal.throwIfAborted();
-        const blocks =
-          name === 'summary.json' ? [JSON.stringify(snapshot, null, 2)] : htmlBlocks(snapshot);
+        const blocks = name === 'summary.json' ? snapshotBlocks(snapshot) : htmlBlocks(snapshot);
         const hash = createHash('sha256');
         let expectedBytes = 0;
         function* content() {
@@ -232,7 +244,7 @@ export class DeliveryOutputAdapter implements DeliveryOutputPort {
       }
       const manifest = JSON.stringify(
         {
-          formatVersion: '1.0.0',
+          formatVersion: snapshot.formatVersion,
           state: 'complete',
           snapshotId: snapshot.snapshotId,
           caseId: snapshot.caseId,

@@ -42,7 +42,7 @@ it('migrates v1 with a standalone snapshot including committed WAL data and back
     } finally {
       snapshot.close();
     }
-    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
     repository.close();
     repository = new SqliteWorkspaceRepository(root);
     expect((await readdir(root)).filter((file) => file.startsWith('workspace.v1-backup-'))).toEqual(
@@ -163,7 +163,7 @@ it('migrates v4 once with a complete WAL backup and refuses future schema versio
   const repository = new SqliteWorkspaceRepository(root);
   try {
     expect(repository.listEvidenceOperations('e', 0, 20).items).toEqual([]);
-    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
     const name = (await readdir(root)).find((n) => n.startsWith('workspace.v4-backup-'))!;
     const backup = new DatabaseSync(join(root, name), { readOnly: true });
     try {
@@ -176,10 +176,10 @@ it('migrates v4 once with a complete WAL backup and refuses future schema versio
   } finally {
     repository.close();
   }
-  writer.exec('PRAGMA user_version=11');
+  writer.exec('PRAGMA user_version=12');
   try {
     expect(() => new SqliteWorkspaceRepository(root)).toThrow(/拒绝降级/);
-    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
+    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(12);
   } finally {
     writer.close();
   }
@@ -213,7 +213,7 @@ it('migrates v8 without changing archived cases or detached evidence, and preser
   `);
   const repository = new SqliteWorkspaceRepository(root);
   try {
-    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+    expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
     expect(repository.getCase('c')?.archivedAt).toBe('archived');
     expect(repository.getEvidence('e')?.detachedAt).toBe('detached');
     expect(repository.listBookmarks('c')).toEqual([]);
@@ -239,7 +239,7 @@ it('migrates v8 without changing archived cases or detached evidence, and preser
     writer.close();
   }
 });
-it('repairs the paging indexes on reopening v10 without migrating again', () => {
+it('repairs the paging indexes on reopening v11 without migrating again', () => {
   new SqliteWorkspaceRepository(root).close();
   const path = join(root, 'workspace.sqlite');
   const indexes = {
@@ -257,7 +257,7 @@ it('repairs the paging indexes on reopening v10 without migrating again', () => 
   new SqliteWorkspaceRepository(root).close();
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
     for (const [name, columns] of Object.entries(indexes))
       expect(
         db
@@ -270,7 +270,7 @@ it('repairs the paging indexes on reopening v10 without migrating again', () => 
   }
 });
 
-it('reconciles active v10 rows without parsing malformed history or rewriting terminal records', () => {
+it('reconciles active v11 rows without parsing malformed history or rewriting terminal records', () => {
   new SqliteWorkspaceRepository(root).close();
   const path = join(root, 'workspace.sqlite');
   const db = new DatabaseSync(path);
@@ -310,5 +310,64 @@ it('reconciles active v10 rows without parsing malformed history or rewriting te
     }
   } finally {
     db.close();
+  }
+});
+
+it('opens an unmodified v10 inline export after migration and preserves its WAL backup', async () => {
+  const path = join(root, 'workspace.sqlite');
+  const repo = new SqliteWorkspaceRepository(root);
+  repo.insertCase({ id: 'c', name: 'synthetic', createdAt: 'now' });
+  repo.insertEvidence({
+    id: 'e',
+    caseId: 'c',
+    sourcePath: 'test',
+    kind: 'native',
+    createdAt: 'now',
+    name: 'test',
+  });
+  repo.close();
+  const old = new DatabaseSync(path);
+  const raw =
+    '{"mode":"directory-export","id":"d","caseId":"c","evidenceId":"e","baseline":{"version":"old"},"result":{"items":[{"index":0,"nodeId":"one"},{"index":1,"nodeId":"two"}]}}';
+  try {
+    old.exec(
+      'DROP TABLE export_batch_items; DROP TABLE export_directories; DROP TABLE export_issues; DROP TABLE export_batches; DROP TABLE operation_baselines; PRAGMA user_version=10;',
+    );
+    old.prepare('INSERT INTO evidence_operations VALUES(?,?,?,?)').run('d', 'e', 'now', raw);
+    const upgraded = new SqliteWorkspaceRepository(root);
+    try {
+      const evidence = upgraded.getEvidence('e')!;
+      expect(upgraded.listEvidenceOperations('e', 0, 10).items).toEqual([JSON.parse(raw)]);
+      expect(
+        upgraded.exports.history(evidence, {
+          operation: 'exports.items',
+          section: 'items',
+          id: 'd',
+          evidenceId: 'e',
+          page: 1,
+          pageSize: 1,
+        }),
+      ).toMatchObject({ total: 2, items: [{ nodeId: 'two' }] });
+      expect(
+        upgraded.exports.history(evidence, {
+          operation: 'evidence.operationDetail',
+          id: 'd',
+          evidenceId: 'e',
+        }),
+      ).toEqual({ ...JSON.parse(raw), result: {} });
+      const file = (await readdir(root)).find((n) => n.startsWith('workspace.v10-backup-'))!;
+      const snapshot = new DatabaseSync(join(root, file), { readOnly: true });
+      try {
+        expect(snapshot.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+        expect(snapshot.prepare('SELECT record FROM evidence_operations').get()?.record).toBe(raw);
+        expect(old.prepare('SELECT record FROM evidence_operations').get()?.record).toBe(raw);
+      } finally {
+        snapshot.close();
+      }
+    } finally {
+      upgraded.close();
+    }
+  } finally {
+    old.close();
   }
 });

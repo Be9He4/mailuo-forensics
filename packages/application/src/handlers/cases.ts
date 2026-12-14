@@ -78,6 +78,7 @@ export async function handleCases(
               .join('；'),
           );
         data = cases.setArchived(id, true) satisfies OperationResultMap[typeof request.operation];
+        delivery.invalidateCase(id);
       } finally {
         archiving.delete(id);
       }

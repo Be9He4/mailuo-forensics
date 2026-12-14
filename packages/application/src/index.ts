@@ -38,6 +38,15 @@ const savedReads = new Set([
   'workflow.list',
   'workflow.start',
   'workspace.get',
+  'workspace.bootstrap',
+  'workspace.cases',
+  'workspace.caseData',
+  'tasks.list',
+  'files.operationSummaries',
+  'evidence.operationSummaries',
+  'files.operationDetail',
+  'evidence.operationDetail',
+  'exports.items',
   'cases.create',
   'cases.runtime',
   'cases.open',
@@ -111,6 +120,9 @@ const batchBlockedOperations = new Set([
 ]);
 
 const runtimeChanges = new Set<string>([
+  'cases.create',
+  'cases.rename',
+  'evidence.addDirectory',
   'cases.open',
   'cases.close',
   'cases.archive',

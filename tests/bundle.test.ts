@@ -239,7 +239,7 @@ describe('schema v6 migration and recovery', () => {
     let migrated: SqliteWorkspaceRepository | undefined;
     try {
       migrated = new SqliteWorkspaceRepository(f.root);
-      expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+      expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
       const backups = (await readdir(f.root)).filter((n) => n.startsWith('workspace.v5-backup-'));
       expect(backups).toHaveLength(1);
       const snapshot = new DatabaseSync(join(f.root, backups[0]), { readOnly: true });

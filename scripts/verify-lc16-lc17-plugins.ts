@@ -352,7 +352,7 @@ try {
 
   const db = new DatabaseSync(join(f.workspace, 'workspace.sqlite'), { readOnly: true });
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 10);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 11);
   } finally {
     db.close();
   }
@@ -389,7 +389,7 @@ try {
     ) + '\n',
   );
   console.log(
-    'LC16/LC17: 18 CLI entries + tasks list/get compared; real linuxinfo published results; lock, isolation, source/archive SHA-256 and workspace v10 verified.',
+    'LC16/LC17: 18 CLI entries + tasks list/get compared; real linuxinfo published results; lock, isolation, source/archive SHA-256 and workspace v11 verified.',
   );
 } finally {
   await app.close();

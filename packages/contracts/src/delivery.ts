@@ -18,7 +18,7 @@ export type DeliveryReference = {
   table: string;
   id: string;
   recordSha256: string;
-  encoding: 'stored-utf8' | 'sql-row-json-v1';
+  encoding: 'stored-utf8' | 'sql-row-json-v1' | 'sql-row-json-v2';
   rawSha256?: string;
 };
 export type DeliveryEntry = {
@@ -36,7 +36,7 @@ export type DeliveryInfo = {
   notes: string[];
 };
 export type DeliverySnapshot = DeliveryInfo & {
-  formatVersion: '1.0.0';
+  formatVersion: '1.0.0' | '1.1.0';
   tool: Record<string, unknown>;
   sections: Record<DeliverySection, DeliveryEntry[]>;
 };

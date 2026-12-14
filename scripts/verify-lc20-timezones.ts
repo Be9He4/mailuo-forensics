@@ -323,7 +323,7 @@ try {
   const db = new DatabaseSync(join(f.workspace, 'workspace.sqlite'), { readOnly: true });
   try {
     const schema = db.prepare('PRAGMA user_version').get()?.user_version;
-    assert.equal(schema, 10);
+    assert.equal(schema, 11);
     const result = { passed: true, schema, hostTZ: process.env.TZ, sourceSha256: before, reports };
     await writeFile(join(f.root, 'result.json'), JSON.stringify(result, null, 2) + '\n');
     console.log(JSON.stringify({ ...result, sourceSha256: Object.keys(before).length }));

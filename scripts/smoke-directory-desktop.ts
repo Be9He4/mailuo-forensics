@@ -1,3 +1,4 @@
+import { observeReportIpc, requests } from '../tests/report-ipc-timing';
 import { chooseEvidenceEntry, openDockTab } from './workbench-navigation';
 /** Windows Electron, actual bridge and resident CLI; owned fixtures only. */
 import assert from 'node:assert/strict';
@@ -8,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;
 const root = await mkdtemp(join(tmpdir(), 'mailuo-dir-ui-'));
+const resultRoot = process.platform === 'win32' ? 'artifacts' : root;
 const source = join(root, 'source');
 await mkdir(join(source, 'nested', 'empty'), { recursive: true });
 await writeFile(join(source, 'nested', 'inside.txt'), 'REAL_DIRECTORY_UI');
@@ -16,7 +18,10 @@ const env = {
   MAILUO_DATA_ROOT: join(root, 'workspace'),
   MAILUO_LC_CLI:
     process.env.MAILUO_LC_CLI ??
-    resolve('third-party/LovelyCarve/src-tauri/target/debug/lovelycarve-cli.exe'),
+    resolve(
+      'third-party/LovelyCarve/src-tauri/target/debug',
+      process.platform === 'win32' ? 'lovelycarve-cli.exe' : 'lovelycarve-cli',
+    ),
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 let app = await electron.launch({
@@ -57,6 +62,11 @@ try {
   await page.getByRole('cell', { name: 'inside.txt', exact: true }).waitFor();
   await page.getByRole('button', { name: '更多目录操作' }).click();
   await page.getByLabel('目录导出父目录').fill(root);
+  const legacy = page.getByRole('checkbox', { name: /旧版清单/ });
+  await legacy.check();
+  assert(await legacy.isChecked());
+  await legacy.uncheck();
+  await page.screenshot({ path: join(root, 'settings.png') });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '导出当前目录', exact: true }).click();
   let t: any;
@@ -69,8 +79,10 @@ try {
   }
   assert.equal(t.state, 'succeeded', JSON.stringify(t));
   assert.equal(t.batch.total, 1);
+  assert.equal(t.journalKind, 'directory-export');
   const manifest = JSON.parse(await readFile(t.batch.manifest, 'utf8'));
   const item = manifest.result.items[0];
+  assert.equal(item.operation.baselineRef, 'root');
   assert.equal(item.relativePath, 'contents/inside.txt');
   assert.equal(
     createHash('sha256')
@@ -81,7 +93,26 @@ try {
   assert.deepEqual(await readdir(join(t.batch.destination, 'contents', 'empty')), []);
   await openDockTab(page, '检材记录');
   await page.getByText('目录导出 · succeeded · 1/1 文件', { exact: true }).waitFor();
-  await page.screenshot({ path: `artifacts/directory-${version}-desktop.png`, fullPage: true });
+  await page.screenshot({
+    path: join(resultRoot, `directory-${version}-desktop.png`),
+    fullPage: true,
+  });
+  await observeReportIpc(app, [
+    'evidence.operationDetail',
+    'exports.items',
+    'files.operationDetail',
+  ]);
+  const summary = page.getByText('整次记录与清单', { exact: true });
+  for (let i = 0; i < 3; i++) {
+    await summary.click();
+    await page.getByText('共 1 条 · 第 1 页', { exact: true }).waitFor();
+    await summary.click();
+    await page.locator('.dock-history-strip pre').first().waitFor({ state: 'detached' });
+  }
+  assert.equal((await requests(app)).filter((r) => r.operation === 'exports.items').length, 3);
+  await openDockTab(page, '文件记录');
+  await page.getByText('当次来源与原始记录', { exact: true }).click();
+  await page.locator('.dock-history-strip pre').filter({ hasText: 'inside.txt' }).waitFor();
   await app.close();
   app = await electron.launch({
     args: [resolve('.'), '--user-data-dir=' + join(root, 'desktop-profile')],
@@ -94,7 +125,7 @@ try {
   await page.getByText('目录导出 · succeeded · 1/1 文件', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   await writeFile(
-    `artifacts/directory-${version}-desktop.json`,
+    join(resultRoot, `directory-${version}-desktop.json`),
     JSON.stringify(
       {
         passed: true,

@@ -54,6 +54,7 @@ const props = defineProps<{
   notice: string;
   selectedFiles: ReadonlyMap<string, { name: string; directory: string }>;
   batchExportRoot: string;
+  legacyManifest: boolean;
   exportTask?: TaskRecord;
   allPageSelected: boolean;
   somePageSelected: boolean;
@@ -63,6 +64,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:filter': [value: string];
   'update:batchExportRoot': [value: string];
+  'update:legacyManifest': [value: boolean];
   parent: [];
   goToDirectory: [path: string];
   open: [item: FileRecord, targetMode?: string];
@@ -392,6 +394,14 @@ function handleMenuAction(actionId: string) {
           逻辑磁盘 SHA-256
         </button>
         <div v-if="!released" class="directory-export-settings">
+          <label
+            ><input
+              type="checkbox"
+              :checked="legacyManifest"
+              @change="emit('update:legacyManifest', ($event.target as HTMLInputElement).checked)"
+            />
+            批量与目录导出使用旧版清单（逐文件附基线）</label
+          >
           <label for="directory-export-root">目录导出父目录</label>
           <input
             id="directory-export-root"

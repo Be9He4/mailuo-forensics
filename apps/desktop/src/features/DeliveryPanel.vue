@@ -68,6 +68,10 @@ const tableLabels: Record<string, string> = {
 };
 
 const fieldLabels: Record<string, string> = {
+  registrationStatus: '登记状态',
+  detachedAt: '移除登记时间',
+  archiveStatus: '归档状态',
+  archivedAt: '归档时间',
   message: '说明',
   name: '名称',
   sourceName: '来源文件',
@@ -332,7 +336,7 @@ async function exportSummary() {
       destination,
     });
     if (g === generation) taskId.value = task.id;
-    await store.refresh();
+    await store.refreshTasks();
   } catch (e) {
     if (g === generation) error.value = String(e);
   }

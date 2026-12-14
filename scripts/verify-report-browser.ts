@@ -200,7 +200,7 @@ try {
         ...(syntheticOnly ? { syntheticOnly: true } : { captureVersion: '0.8.0' }),
         privateWorkspace: root.split(/[\\/]/).at(-1),
         hostCollectionExecuted: false,
-        schema: 10,
+        schema: 11,
       },
       null,
       2,

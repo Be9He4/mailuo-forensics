@@ -47,7 +47,7 @@ it('backs up committed v9 WAL before installing task_runs and bumps the version 
       } finally {
         backup.close();
       }
-      expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+      expect(writer.prepare('PRAGMA user_version').get()?.user_version).toBe(11);
       expect(repo.taskJournal.listInterrupted(20)).toEqual([]);
     } finally {
       repo.close();

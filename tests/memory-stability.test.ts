@@ -490,7 +490,7 @@ it('rolls back a failed delivery row visitor and reopens the transaction without
       }),
     ).toThrow('visitor failed');
     const records: typeof expected.records = [];
-    expect(repo.visitDeliveryRows(id, (row) => records.push(row))).toBe(10);
+    expect(repo.visitDeliveryRows(id, (row) => records.push(row))).toBe(11);
     expect(records).toEqual(expected.records);
   } finally {
     repo.close();

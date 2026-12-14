@@ -55,7 +55,7 @@ async function finish(request: AppRequest) {
 function rows() {
   const db = new DatabaseSync(join(workspace, 'workspace.sqlite'), { readOnly: true });
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 10);
+    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 11);
     return {
       cases: db
         .prepare('SELECT * FROM cases ORDER BY id')
@@ -152,7 +152,7 @@ try {
       passed: true,
       gate: 'P1-04',
       scenario: 'rename-close-reopen',
-      schemaVersion: 10,
+      schemaVersion: 11,
       cases: 2,
       unchangedFileOperations: 2,
       nativeCaseIdPreserved: true,

@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
 import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
@@ -22,6 +22,7 @@ import type {
   SearchRun,
 } from '@contracts';
 import type { DeliverySourceRow, WorkspaceRepository } from '@domain/ports';
+import { ExportStore, exportTables } from './export-store';
 import { EvidenceHashJournal } from './evidence-hash-journal';
 import { SqliteTaskJournal, taskRunTables } from './task-journal';
 
@@ -61,7 +62,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
             table,
             id: String(row.id),
             text: rowJson ? JSON.stringify(row) : bytes ? '' : String(row.record),
-            encoding: rowJson ? 'sql-row-json-v1' : 'stored-utf8',
+            encoding: rowJson ? 'sql-row-json-v2' : 'stored-utf8',
             ...(row.raw === undefined ? {} : { raw: String(row.raw) }),
             ...(typeof row.projected === 'string' ? { projectedText: row.projected } : {}),
           };
@@ -77,10 +78,10 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
           visit(input);
         }
       };
-      collect('cases', 'SELECT id,name,createdAt FROM cases WHERE id=?', true);
+      collect('cases', 'SELECT id,name,createdAt,archivedAt FROM cases WHERE id=?', true);
       collect(
         'evidence',
-        'SELECT id,caseId,name,sourcePath,kind,createdAt,sourceFingerprint FROM evidence WHERE caseId=? ORDER BY id',
+        'SELECT id,caseId,name,sourcePath,kind,createdAt,sourceFingerprint,detachedAt FROM evidence WHERE caseId=? ORDER BY id',
         true,
       );
       collect(
@@ -129,6 +130,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
   >;
   private readonly utf8: boolean;
   private readonly database: DatabaseSync;
+  readonly exports: ExportStore;
   readonly taskJournal: SqliteTaskJournal;
   private readonly hashJournalPath: string;
   private hashJournal?: EvidenceHashJournal;
@@ -138,13 +140,21 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     this.database = new DatabaseSync(join(root, 'workspace.sqlite'));
     this.taskJournal = new SqliteTaskJournal(this.database);
     const version = this.database.prepare('PRAGMA user_version').get()?.user_version;
-    if (typeof version !== 'number' || !Number.isInteger(version) || version < 0 || version > 10) {
+    if (typeof version !== 'number' || !Number.isInteger(version) || version < 0 || version > 11) {
       this.database.close();
       throw new Error('此工作区数据库版本不受当前应用支持，拒绝降级写入');
     }
     try {
       this.database.exec('PRAGMA busy_timeout=5000;');
-      if (version > 0 && version < 10) {
+      if (version > 0 && version < 11) {
+        const space = statfsSync(root, { bigint: true });
+        const required = this.database.prepare(
+          'SELECT page_count * page_size AS bytes FROM pragma_page_count(),pragma_page_size()',
+        );
+        required.setReadBigInts(true);
+        if (space.bavail * space.bsize < (required.get()!.bytes as bigint) + 16777216n)
+          throw new Error('工作区空间不足，无法备份并升级数据库');
+        const revision = this.database.prepare('PRAGMA data_version').get()!.data_version;
         // VACUUM INTO includes committed WAL contents in a standalone snapshot.
         this.database
           .prepare('VACUUM INTO ?')
@@ -152,6 +162,8 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         this.database.exec('BEGIN IMMEDIATE');
         const current = this.database.prepare('PRAGMA user_version').get()?.user_version;
         if (current === version) {
+          if (this.database.prepare('PRAGMA data_version').get()!.data_version !== revision)
+            throw new Error('备份期间工作区已变化，请关闭其他实例后重试');
           if (version === 1)
             this.database.exec('ALTER TABLE evidence ADD COLUMN sourceFingerprint TEXT');
           if (version < 3)
@@ -176,8 +188,9 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
               'ALTER TABLE cases ADD COLUMN archivedAt TEXT; ALTER TABLE evidence ADD COLUMN detachedAt TEXT;',
             );
           if (version < 9) this.database.exec(this.bookmarkTable());
-          this.database.exec(taskRunTables + 'PRAGMA user_version=10;');
-        } else if (current !== 10) {
+          if (version < 10) this.database.exec(taskRunTables);
+          this.database.exec(exportTables + 'PRAGMA user_version=11;');
+        } else if (current !== 11) {
           throw new Error('备份期间工作区数据库版本发生变化，请重新打开');
         }
         this.database.exec('COMMIT');
@@ -208,8 +221,9 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       `);
       if (version === 0) {
         const current = this.database.prepare('PRAGMA user_version').get()?.user_version;
-        if (current === 0) this.database.exec(taskRunTables + 'PRAGMA user_version=10;');
-        else if (current !== 10) throw new Error('初始化期间数据库版本发生变化，请重新打开');
+        if (current === 0)
+          this.database.exec(taskRunTables + exportTables + 'PRAGMA user_version=11;');
+        else if (current !== 11) throw new Error('初始化期间数据库版本发生变化，请重新打开');
         this.database.exec('COMMIT');
       }
       for (const row of this.database
@@ -255,6 +269,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
             finishedAt: new Date().toISOString(),
           });
       }
+      this.exports = new ExportStore(this.database, (sql) => this.statement(sql));
       this.utf8 = this.database.prepare('PRAGMA encoding').get()?.encoding === 'UTF-8';
       this.lookups = {
         cases: this.database.prepare('SELECT * FROM cases ORDER BY createdAt DESC, id'),
@@ -264,6 +279,9 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         acquisitions: this.database.prepare('SELECT record FROM acquisitions ORDER BY rowid DESC'),
       };
       this.taskJournal.reconcile(new Date().toISOString());
+      this.database.exec(
+        "UPDATE export_batches SET state=(SELECT state FROM task_runs WHERE task_runs.id=export_batches.id) WHERE state='running' AND id IN (SELECT id FROM task_runs WHERE state IN ('interrupted','failed','cancelled'))",
+      );
       if (existsSync(this.hashJournalPath)) {
         this.hashJournal = new EvidenceHashJournal(this.hashJournalPath);
         this.hashJournal.reconcile((record) => {
@@ -500,8 +518,21 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
   setCaseArchivedAt(id: string, time: string | null): void {
     this.statement('UPDATE cases SET archivedAt=? WHERE id=?').run(time, id);
   }
-  listEvidence(): EvidenceRecord[] {
-    return this.lookups.sources.all().map((row) => this.evidenceRow(row));
+  evidenceCounts(): Record<string, number> {
+    return Object.fromEntries(
+      this.statement(
+        'SELECT caseId,count(*) AS n FROM evidence WHERE detachedAt IS NULL GROUP BY caseId',
+      )
+        .all()
+        .map((row) => [String(row.caseId), Number(row.n)]),
+    );
+  }
+  listEvidence(caseId?: string): EvidenceRecord[] {
+    const rows =
+      caseId === undefined
+        ? this.lookups.sources.all()
+        : this.statement('SELECT * FROM evidence WHERE caseId=? ORDER BY createdAt,id').all(caseId);
+    return rows.map((row) => this.evidenceRow(row));
   }
   getEvidence(id: string): EvidenceRecord | undefined {
     const row = this.lookups.evidence.get(id);
@@ -576,7 +607,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       record.id,
       record.evidenceId,
       record.finishedAt,
-      JSON.stringify(record),
+      this.exports.encodeEvidence(record),
     );
   }
   beginEvidenceHash(record: EvidenceHashRecord): void {
@@ -610,7 +641,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       'SELECT record FROM evidence_operations WHERE evidenceId=? ORDER BY finishedAt DESC,id DESC LIMIT ? OFFSET ?',
     )
       .all(evidenceId, pageSize, page * pageSize)
-      .map((row) => JSON.parse(String(row.record)) as EvidenceOperationRecord);
+      .map((row) => this.exports.evidence(String(row.record)));
     return { items, total, page, pageSize };
   }
   close(): void {
@@ -621,13 +652,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     }
   }
   insertFileOperation(record: FileOperationRecord): void {
-    this.statement('INSERT INTO file_operations VALUES (?, ?, ?, ?, ?)').run(
-      record.id,
-      record.caseId,
-      record.evidenceId,
-      record.finishedAt,
-      JSON.stringify(record),
-    );
+    this.exports.insertFile(record);
   }
   listFileOperations(
     caseId: string,
@@ -635,6 +660,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
     page: number,
     pageSize: number,
   ): FileOperationPage {
+    const baselines = new Map<string, unknown>();
     const filter = evidenceId === undefined ? 'caseId=?' : 'caseId=? AND evidenceId=?';
     const args = evidenceId === undefined ? [caseId] : [caseId, evidenceId];
     const total = Number(
@@ -645,7 +671,7 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
       `SELECT record FROM file_operations WHERE ${filter} ORDER BY finishedAt DESC, id DESC LIMIT ? OFFSET ?`,
     )
       .all(...args, pageSize, page * pageSize)
-      .map((row) => JSON.parse(String(row.record)) as FileOperationRecord);
+      .map((row) => this.exports.file(String(row.record), baselines));
     return { items, total, page, pageSize };
   }
 }

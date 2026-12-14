@@ -39,12 +39,17 @@ try {
       .id,
   );
   assert.equal(task.state, 'succeeded', JSON.stringify(task));
+  assert.equal(task.journalKind, 'directory-export');
   assert.equal(task.batch?.total, 504);
   assert.equal(task.total, '504');
   const manifest = JSON.parse(await readFile(task.batch!.manifest!, 'utf8'));
+  assert.equal(manifest.formatVersion, '2.0');
+  assert.deepEqual(manifest.baseline, JSON.parse(await readFile('baseline.lock.json', 'utf8')));
   assert.equal(manifest.result.enumerationComplete, true);
   for (const item of manifest.result.items) {
     assert.equal(item.historySaved, true);
+    assert.equal(item.operation.baselineRef, 'root');
+    assert(!('baseline' in item.operation));
     const bytes = await readFile(item.operation.destination);
     const sha = createHash('sha256').update(bytes).digest('hex');
     assert.equal(sha, item.operation.result.sha256);
@@ -73,6 +78,20 @@ try {
   app = await createApplication({ dataRoot: join(root, 'workspace'), repoRoot: resolve('.') });
   const history = await invoke('evidence.operations', { evidenceId: e.id });
   assert.equal(history.total, 2);
+  const summary = await invoke('evidence.operationSummaries', { evidenceId: e.id });
+  const latest = summary.items.find((r: any) => r.id === task.id);
+  assert(!('baseline' in latest) && !('items' in latest.result));
+  const page = await invoke('exports.items', {
+    id: task.id,
+    evidenceId: e.id,
+    page: 5,
+    pageSize: 100,
+  });
+  assert.equal(page.total, 504);
+  assert.deepEqual(
+    page.items.map((item: any) => item.index),
+    [500, 501, 502, 503],
+  );
   assert.equal(history.items.find((r: any) => r.id === task.id).result.succeeded, 504);
   assert((await stat(task.batch!.manifest!)).isFile());
   checks.push('terminal root records survive restart including preflight failure');

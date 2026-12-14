@@ -206,7 +206,7 @@ function exportImage() {
       destination: destination.value,
     });
     store.observeTask(task);
-    await store.refresh();
+    await store.refreshTasks();
   });
 }
 function cancelExport() {
@@ -214,7 +214,7 @@ function cancelExport() {
   if (taskId)
     void act(async () => {
       await invoke({ operation: 'tasks.cancel', taskId });
-      await store.refresh();
+      await store.refreshTasks();
     });
 }
 function detect(degradedSets?: string[]) {

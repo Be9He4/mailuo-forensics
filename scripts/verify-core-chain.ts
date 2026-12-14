@@ -520,7 +520,7 @@ try {
 }
 const db = new DatabaseSync(join(workspace, 'workspace.sqlite'), { readOnly: true });
 try {
-  assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 10);
+  assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 11);
   const evidenceRow = db.prepare('SELECT caseId, sourcePath FROM evidence WHERE id=?');
   const searchRow = db.prepare('SELECT evidenceId, record FROM search_runs WHERE id=?');
   const operationRow = db.prepare(
@@ -588,7 +588,7 @@ const result = {
     passed: true,
   })),
   observations,
-  schemaVersion: 10,
+  schemaVersion: 11,
   sourceBytesAndMtimesUnchanged: true,
   desktopDirectoryPreview: true,
   ...(candidatePins ? { searchStorageErrorVisible } : {}),

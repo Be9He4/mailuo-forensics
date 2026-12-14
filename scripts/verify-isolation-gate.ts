@@ -297,7 +297,7 @@ try {
   electronVersion = await desktop.evaluate(() => process.versions.electron);
   const db = new DatabaseSync(join(workspace, 'workspace.sqlite'), { readOnly: true });
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 10);
+    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 11);
     const saved = db
       .prepare('SELECT caseId, evidenceId, record FROM file_operations WHERE id=?')
       .get(started.id);
@@ -347,7 +347,7 @@ const receipt = {
     originalHashRunningAfterSwitch: true,
     originalCaseHash: platformTaskState,
     sourceHashesUnchanged: true,
-    schemaVersion: 10,
+    schemaVersion: 11,
   },
 };
 await writeFile(join(root, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n', {

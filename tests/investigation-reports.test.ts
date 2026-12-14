@@ -144,7 +144,7 @@ describe('EX03 案件调查工作区', () => {
     expect((await change({ kind: 'remove-tag', id: tag.id })).tags).toEqual([]);
     const db = new DatabaseSync(join(dataRoot, 'workspace.sqlite'), { readOnly: true });
     try {
-      expect(db.prepare('PRAGMA user_version').get()).toMatchObject({ user_version: 10 });
+      expect(db.prepare('PRAGMA user_version').get()).toMatchObject({ user_version: 11 });
     } finally {
       db.close();
     }

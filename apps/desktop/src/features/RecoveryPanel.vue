@@ -138,7 +138,7 @@ async function controlScan(action: 'pause' | 'resume') {
       evidenceId: props.evidenceId,
       scanId: id,
     });
-    if (current) await store.refresh();
+    if (current) await store.refreshTasks();
   } catch (cause) {
     if (current) error.value = cause instanceof Error ? cause.message : String(cause);
   } finally {

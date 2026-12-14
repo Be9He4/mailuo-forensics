@@ -46,6 +46,10 @@ try {
   await choose('Case A');
   await observeReportIpc(desktop, [
     'workspace.get',
+    'workspace.bootstrap',
+    'workspace.cases',
+    'workspace.caseData',
+    'tasks.list',
     'cases.runtime',
     'workflow.list',
     'synthesis.capture',

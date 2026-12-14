@@ -288,6 +288,29 @@ it('stops the remainder on source change instead of reopening or retrying', asyn
   expect(calls).toBe(1);
 });
 
+it('retains the selected prefix when the source changes during preflight', async () => {
+  const context = native.context.bind(native);
+  native.context = async (record, nodeId) => {
+    if (nodeId === 'second') throw new AppError('SOURCE_CHANGED', 'source changed');
+    return context(record, nodeId);
+  };
+  const batch = data<TaskRecord>(
+    await app.invoke({
+      operation: 'files.batchExport',
+      evidenceId: evidence.id,
+      paths: ['first', 'second'],
+      destinationRoot: root,
+    }),
+  );
+  const task = await terminal(batch.id);
+  expect(task).toMatchObject({ state: 'failed', batch: { completed: 0, total: 2 } });
+  const manifest = JSON.parse(await readFile(task.batch!.manifest!, 'utf8'));
+  expect(manifest.items).toMatchObject([
+    { state: 'not-started', selection: { node: { path: 'first' } } },
+    { state: 'not-started', nodeId: 'second' },
+  ]);
+});
+
 it('reserves the evidence across items and cancels the batch before explicit release', async () => {
   let entered!: () => void;
   const reached = new Promise<void>((resolve) => {
@@ -510,4 +533,140 @@ it('reports an exported item whose SQLite save failed instead of marking it unst
   } finally {
     save.mockRestore();
   }
+});
+
+it.each([false, true])(
+  'streams selection manifest with legacy=%s, retaining task kind and historical provenance',
+  async (legacyManifest) => {
+    const task = data<TaskRecord>(
+      await app.invoke({
+        operation: 'files.batchExport',
+        evidenceId: evidence.id,
+        paths: ['one', 'two'],
+        destinationRoot: root,
+        legacyManifest,
+      }),
+    );
+    expect(task.journalKind).toBe('batch-export');
+    expect(
+      data<TaskRecord[]>(await app.invoke({ operation: 'tasks.list' })).find(
+        (t) => t.id === task.id,
+      )?.journalKind,
+    ).toBe('batch-export');
+    const ended = await terminal(task.id);
+    const manifest = JSON.parse(await readFile(ended.batch!.manifest!, 'utf8'));
+    const baseline = JSON.parse(await readFile('baseline.lock.json', 'utf8'));
+    const op = manifest.items[0].operation;
+    if (legacyManifest) {
+      expect(manifest.formatVersion).toBeUndefined();
+      expect(op.baseline).toEqual(baseline);
+    } else {
+      expect(manifest.formatVersion).toBe('2.0');
+      expect(manifest.baseline).toEqual(baseline);
+      expect(op.baselineRef).toBe('root');
+      expect(op).not.toHaveProperty('baseline');
+    }
+    const summaries = data<FileOperationPage>(
+      await app.invoke({ operation: 'files.operationSummaries', evidenceId: evidence.id }),
+    );
+    expect(summaries.total).toBe(2);
+    expect(summaries.items[0]).not.toHaveProperty('baseline');
+    expect(summaries.items[0]).not.toHaveProperty('context');
+    expect(
+      await app.invoke({ operation: 'files.operationDetail', id: op.id, evidenceId: evidence.id }),
+    ).toMatchObject({ ok: true, data: { baseline } });
+    const page = data<{ total: number; items: { index: number }[] }>(
+      await app.invoke({
+        operation: 'exports.items',
+        id: task.id,
+        evidenceId: evidence.id,
+        page: 1,
+        pageSize: 1,
+      }),
+    );
+    expect(page.total).toBe(2);
+    expect(page.items[0].index).toBe(1);
+    expect(JSON.stringify(page)).not.toContain('localPatches');
+    const other = data<CaseRecord>(await app.invoke({ operation: 'cases.create', name: 'Other' }));
+    const foreign = data<EvidenceRecord>(
+      await app.invoke({ operation: 'evidence.addNative', caseId: other.id, path: source }),
+    );
+    for (const [operation, id] of [
+      ['files.operationDetail', op.id],
+      ['exports.items', task.id],
+    ]) {
+      expect(await app.invoke({ operation, id, evidenceId: foreign.id })).toMatchObject({
+        ok: false,
+        error: { code: 'OPERATION_NOT_FOUND' },
+      });
+    }
+  },
+);
+it('never publishes a truncated or conflicting manifest', async () => {
+  const output = new BatchOutputAdapter();
+  function* broken() {
+    yield { index: 0 };
+    throw new Error('synthetic ENOSPC');
+  }
+  await expect(output.manifest(root, { id: 'failed' }, [], { items: broken() })).rejects.toThrow(
+    'synthetic ENOSPC',
+  );
+  expect(await readdir(root)).not.toContain('manifest.json');
+  await writeFile(join(root, 'manifest.json'), 'previous');
+  await expect(output.manifest(root, { id: 'conflict' }, [], { items: [] })).rejects.toMatchObject({
+    code: 'OUTPUT_EXISTS',
+  });
+  expect(await readFile(join(root, 'manifest.json'), 'utf8')).toBe('previous');
+  expect((await readdir(root)).filter((n) => n.startsWith('.mailuo-stream'))).toEqual([]);
+});
+it('invalidates delivery after detaching and restoring a source and refreshes counts without other cases', async () => {
+  const snapshot = async () =>
+    data<{ snapshotId: string }>(await app.invoke({ operation: 'delivery.prepare', caseId }))
+      .snapshotId;
+  const entry = async (snapshotId: string) =>
+    app.invoke({
+      operation: 'delivery.page',
+      snapshotId,
+      caseId,
+      section: 'evidence',
+      page: 0,
+      pageSize: 10,
+    });
+  const old = await snapshot();
+  expect(await entry(old)).toMatchObject({
+    ok: true,
+    data: { items: [{ data: { registrationStatus: '已登记', detachedAt: null } }] },
+  });
+  data(await app.invoke({ operation: 'evidence.detach', caseId, evidenceId: evidence.id }));
+  expect((await entry(old)).ok).toBe(false);
+  const detached = await snapshot();
+  expect(await entry(detached)).toMatchObject({
+    ok: true,
+    data: {
+      items: [
+        {
+          data: { registrationStatus: '已移除登记', detachedAt: expect.any(String) },
+          reference: { encoding: 'sql-row-json-v2' },
+        },
+      ],
+    },
+  });
+  const other = data<CaseRecord>(
+    await app.invoke({ operation: 'cases.create', name: 'Other case' }),
+  );
+  expect(
+    data<{ evidence: EvidenceRecord[] }>(
+      await app.invoke({ operation: 'workspace.caseData', caseId: other.id }),
+    ).evidence,
+  ).toEqual([]);
+  expect(
+    data<{ counts: Record<string, number> }>(await app.invoke({ operation: 'workspace.cases' }))
+      .counts[caseId] ?? 0,
+  ).toBe(0);
+  data(await app.invoke({ operation: 'evidence.addNative', caseId, path: source }));
+  expect((await entry(detached)).ok).toBe(false);
+  expect(await entry(await snapshot())).toMatchObject({
+    ok: true,
+    data: { items: [{ data: { registrationStatus: '已登记', detachedAt: null } }] },
+  });
 });

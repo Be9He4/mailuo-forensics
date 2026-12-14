@@ -107,7 +107,7 @@ async function start() {
       attachments: attachments.value,
       evtx: evtx.value,
     });
-    await store.refresh();
+    await store.refreshTasks();
     if (owner === generation) await refresh();
   } catch (e) {
     if (owner === generation) error.value = String(e);

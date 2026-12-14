@@ -256,7 +256,7 @@ try {
 
   const db = new DatabaseSync(join(f.workspace, 'workspace.sqlite'), { readOnly: true });
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 10);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 11);
     for (const [id, kind, state] of [
       [csvTask.id, 'search-export', 'succeeded'],
       [imageTask.id, 'image-export', 'succeeded'],
@@ -283,13 +283,13 @@ try {
         sourceHash,
         scan: 'running → paused → running → completed → deleted',
         recoveryPageCounts: [page.items.length, next.items.length],
-        schema: 10,
+        schema: 11,
       },
       null,
       2,
     ),
   );
-  console.log('9 native entries exercised; CSV and RAW differential verified; SQLite v10');
+  console.log('9 native entries exercised; CSV and RAW differential verified; SQLite v11');
 } finally {
   await app.close();
   await native.close();

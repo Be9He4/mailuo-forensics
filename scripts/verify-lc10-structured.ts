@@ -289,7 +289,7 @@ try {
   assert.deepEqual(await sha(), before);
   const db = new DatabaseSync(join(f.workspace, 'workspace.sqlite'), { readOnly: true });
   const schema = db.prepare('PRAGMA user_version').get()?.user_version;
-  assert.equal(schema, 10);
+  assert.equal(schema, 11);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM file_operations').get()?.n, 0);
   db.close();
   const evidence = {

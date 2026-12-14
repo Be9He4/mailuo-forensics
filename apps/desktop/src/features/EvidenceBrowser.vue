@@ -114,6 +114,7 @@ const {
   notice,
   exportPath,
   batchExportRoot,
+  legacyManifest,
   exportTask,
   source,
   entries,
@@ -454,6 +455,7 @@ async function activateRow(item: FileRecord) {
                       :notice="notice"
                       :selected-files="selectedFiles"
                       :batch-export-root="batchExportRoot"
+                      v-model:legacy-manifest="legacyManifest"
                       :export-task="exportTask"
                       :all-page-selected="allPageSelected"
                       :some-page-selected="somePageSelected"

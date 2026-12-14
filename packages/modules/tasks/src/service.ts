@@ -178,6 +178,7 @@ export class TaskService {
   ): TaskRecord {
     const task: TaskRecord = {
       id: job.id,
+      collection: true,
       caseId: job.caseId,
       title: '本机现场采集',
       state: 'running',
@@ -303,6 +304,7 @@ export class TaskService {
       progressUnit: 'files',
       batch: { total, completed: 0, succeeded: 0, failed: 0, cancelled: 0 },
     };
+    task.journalKind = kind;
     this.admit(task, kind);
     const controller = new AbortController();
     this.records.set(task.id, task);
@@ -460,6 +462,7 @@ export class TaskService {
       startedAt: this.now(),
       progress: '0',
     };
+    task.journalKind = kind;
     this.admit(task, kind);
     const controller = new AbortController();
     this.records.set(task.id, task);

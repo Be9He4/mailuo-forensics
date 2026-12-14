@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
-import type { EvidenceOperationPage, FileOperationPage } from '@contracts';
+import type { HistoryPage, EvidenceSummary, FileSummary } from '@contracts';
+import OperationDetails from './OperationDetails.vue';
 import { invoke } from '../../lib/bridge';
 import { useWorkspace } from '../../stores/workspace';
 import FileModifiedTime from '../FileModifiedTime.vue';
@@ -15,9 +16,9 @@ const emit = defineEmits<{
 }>();
 
 const store = useWorkspace();
-const evidenceHistory = ref<EvidenceOperationPage | null>(null);
+const evidenceHistory = ref<HistoryPage<EvidenceSummary> | null>(null);
 const evidenceHistoryPage = ref(0);
-const history = ref<FileOperationPage | null>(null);
+const history = ref<HistoryPage<FileSummary> | null>(null);
 const historyPage = ref(0);
 
 let evidenceGeneration = 0;
@@ -30,14 +31,17 @@ async function loadEvidenceHistory() {
     evidenceHistory.value = null;
     return;
   }
-  const result = await store.run({
-    operation: 'evidence.operations',
-    evidenceId: id,
-    page: evidenceHistoryPage.value,
-    pageSize: 10,
-  });
-  if (current === evidenceGeneration && id === props.evidenceId && result)
-    evidenceHistory.value = result;
+  try {
+    const result = await invoke({
+      operation: 'evidence.operationSummaries',
+      evidenceId: id,
+      page: evidenceHistoryPage.value,
+      pageSize: 10,
+    });
+    if (current === evidenceGeneration && id === props.evidenceId) evidenceHistory.value = result;
+  } catch (reason) {
+    if (current === evidenceGeneration) emit('error', String(reason));
+  }
 }
 
 async function loadHistory() {
@@ -49,8 +53,7 @@ async function loadHistory() {
   }
   try {
     const result = await invoke({
-      operation: 'files.operations',
-      caseId: store.activeCaseId,
+      operation: 'files.operationSummaries',
       evidenceId: id,
       page: historyPage.value,
       pageSize: 10,
@@ -88,7 +91,14 @@ function refresh() {
 }
 
 watch(() => [props.evidenceId, props.activeDockTab], refresh, { immediate: true });
-watch(() => store.workspace?.tasks.map((task) => `${task.id}:${task.state}`).join(','), refresh);
+watch(
+  () =>
+    store.workspace?.tasks
+      .filter((t) => t.evidenceId === props.evidenceId && t.finishedAt)
+      .map((task) => `${task.id}:${task.state}`)
+      .join(','),
+  refresh,
+);
 
 onBeforeUnmount(() => {
   resetCopyFeedback();
@@ -155,10 +165,11 @@ onBeforeUnmount(() => {
             {{ record.result.error }}
           </p>
         </template>
-        <details>
-          <summary>整次记录与清单</summary>
-          <pre>{{ JSON.stringify(record, null, 2) }}</pre>
-        </details>
+        <OperationDetails
+          :id="record.id"
+          :evidence-id="evidenceId"
+          :directory="record.mode === 'directory-export'"
+        />
       </div>
       <p v-if="evidenceHistory?.total === 0" class="muted">尚无已保存的检材操作记录。</p>
     </section>
@@ -224,10 +235,7 @@ onBeforeUnmount(() => {
           源修改时间：<FileModifiedTime :file="record.result.node" source-only />
         </p>
         <p v-if="record.error" class="inline-error">{{ record.error }}</p>
-        <details>
-          <summary>当次来源与原始记录</summary>
-          <pre class="mono">{{ JSON.stringify(record, null, 2) }}</pre>
-        </details>
+        <OperationDetails :id="record.id" :evidence-id="evidenceId" file />
       </div>
     </section>
     <span class="sr-only" role="status">{{ copied ? '已复制' : '' }}</span>
