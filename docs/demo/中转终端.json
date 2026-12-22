@@ -1,0 +1,100 @@
+{
+  "tool": "LovelyWinInspect · 合成演示样例",
+  "started": "2026-12-01T10:30:00+08:00",
+  "finished": "2026-12-01T10:31:00+08:00",
+  "lookback_days": 1,
+  "host": {
+    "hostname": "中转终端",
+    "is_admin": false,
+    "boot_time": null,
+    "adapters": []
+  },
+  "processes": [],
+  "connections": [],
+  "dns_cache": [],
+  "neighbors": [],
+  "persistence": [],
+  "accounts": [],
+  "group_members": [],
+  "sessions": [],
+  "events": [],
+  "registry": [],
+  "shadow_copies": [],
+  "baseline": [],
+  "findings": [],
+  "stages": [],
+  "marks": [],
+  "errors": [],
+  "log_gaps": [],
+  "files": [
+    {
+      "name": "清单.csv",
+      "path": "E:/C/清单.csv",
+      "sha256": "e4b388cd77881836916b6d2c52ddf9a1a86b30828f5b91fe0622b4971108ffb8",
+      "size": 33,
+      "modified": "2026-12-01T08:20:04+08:00"
+    },
+    {
+      "name": "交接记录.txt",
+      "path": "E:/C/交接记录.txt",
+      "sha256": "b38d7d648457ee6d3ed2d8de4fbc5bdf97d1e162bf391cc30f3a387911f2141e",
+      "size": 39,
+      "modified": "2026-12-01T08:20:04+08:00"
+    },
+    {
+      "name": "附件索引.csv",
+      "path": "E:/C/附件索引.csv",
+      "sha256": "c9874f5cae01de8507859a8ba292d0e026096fb9e87b212670c389cad5dbf4e9",
+      "size": 39,
+      "modified": "2026-12-01T08:20:04+08:00"
+    },
+    {
+      "name": "明细表.csv",
+      "path": "E:/C/明细表.csv",
+      "sha256": "504501b1a2b8e63c36ed9e98be1e978495b80c006e44a6ba28c2c90da0c7f127",
+      "size": 36,
+      "modified": "2026-12-01T08:20:04+08:00"
+    },
+    {
+      "name": "版本记录.txt",
+      "path": "E:/C/版本记录.txt",
+      "sha256": "3aa930d45650481fa3432e2f3ccfc5e5d3ebbd11cc620398360fb01e15eb3f23",
+      "size": 39,
+      "modified": "2026-12-01T08:20:04+08:00"
+    },
+    {
+      "name": "项目目录.csv",
+      "path": "E:/C/项目目录.csv",
+      "sha256": "4b3f7826668e5c7b029e47604c8fbffafaed46febb0127c0f459c644a3c3b530",
+      "size": 39,
+      "modified": "2026-12-01T08:20:04+08:00"
+    }
+  ],
+  "timeline": [
+    {
+      "time": "2026-12-01T08:10:02+08:00",
+      "title": "新建项目目录",
+      "detail": "中转终端 · E:/C/"
+    },
+    {
+      "time": "2026-12-01T08:15:02+08:00",
+      "title": "写入清单.csv",
+      "detail": "中转终端 · E:/C/"
+    },
+    {
+      "time": "2026-12-01T08:20:02+08:00",
+      "title": "同步文件索引",
+      "detail": "中转终端 · E:/C/"
+    },
+    {
+      "time": "2026-12-01T08:25:02+08:00",
+      "title": "保存交接记录",
+      "detail": "中转终端 · E:/C/"
+    },
+    {
+      "time": "2026-12-01T08:30:02+08:00",
+      "title": "完成归档校验",
+      "detail": "中转终端 · E:/C/"
+    }
+  ]
+}

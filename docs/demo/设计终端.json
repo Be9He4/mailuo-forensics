@@ -1,0 +1,93 @@
+{
+  "tool": "LovelyWinInspect · 合成演示样例",
+  "started": "2026-12-01T10:30:00+08:00",
+  "finished": "2026-12-01T10:31:00+08:00",
+  "lookback_days": 1,
+  "host": {
+    "hostname": "设计终端",
+    "is_admin": false,
+    "boot_time": null,
+    "adapters": []
+  },
+  "processes": [],
+  "connections": [],
+  "dns_cache": [],
+  "neighbors": [],
+  "persistence": [],
+  "accounts": [],
+  "group_members": [],
+  "sessions": [],
+  "events": [],
+  "registry": [],
+  "shadow_copies": [],
+  "baseline": [],
+  "findings": [],
+  "stages": [],
+  "marks": [],
+  "errors": [],
+  "log_gaps": [],
+  "files": [
+    {
+      "name": "清单.csv",
+      "path": "D:/A/清单.csv",
+      "sha256": "33909af5c98a3cc82ae714a0098fe8a09c5a7418b6bd40b161126951c9ba38b8",
+      "size": 33,
+      "modified": "2026-12-01T06:20:04+08:00"
+    },
+    {
+      "name": "附件索引.csv",
+      "path": "D:/A/附件索引.csv",
+      "sha256": "c9874f5cae01de8507859a8ba292d0e026096fb9e87b212670c389cad5dbf4e9",
+      "size": 39,
+      "modified": "2026-12-01T06:20:04+08:00"
+    },
+    {
+      "name": "明细表.csv",
+      "path": "D:/A/明细表.csv",
+      "sha256": "504501b1a2b8e63c36ed9e98be1e978495b80c006e44a6ba28c2c90da0c7f127",
+      "size": 36,
+      "modified": "2026-12-01T06:20:04+08:00"
+    },
+    {
+      "name": "日程表.csv",
+      "path": "D:/A/日程表.csv",
+      "sha256": "02e9b9e62edd0d2e19b50e95451ad1303daf40f923ea3c0f8cf4aa9eaa871ac1",
+      "size": 36,
+      "modified": "2026-12-01T06:20:04+08:00"
+    },
+    {
+      "name": "说明.txt",
+      "path": "D:/A/说明.txt",
+      "sha256": "44d7ab8be4329849eb4a8a16ec2fe3f0057bd85d437d3eeb2e656bc865e0064b",
+      "size": 33,
+      "modified": "2026-12-01T06:20:04+08:00"
+    }
+  ],
+  "timeline": [
+    {
+      "time": "2026-12-01T06:10:00+08:00",
+      "title": "新建项目目录",
+      "detail": "设计终端 · D:/A/"
+    },
+    {
+      "time": "2026-12-01T06:15:00+08:00",
+      "title": "写入清单.csv",
+      "detail": "设计终端 · D:/A/"
+    },
+    {
+      "time": "2026-12-01T06:20:00+08:00",
+      "title": "同步文件索引",
+      "detail": "设计终端 · D:/A/"
+    },
+    {
+      "time": "2026-12-01T06:25:00+08:00",
+      "title": "保存交接记录",
+      "detail": "设计终端 · D:/A/"
+    },
+    {
+      "time": "2026-12-01T06:30:00+08:00",
+      "title": "完成归档校验",
+      "detail": "设计终端 · D:/A/"
+    }
+  ]
+}

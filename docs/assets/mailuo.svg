@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="name desc">
+  <title id="name">脉络智证 · Mailuo Forensics</title>
+  <desc id="desc">电子数据取证工作台。青蓝指纹与相连的记录节点。</desc>
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2="1" y2=".45">
+      <stop stop-color="#091a2e"/><stop offset=".63" stop-color="#0a2234"/><stop offset="1" stop-color="#081a30"/>
+    </linearGradient>
+    <radialGradient id="aura">
+      <stop stop-color="#057a89" stop-opacity=".45"/><stop offset="1" stop-color="#057688" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="print" gradientUnits="userSpaceOnUse" x1="-100" y1="-110" x2="136" y2="128">
+      <stop stop-color="#2abdb2"/><stop offset=".35" stop-color="#81f5dc"/><stop offset=".58" stop-color="#4fdee0"/><stop offset="1" stop-color="#458afa"/>
+    </linearGradient>
+    <linearGradient id="flow" gradientUnits="userSpaceOnUse" x1="440" x2="1200">
+      <stop stop-color="#3cd6c6" stop-opacity="0"/><stop offset=".26" stop-color="#50e7d1" stop-opacity=".28"/>
+      <stop offset=".43" stop-color="#50e7d1" stop-opacity="0"/><stop offset=".70" stop-color="#5bbaff" stop-opacity="0"/>
+      <stop offset=".86" stop-color="#5bbaff" stop-opacity=".31"/><stop offset="1" stop-color="#427fc5" stop-opacity=".14"/>
+    </linearGradient>
+    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="9" cy="9" r="1" fill="#78cae6" opacity=".21"/>
+    </pattern>
+    <clipPath id="trim"><rect width="1200" height="320" rx="18"/></clipPath>
+  </defs>
+  <g clip-path="url(#trim)">
+    <path fill="url(#ink)" d="M0 0H1200V320H0Z"/>
+    <ellipse fill="url(#aura)" cx="837" cy="123" rx="395" ry="280"/>
+    <rect x="491" width="698" height="320" fill="url(#dots)"/>
+    <g fill="none" stroke="url(#flow)" stroke-width="1.15">
+      <path d="M 435 99.8 C 565 109 583 -60 702 -27 S 913 159 1004 24 S 1131 31 1260 35"/>
+      <path d="M 435 108 C 565 117 583 -49 702 -14 S 913 167 1004 36 S 1131 39 1260 49"/>
+      <path d="M 435 115.6 C 565 125 583 -38 702 -1 S 913 175 1004 48 S 1131 47 1260 63"/>
+      <path d="M 435 122.6 C 565 133 583 -27 702 12 S 913 183 1004 60 S 1131 55 1260 77"/>
+      <path d="M 435 129 C 565 141 583 -16 702 25 S 913 191 1004 72 S 1131 63 1260 91"/>
+      <path d="M 435 135 C 565 149 583 -5 702 38 S 913 199 1004 84 S 1131 71 1260 105"/>
+      <path d="M 435 140.6 C 565 157 583 6 702 51 S 913 207 1004 96 S 1131 79 1260 119"/>
+      <path d="M 435 145.8 C 565 165 583 17 702 64 S 913 215 1004 108 S 1131 87 1260 133"/>
+      <path d="M 435 150.7 C 565 173 583 28 702 77 S 913 223 1004 120 S 1131 95 1260 147"/>
+      <path d="M 435 155.4 C 565 181 583 39 702 90 S 913 231 1004 132 S 1131 103 1260 161"/>
+      <path d="M 435 160 C 565 189 583 50 702 103 S 913 239 1004 144 S 1131 111 1260 175"/>
+      <path d="M 435 164.6 C 565 197 583 61 702 116 S 913 247 1004 156 S 1131 119 1260 189"/>
+      <path d="M 435 169.3 C 565 205 583 72 702 129 S 913 255 1004 168 S 1131 127 1260 203"/>
+      <path d="M 435 174.2 C 565 213 583 83 702 142 S 913 263 1004 180 S 1131 135 1260 217"/>
+      <path d="M 435 179.4 C 565 221 583 94 702 155 S 913 271 1004 192 S 1131 143 1260 231"/>
+      <path d="M 435 185 C 565 229 583 105 702 168 S 913 279 1004 204 S 1131 151 1260 245"/>
+      <path d="M 435 191 C 565 237 583 116 702 181 S 913 287 1004 216 S 1131 159 1260 259"/>
+      <path d="M 435 197.4 C 565 245 583 127 702 194 S 913 295 1004 228 S 1131 167 1260 273"/>
+      <path d="M 435 204.4 C 565 253 583 138 702 207 S 913 303 1004 240 S 1131 175 1260 287"/>
+      <path d="M 435 212 C 565 261 583 149 702 220 S 913 311 1004 252 S 1131 183 1260 301"/>
+      <path d="M 435 220.2 C 565 269 583 160 702 233 S 913 319 1004 264 S 1131 191 1260 315"/>
+    </g>
+    <g fill="none" stroke="url(#print)" stroke-width="4.35" stroke-linecap="round" transform="translate(871 158) rotate(16) scale(.89 .88)">
+      <path d="M -57.8 150.2 Q -7.7 85.6 -7.7 0 C -7.7 -5.5 -5.1 -11.2 0.3 -9.2 C 5.6 -8.2 8.3 -5.1 8.3 0 Q 8.3 85.8 -38.6 150.6" stroke-dasharray="36 16 104 18 95 12 500"/>
+      <path d="M -60.6 142.5 Q -15.5 81.2 -15.5 0 C -15.5 -11 -10.2 -20.4 0.7 -18.4 C 11.2 -17.4 16.7 -10.3 16.7 0 Q 16.7 94 -39.6 164.9" stroke-dasharray="202 16 500"/>
+      <path d="M -67.3 140.7 Q -23.4 80.2 -23.4 0 C -23.4 -16.5 -15.3 -29.6 1 -27.6 C 16.8 -26.6 25 -15.4 25 0 Q 25 91.5 -28.3 160.6" stroke-dasharray="66 12 110 17 110 13 560"/>
+      <path d="M -66.5 125.7 Q -31.5 71.7 -31.5 0 C -31.5 -22 -20.4 -38.7 1.3 -36.7 C 22.4 -35.7 33.4 -20.6 33.4 0 Q 33.4 86.9 -14.7 152.5" stroke-dasharray="148 15 196 13 500"/>
+      <path d="M -85 142.8 Q -39.8 81.4 -39.8 0 C -39.8 -27.6 -25.5 -47.9 1.7 -45.9 C 28 -44.9 41.8 -25.7 41.8 0 Q 41.8 82.4 -1.5 144.6" stroke-dasharray="49 14 240 11 600"/>
+      <path d="M -88.3 134.3 Q -48.3 76.6 -48.3 0 C -48.3 -33.1 -30.6 -57.1 2 -55.1 C 33.6 -54.1 50.1 -30.9 50.1 0 Q 50.1 79.9 9.4 140.2" stroke-dasharray="143 12 202 17 500"/>
+      <path d="M -91.6 124.9 Q -57 71.2 -57 0 C -57 -38.6 -35.7 -66.3 2.3 -64.3 C 39.2 -63.3 58.4 -36 58.4 0 Q 58.4 79.9 17.7 140.2" stroke-dasharray="86 17 160 13 109 17 600"/>
+      <path d="M -98.8 121.8 Q -65.8 69.4 -65.8 0 C -65.8 -44.1 -40.7 -75.5 2.7 -73.5 C 44.8 -72.5 66.8 -41.1 66.8 0 Q 66.8 73.7 32.2 129.3" stroke-dasharray="18 13 185 12 195 15 710"/>
+      <path d="M -108 122.3 Q -74.8 69.7 -74.8 0 C -74.8 -49.6 -45.8 -84.7 3 -82.7 C 50.4 -81.7 75.1 -46.3 75.1 0 Q 75.1 81.1 33.2 142.3" stroke-dasharray="125 13 185 15 98 14 620"/>
+      <path d="M -105.8 99.5 Q -83.8 56.7 -83.8 0 C -83.8 -55.1 -50.9 -93.9 3.3 -91.9 C 55.9 -90.9 83.5 -51.4 83.5 0 Q 83.5 78.1 44.6 137.1" stroke-dasharray="226 13 367 13 500"/>
+      <path d="M -117.4 105.2 Q -92.8 60 -92.8 0 C -92.8 -60.6 -56 -103 3.7 -101 C 61.5 -100 91.8 -56.6 91.8 0 Q 91.8 72 58.8 126.4" stroke-dasharray="97 19 200 12 101 10 480"/>
+      <path d="M -121 93.4 Q -101.7 53.2 -101.7 0 C -101.7 -66.1 -61.1 -112.2 4 -110.2 C 67.1 -109.2 100.2 -61.7 100.2 0 Q 100.2 64.4 73.8 112.9" stroke-dasharray="58 12 75 12 210 16 178 19 600"/>
+      <path d="M -127.6 88 Q -110.4 50.1 -110.4 0 C -110.4 -71.6 -66.2 -121.4 4.3 -119.4 C 72.7 -118.4 108.5 -66.9 108.5 0 Q 108.5 57.4 87.6 100.6" stroke-dasharray="105 13 320 13 152 12 420"/>
+      <path d="M -134.6 84.2 Q -118.9 48 -118.9 0 C -118.9 -77.2 -71.3 -130.6 4.7 -128.6 C 78.3 -127.6 116.9 -72 116.9 0 Q 116.9 52.6 99.3 92.2" stroke-dasharray="202 12 138 12 178 14 510"/>
+      <path d="M -139.1 73.2 Q -127.2 41.7 -127.2 0 C -127.2 -82.7 -76.4 -139.8 5 -137.8 C 83.9 -136.8 125.3 -77.2 125.3 0 Q 125.3 42.3 113.9 74.2" stroke-dasharray="36 24 193 11 206 19 600" opacity="0.87"/>
+      <path d="M -141.9 54.6 Q -135.3 31.1 -135.3 0 C -135.3 -88.2 -81.5 -149 5.3 -147 C 89.5 -146 133.6 -82.3 133.6 0 Q 133.6 46.9 119.6 82.3" stroke-dasharray="185 15 109 20 280 15 600" opacity="0.67"/>
+      <path d="M -146.1 35.9 Q -143.2 20.5 -143.2 0 C -143.2 -93.7 -86.6 -158.1 5.7 -156.1 C 95.1 -155.1 141.9 -87.4 141.9 0 Q 141.9 41.7 130.9 73.1" stroke-dasharray="113 15 219 15 171 20 500" opacity="0.42"/>
+      <path d="M -151.7 18.7 Q -151 10.7 -151 0 C -151 -99.2 -91.7 -167.3 6 -165.3 C 100.7 -164.3 150.3 -92.6 150.3 0 Q 150.3 32.3 143.6 56.7" stroke-dasharray="211 17 327 15 600" opacity="0.21"/>
+      <path d="M-52 154Q0 90 0 1" stroke-dasharray="58 12 120"/>
+    </g>
+    <g stroke="#83cfd4" stroke-width="1.4" fill="none" opacity=".74">
+      <path d="M675 55V34H696M1026 34H1047V55M1047 265V286H1026M696 286H675V265"/>
+      <path d="M550 53h10m-5-5v10m12 199h10m-5-5v10m544-194h10m-5-5v10m-30 182h10m-5-5v10"/>
+    </g>
+    <g stroke="#8ff7e4" stroke-width="1.4" fill="#082a38">
+      <path fill="none" opacity=".75" d="M561 206H663L759 110H831M901 197H996L1096 97H1150 "/>
+      <circle cx="561" cy="206" r="4"/><circle cx="663" cy="206" r="4"/>
+      <circle cx="831" cy="110" r="8"/><circle cx="901" cy="197" r="8"/>
+      <circle cx="1096" cy="97" r="4"/><circle cx="1150" cy="97" r="4"/>
+    </g>
+    <g fill="#adfff0"><circle cx="831" cy="110" r="3.5"/><circle cx="901" cy="197" r="3.5"/></g>
+    <g transform="translate(74 0)">
+      <g stroke="#68ebd3" stroke-width="3.3" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M1 70H13L20 58L30 82L37 70H49"/>
+      </g>
+      <text x="65" y="77" font-family="Segoe UI, Arial, sans-serif" font-weight="600" font-size="21" letter-spacing="4" fill="#80e9da">MAILUO FORENSICS</text>
+      <g font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Noto Sans SC',sans-serif">
+        <text x="-5" y="186" font-size="89" font-weight="700" letter-spacing="8" fill="#f3f9ff">脉络智证</text>
+        <text x="0" y="254" font-size="31" font-weight="500" letter-spacing="4.6" fill="#b9d3e3">电子数据取证工作台</text>
+      </g>
+    </g>
+  </g>
+</svg>
