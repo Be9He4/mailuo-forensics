@@ -3,6 +3,8 @@
 /docs/PLAN.md -text
 /docs/ACCEPTANCE-GATES-0.9.5.md -text
 /docs/generated/*.json -text
+/docs/demo/*.json -text
+/docs/showcase/report/* -text
 /docs/acceptance/*.json -text
 /docs/acceptance/scenario-recipes.tsv -text
 /docs/acceptance/receipts/*.json -text

@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="390" viewBox="0 0 1120 390" role="img" aria-labelledby="heading body">
+  <title id="heading">清单.csv 的四次写入</title>
+  <desc id="body">四份合成报告，20 条事件。菱形为写入清单的时刻。设计终端的文件摘要与其他三份不同。时间均为 UTC+8。</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".25"><stop stop-color="#0a1b30"/><stop offset="1" stop-color="#0c2737"/></linearGradient>
+    <style>
+      text {font-family:'Segoe UI','Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif}
+      .code {font-family:Consolas,Menlo,monospace}
+      .sub {fill:#aec6d7;font-size:19px}
+      .small {fill:#b8cedc;font-size:17px}
+    </style>
+  </defs>
+  <rect width="1120" height="390" rx="16" fill="url(#bg)"/>
+  <g fill="#f2f8ff">
+    <text x="34" y="52" font-size="27" font-weight="700">清单.csv 的四次写入</text>
+    <text x="345" y="51" class="sub">2026-12-01　UTC+8</text>
+    <path d="M775 36l8 8-8 8-8-8Z" fill="#79e8d3"/>
+    <text class="sub" x="793" y="51">写入清单</text>
+    <circle cx="938" cy="44" r="4" fill="#96adbf"/>
+    <text class="sub" x="955" y="51">其他事件</text>
+    <path d="M32 77H1088" stroke="#34505f"/>
+    <text x="34" y="113" class="sub">报告来源</text>
+    <text x="871" y="113" class="sub">SHA-256 前 12 位</text>
+    <text text-anchor="middle" x="202" y="113" class="sub code">06:00</text>
+    <path stroke="#33505f" stroke-dasharray="3 6" d="M202 129V363"/>
+    <text text-anchor="middle" x="347" y="113" class="sub code">07:00</text>
+    <path stroke="#33505f" stroke-dasharray="3 6" d="M347 129V363"/>
+    <text text-anchor="middle" x="492" y="113" class="sub code">08:00</text>
+    <path stroke="#33505f" stroke-dasharray="3 6" d="M492 129V363"/>
+    <text text-anchor="middle" x="637" y="113" class="sub code">09:00</text>
+    <path stroke="#33505f" stroke-dasharray="3 6" d="M637 129V363"/>
+    <text text-anchor="middle" x="782" y="113" class="sub code">10:00</text>
+    <path stroke="#33505f" stroke-dasharray="3 6" d="M782 129V363"/>
+    <g transform="translate(0 158)">
+      <text x="34" y="7" font-size="21" font-weight="600">设计终端</text>
+      <path stroke="#355469" d="M169 0H823"/>
+      <path stroke="#7994a6" stroke-width="2" d="M226.17 0H274.5"/>
+      <circle cx="226.17" r="4" fill="#a1b9c9"/><circle cx="250.33" r="4" fill="#a1b9c9"/><circle cx="262.42" r="4" fill="#a1b9c9"/><circle cx="274.5" r="4" fill="#a1b9c9"/>
+      <path d="M238.25 -9l9 9-9 9-9-9Z" fill="#ffc377" stroke="#0a2032" stroke-width="2"/>
+      <rect x="286.5" y="-15" width="108" height="30" fill="#0c2234" rx="5"/>
+      <text x="340.5" y="7" class="code" text-anchor="middle" font-size="21" fill="#ffc377">06:15:00</text>
+      <rect x="867" y="-16" width="32" height="32" rx="8" fill="#ffc377" fill-opacity=".14"/>
+      <text x="883" y="7" font-size="21" font-weight="700" text-anchor="middle" fill="#ffc377">A</text>
+      <text x="917" y="7" class="code" font-size="22" fill="#ffc377">33909af5c98a</text>
+    </g>
+    <g transform="translate(0 219)">
+      <text x="34" y="7" font-size="21" font-weight="600">审阅终端</text>
+      <path stroke="#355469" d="M169 0H823"/>
+      <path stroke="#7994a6" stroke-width="2" d="M371.21 0H419.54"/>
+      <circle cx="371.21" r="4" fill="#a1b9c9"/><circle cx="395.37" r="4" fill="#a1b9c9"/><circle cx="407.46" r="4" fill="#a1b9c9"/><circle cx="419.54" r="4" fill="#a1b9c9"/>
+      <path d="M383.29 -9l9 9-9 9-9-9Z" fill="#6ee6d2" stroke="#0a2032" stroke-width="2"/>
+      <rect x="431.54" y="-15" width="108" height="30" fill="#0c2234" rx="5"/>
+      <text x="485.54" y="7" class="code" text-anchor="middle" font-size="21" fill="#6ee6d2">07:15:01</text>
+      <rect x="867" y="-16" width="32" height="32" rx="8" fill="#6ee6d2" fill-opacity=".14"/>
+      <text x="883" y="7" font-size="21" font-weight="700" text-anchor="middle" fill="#6ee6d2">B</text>
+      <text x="917" y="7" class="code" font-size="22" fill="#6ee6d2">e4b388cd7788</text>
+    </g>
+    <g transform="translate(0 280)">
+      <text x="34" y="7" font-size="21" font-weight="600">中转终端</text>
+      <path stroke="#355469" d="M169 0H823"/>
+      <path stroke="#7994a6" stroke-width="2" d="M516.25 0H564.58"/>
+      <circle cx="516.25" r="4" fill="#a1b9c9"/><circle cx="540.41" r="4" fill="#a1b9c9"/><circle cx="552.5" r="4" fill="#a1b9c9"/><circle cx="564.58" r="4" fill="#a1b9c9"/>
+      <path d="M528.33 -9l9 9-9 9-9-9Z" fill="#6ee6d2" stroke="#0a2032" stroke-width="2"/>
+      <rect x="576.58" y="-15" width="108" height="30" fill="#0c2234" rx="5"/>
+      <text x="630.58" y="7" class="code" text-anchor="middle" font-size="21" fill="#6ee6d2">08:15:02</text>
+      <rect x="867" y="-16" width="32" height="32" rx="8" fill="#6ee6d2" fill-opacity=".14"/>
+      <text x="883" y="7" font-size="21" font-weight="700" text-anchor="middle" fill="#6ee6d2">B</text>
+      <text x="917" y="7" class="code" font-size="22" fill="#6ee6d2">e4b388cd7788</text>
+    </g>
+    <g transform="translate(0 341)">
+      <text x="34" y="7" font-size="21" font-weight="600">归档终端</text>
+      <path stroke="#355469" d="M169 0H823"/>
+      <path stroke="#7994a6" stroke-width="2" d="M661.29 0H709.62"/>
+      <circle cx="661.29" r="4" fill="#a1b9c9"/><circle cx="685.45" r="4" fill="#a1b9c9"/><circle cx="697.54" r="4" fill="#a1b9c9"/><circle cx="709.62" r="4" fill="#a1b9c9"/>
+      <path d="M673.37 -9l9 9-9 9-9-9Z" fill="#6ee6d2" stroke="#0a2032" stroke-width="2"/>
+      <rect x="721.62" y="-15" width="108" height="30" fill="#0c2234" rx="5"/>
+      <text x="775.62" y="7" class="code" text-anchor="middle" font-size="21" fill="#6ee6d2">09:15:03</text>
+      <rect x="867" y="-16" width="32" height="32" rx="8" fill="#6ee6d2" fill-opacity=".14"/>
+      <text x="883" y="7" font-size="21" font-weight="700" text-anchor="middle" fill="#6ee6d2">B</text>
+      <text x="917" y="7" class="code" font-size="22" fill="#6ee6d2">e4b388cd7788</text>
+    </g>
+  </g>
+</svg>
